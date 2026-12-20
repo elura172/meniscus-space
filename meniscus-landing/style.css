@@ -1,0 +1,2585 @@
+:root {
+  /* Fibonacci / Golden Spatial Scale (each step * 1.618) */
+  --space-3xs: 3px;
+  --space-2xs: 5px;
+  --space-xs: 8px;
+  --space-sm: 13px;
+  --space-md: 21px;
+  --space-lg: 34px;
+  --space-xl: 55px;
+  --space-2xl: 89px;
+
+  /* Golden Modular Typography Scale (1rem = 14px via html 87.5%) */
+  --text-2xs: 0.7rem;
+  --text-xs: 0.786rem;
+  --text-sm: 0.9rem;
+  --text-base: 1rem;
+  --text-md: 1.272rem;
+  --text-xl: 2.618rem;
+  --text-2xl: clamp(2.618rem, 4.2vw, 4.236rem);
+
+  /* Layout Golden Proportions (rail = phi^-3 ~ 23.6vw) */
+  --page-pad-y: clamp(21px, 3vw, 34px);
+  --page-pad-x: clamp(21px, 3.82vw, 55px);
+  --rail: clamp(168px, 23.6vw, 258px);
+
+  /* Sunlit Limestone, Wet-Slate & Mineral Spring OKLCH Palette */
+  --ink: oklch(0.22 0.030 236);
+  --ink-mid: oklch(0.33 0.026 236);
+  --muted: oklch(0.40 0.024 236);
+  --paper: oklch(0.984 0.006 224);
+  --cerulean: oklch(0.52 0.115 236);
+  --hairline: oklch(0.24 0.028 236 / 0.13);
+  --hairline-strong: oklch(0.24 0.028 236 / 0.24);
+
+  /* Five Pure Elements (Jungwa Nga) Mineral Pigment OKLCH Tokens */
+  --el-space: oklch(0.48 0.115 268);
+  --el-wind: oklch(0.48 0.105 168);
+  --el-fire: oklch(0.51 0.145 36);
+  --el-water: oklch(0.50 0.115 236);
+  --el-earth: oklch(0.52 0.110 82);
+
+  --mono: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease-water: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-settle: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+::selection {
+  background: oklch(0.52 0.115 236 / 0.16);
+  color: var(--ink);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+html {
+  font-size: 87.5%;
+  overflow-x: clip;
+  font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+  font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  line-height: 1.618;
+  font-weight: 400;
+  color: var(--ink);
+  background: oklch(0.92 0.032 234);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: -0.008em;
+}
+
+body {
+  margin: 0;
+  overflow-x: clip;
+}
+body.is-tension-hold {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+a { color: inherit; text-decoration: none; }
+h1, h2, h3, p { font: inherit; margin: 0; }
+button, textarea { font: inherit; color: inherit; }
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: left;
+  transition: color 180ms ease, opacity 180ms ease;
+  user-select: none;
+  -webkit-user-select: none;
+}
+a, button { touch-action: manipulation; }
+
+/* Double-Refractive Quartz + Cerulean Meniscus Focus Halo */
+a:focus-visible, button:focus-visible {
+  outline: 1.5px solid oklch(0.46 0.12 236 / 0.90);
+  outline-offset: 4px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 3.5px oklch(0.996 0.004 226 / 0.84);
+}
+.masthead-mark:focus-visible {
+  border-radius: 50%;
+  outline-offset: 5px;
+}
+textarea:focus-visible {
+  outline: none;
+}
+
+.skip-link {
+  position: fixed;
+  top: var(--space-sm);
+  left: var(--space-md);
+  transform: translateY(-220%);
+  z-index: 50;
+  padding: var(--space-xs) var(--space-sm);
+  background: var(--paper);
+  border: 1px solid var(--hairline-strong);
+  font-size: var(--text-xs);
+}
+.skip-link:focus { transform: none; }
+
+/* Meniscus fluid canvas surface (Golden Horizon sunbeam refracted directly inside GLSL) */
+.surface-frame {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(137.5deg, oklch(0.93 0.022 246), oklch(0.86 0.044 248) 61.8%, oklch(0.985 0.008 242));
+}
+#surface { display: block; width: 100%; height: 100%; }
+
+/* Page container with unified top datum across home surface & stage views */
+.page,
+.has-stage .page {
+  position: relative;
+  min-height: 100svh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto clamp(var(--space-md), 4.5svh, var(--space-lg)) 1fr clamp(var(--space-md), 4.5svh, var(--space-lg)) auto;
+  padding: var(--page-pad-y) var(--page-pad-x);
+}
+
+.directory-label {
+  align-self: start;
+  position: sticky;
+  top: var(--page-pad-y);
+  min-width: 0;
+}
+
+/* Clean Two-Column Swiss Grid: Left Rail (23.6vw = phi^-3) + Main Stage (1fr) */
+.grid {
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  column-gap: var(--space-lg);
+  min-width: 0;
+}
+.grid > *,
+.masthead-meta,
+.practice-block,
+.surface-epigraph,
+.stage-view {
+  min-width: 0;
+}
+
+/* Row 1: Masthead */
+.masthead {
+  grid-row: 1;
+  align-items: center;
+}
+.masthead h1 {
+  font-weight: 400;
+}
+.masthead-mark {
+  display: block;
+  width: var(--space-2xl);
+  height: var(--space-2xl);
+  transition: opacity 220ms ease, transform 240ms var(--ease-water);
+}
+.masthead-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transition: transform 520ms var(--ease-water);
+}
+.masthead-mark:active {
+  transform: scale(0.955);
+}
+.masthead-mark.is-pulsed img {
+  transform: rotate(14deg) scale(1.03);
+}
+
+.masthead-meta {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+.practice-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  line-height: 1.382;
+}
+.masthead .practice {
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--ink);
+  letter-spacing: -0.015em;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+.practice-slash {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  color: var(--cerulean);
+  letter-spacing: 0.03em;
+}
+.masthead .practice-sub {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}
+.masthead-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+.sibling-link {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.03em;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: color 180ms ease;
+}
+
+/* Zero-Shift Playable Horizon Datum */
+.horizon-datum {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) 0;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  line-height: 1.382;
+  letter-spacing: 0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  user-select: none;
+}
+.datum-label {
+  transition: color 240ms ease;
+}
+.datum-rule {
+  width: var(--space-md);
+  height: 1px;
+  background: var(--hairline-strong);
+  transition: background-color 240ms ease;
+}
+.horizon-datum.is-pulsed .datum-label,
+body.is-tension-hold .datum-label {
+  color: var(--cerulean);
+}
+.horizon-datum.is-pulsed .datum-rule,
+body.is-tension-hold .datum-rule {
+  background: var(--cerulean);
+}
+
+/* Row 3: Directory & Main Stage */
+.directory {
+  position: relative;
+  grid-row: 3;
+  outline: none;
+  align-items: start;
+}
+
+.index-links {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+}
+
+.index-links a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  padding: var(--space-3xs) 0;
+  font-size: var(--text-base);
+  line-height: 1.382;
+  color: var(--ink-mid);
+  transition: color 180ms ease, transform 220ms var(--ease-water);
+}
+.index-links a.is-active {
+  color: var(--ink);
+  font-weight: 500;
+}
+.nav-idx {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  opacity: 0.68;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 180ms ease, color 180ms ease;
+}
+.index-links a.is-active .nav-idx {
+  opacity: 1;
+  color: var(--cerulean);
+}
+
+.rail-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1.25px;
+  background-color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  transform: translate3d(0, 0, 0);
+  transform-origin: left center;
+  transition: transform 280ms var(--ease-water),
+              opacity 200ms ease,
+              background-color 200ms ease;
+  z-index: 2;
+}
+.rail-indicator.is-preview {
+  background-color: var(--cerulean);
+}
+
+/* Left Rail Somatic Breath Instrument & Lunar Rhythm */
+.rail-status {
+  margin-top: var(--space-lg);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  max-width: 196px;
+}
+.rail-breath-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--ink-mid);
+  padding: 2px 0;
+  transition: color 180ms ease, transform 140ms ease-out;
+}
+.breath-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1.25px solid var(--cerulean);
+  background: transparent;
+  flex-shrink: 0;
+  transition: background-color 220ms ease, transform 240ms var(--ease-water), box-shadow 240ms ease;
+}
+.rail-breath-btn[aria-pressed="true"] {
+  color: var(--cerulean);
+}
+.rail-breath-btn[aria-pressed="true"] .breath-dot {
+  background: var(--cerulean);
+  transform: scale(1.2);
+  box-shadow: 0 0 0 4px oklch(0.52 0.115 236 / 0.16);
+}
+.rail-cycle-link {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  opacity: 0.84;
+  letter-spacing: 0.015em;
+  font-variant-numeric: tabular-nums;
+  transition: color 180ms ease, opacity 180ms ease;
+}
+
+/* Frameless Somatic Breath Pacer Overlay */
+body.is-breathing .surface-epigraph,
+body.is-breathing .stage-view {
+  opacity: 0.04 !important;
+  pointer-events: none;
+  transition: opacity 480ms var(--ease-water);
+}
+body.is-breathing .directory-label,
+body.is-breathing .masthead-meta,
+body.is-breathing .colophon {
+  opacity: 0.32;
+  transition: opacity 480ms var(--ease-water);
+}
+.breath-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  pointer-events: none;
+  animation: breathReveal 420ms var(--ease-water);
+}
+@keyframes breathReveal {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.breath-vessel {
+  position: relative;
+  width: clamp(220px, 34vmin, 310px);
+  height: clamp(220px, 34vmin, 310px);
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.breath-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.breath-ring-live {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.breath-readout {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+.breath-phase {
+  font-size: var(--text-md);
+  font-weight: 300;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+.breath-count {
+  font-family: var(--mono);
+  font-size: var(--text-xl);
+  line-height: 1.08;
+  font-variant-numeric: tabular-nums;
+  color: var(--cerulean);
+}
+.breath-cycle {
+  margin-top: var(--space-3xs);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.breath-controls {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) var(--space-sm);
+}
+
+/* 00 · Home Surface Epigraph (Frameless over fluid surface) */
+.surface-epigraph {
+  grid-column: 2;
+  position: relative;
+  isolation: isolate;
+  width: fit-content;
+  max-width: min(62ch, 100%);
+  padding: 0;
+  animation: stageReveal 480ms var(--ease-water);
+  transition: opacity 145ms var(--ease-settle), transform 145ms var(--ease-settle);
+}
+body.is-tension-hold .surface-epigraph {
+  opacity: 0.42;
+  transition: opacity 420ms var(--ease-water);
+}
+
+/* Out-of-flow measurable reference during stage views */
+.has-stage .surface-epigraph {
+  position: absolute;
+  inset: 0 0 auto 0;
+  visibility: hidden;
+  pointer-events: none;
+  animation: none;
+}
+
+.epigraph-statement {
+  font-size: var(--text-2xl);
+  line-height: 1.10;
+  letter-spacing: -0.028em;
+  font-weight: 300;
+  color: var(--ink);
+  max-width: 18ch;
+  text-wrap: balance;
+  animation: stageReveal 440ms var(--ease-water) both;
+}
+.epigraph-sub {
+  margin-top: var(--space-sm);
+  font-size: var(--text-base);
+  line-height: 1.62;
+  letter-spacing: 0.003em;
+  color: var(--ink-mid);
+  max-width: 54ch;
+  text-wrap: pretty;
+  animation: stageReveal 440ms var(--ease-water) 55ms both;
+}
+
+.epigraph-footline {
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-sm);
+  animation: stageReveal 440ms var(--ease-water) 105ms both;
+}
+.epigraph-enter {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  font-size: var(--text-sm);
+  color: var(--ink);
+  transition: color 180ms ease;
+}
+.epigraph-enter-idx {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--cerulean);
+}
+.epigraph-arrow {
+  display: inline-block;
+  transition: transform 220ms var(--ease-water);
+}
+
+/* Unified Stage View (01 Sessions, 02 Approach, 03 Booking, 04 Practice Room) */
+.stage-view {
+  grid-column: 2;
+  position: relative;
+  isolation: isolate;
+  max-width: min(860px, 72vw);
+  width: 100%;
+  padding: 0;
+  animation: stageReveal 480ms var(--ease-water);
+  transition: opacity 145ms var(--ease-settle), transform 145ms var(--ease-settle);
+}
+
+/* Unidirectional submerge-and-surface stage tide */
+.is-veiling,
+body.is-tension-hold .surface-epigraph.is-veiling {
+  animation: none;
+  opacity: 0;
+  transform: translateY(2.5px);
+  transition: opacity 145ms var(--ease-settle), transform 145ms var(--ease-settle);
+}
+body.is-instant .stage-view,
+body.is-instant .surface-epigraph {
+  animation: none;
+  transition: none;
+}
+
+@keyframes stageReveal {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.stage-header {
+  margin-bottom: var(--space-md);
+}
+.stage-kicker {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  letter-spacing: 0.0618em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: var(--space-xs);
+}
+.stage-kicker:focus { outline: none; }
+
+.stage-statement {
+  font-size: var(--text-xl);
+  line-height: 1.12;
+  letter-spacing: -0.024em;
+  font-weight: 300;
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+/* Interactive Swiss Specimen Ledger — Clear Water Hairlines & Exact Plumb-Line */
+.work-ledger {
+  --ledger-idx-w: var(--space-lg);
+  --ledger-gap: var(--space-md);
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+}
+
+.ledger-item {
+  position: relative;
+  border-bottom: 1px solid var(--hairline);
+}
+.ledger-item::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    220px circle at var(--seam-x, 38.2%) 50%,
+    oklch(0.996 0.004 226 / 0.95) 0%,
+    oklch(0.52 0.115 236 / 0.58) 45%,
+    transparent 100%
+  );
+  transition: opacity 280ms var(--ease-water);
+}
+.ledger-item.is-expanded::after {
+  opacity: 0.72;
+}
+
+.ledger-trigger {
+  width: 100%;
+  display: grid;
+  grid-template-columns: var(--ledger-idx-w) minmax(200px, 1.45fr) minmax(180px, 1.35fr) auto var(--space-md);
+  align-items: baseline;
+  gap: var(--ledger-gap);
+  padding: calc(var(--space-sm) + 3px) 0;
+  cursor: pointer;
+}
+
+/* Frameless Prismatic Focus on Ledger Rows */
+.ledger-trigger:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.ledger-item:has(.ledger-trigger:focus-visible)::after {
+  opacity: 1;
+}
+.ledger-item:has(.ledger-trigger:focus-visible) .ledger-idx {
+  color: var(--cerulean);
+}
+
+.ledger-idx {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  transition: color 200ms ease;
+}
+.ledger-item.is-expanded .ledger-idx {
+  color: var(--cerulean);
+}
+.ledger-title {
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--ink);
+  letter-spacing: -0.014em;
+  line-height: 1.272;
+  transition: color 260ms ease;
+}
+.work-ledger:has(.is-expanded) .ledger-item:not(.is-expanded):not(:hover) .ledger-title {
+  color: var(--ink-mid);
+}
+.ledger-domain {
+  font-size: var(--text-sm);
+  color: var(--ink-mid);
+}
+.ledger-year {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ledger-toggle-icon {
+  font-family: var(--mono);
+  font-size: var(--text-base);
+  color: var(--muted);
+  text-align: right;
+  transition: transform 280ms var(--ease-water), color 180ms ease;
+}
+.ledger-item.is-expanded .ledger-toggle-icon {
+  transform: rotate(45deg);
+  color: var(--ink);
+}
+
+/* Asymmetric Accordion Breath: soft melt on close, unified reveal on open */
+.ledger-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 400ms var(--ease-settle),
+              visibility 0s linear 400ms;
+}
+.ledger-item.is-expanded .ledger-drawer {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 440ms var(--ease-water),
+              visibility 0s linear 0s;
+}
+.ledger-drawer-inner {
+  overflow: hidden;
+  padding: 0 0 0 calc(var(--ledger-idx-w) + var(--ledger-gap));
+}
+
+.specimen-body,
+.drawer-stack,
+.brief-form,
+.booking-flow {
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 140ms ease,
+              transform 220ms var(--ease-settle);
+}
+.ledger-item.is-expanded :is(.specimen-body, .drawer-stack, .brief-form, .booking-flow) {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 320ms ease 50ms,
+              transform 420ms var(--ease-water) 40ms;
+}
+
+/* Golden Split Specimen Body (1.618fr Copy : 1fr Playable Optical Plate) */
+.specimen-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.618fr) minmax(148px, 1fr);
+  align-items: center;
+  gap: var(--space-lg);
+  padding: var(--space-3xs) 0 var(--space-md) 0;
+}
+
+.drawer-stack {
+  padding-top: var(--space-3xs);
+  padding-bottom: var(--space-md);
+}
+.drawer-stack:has(.ledger-footer-bar) {
+  padding-bottom: 0;
+}
+
+.ledger-desc {
+  font-size: var(--text-base);
+  line-height: 1.65;
+  letter-spacing: 0.003em;
+  color: var(--ink-mid);
+  max-width: 56ch;
+  text-wrap: pretty;
+}
+.drawer-stack .ledger-desc + .ledger-footer-bar {
+  padding-top: var(--space-sm);
+}
+
+/* Playable Optical Plates + Exact viewBox Percentage Origins + Viscous Settle */
+.specimen-plate {
+  display: block;
+  width: 100%;
+  color: var(--ink);
+}
+.specimen-plate svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 76px;
+  overflow: visible;
+}
+.specimen-plate svg :is(line, path, rect, ellipse) {
+  vector-effect: non-scaling-stroke;
+}
+.plate-caption {
+  display: block;
+  margin-top: var(--space-2xs);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  text-align: right;
+  letter-spacing: 0.01em;
+  transition: color 200ms ease;
+}
+.specimen-plate.is-sounding .plate-caption {
+  color: var(--cerulean);
+}
+
+/* Plate I: Meniscus curve + Snell's Law Refraction around vertex (50%, 51.042%) */
+.specimen-plate svg .meniscus-curve {
+  transform-box: view-box;
+  transform-origin: 50% 50%;
+  transition: transform 460ms var(--ease-settle);
+}
+.specimen-plate svg .ray-in,
+.specimen-plate svg .ray-out {
+  transform-box: view-box;
+  transform-origin: 50% 51.042%;
+  transition: transform 460ms var(--ease-settle);
+}
+.specimen-plate.is-sounding svg .meniscus-curve {
+  transform: translateY(1.6px) scaleY(1.07);
+}
+.specimen-plate.is-sounding svg .ray-in {
+  transform: rotate(12deg);
+}
+.specimen-plate.is-sounding svg .ray-out {
+  transform: rotate(9deg);
+}
+
+/* Plate II: Self-Inscribing Golden Spiral around eye (57%, 59.375%) */
+.phi-spiral {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 720ms var(--ease-water);
+}
+.ledger-item.is-expanded .phi-spiral {
+  stroke-dashoffset: 0;
+  transition-delay: 90ms;
+}
+.phi-eye {
+  transform-box: view-box;
+  transform-origin: 57% 59.375%;
+  transform: scale(0.84);
+  opacity: 0;
+  transition: transform 420ms var(--ease-settle), opacity 280ms ease;
+}
+.ledger-item.is-expanded .phi-eye {
+  transform: scale(1);
+  opacity: 1;
+  transition-delay: 280ms;
+}
+.specimen-plate.is-sounding .phi-eye {
+  transform: scale(1.38);
+  transition: transform 180ms var(--ease-water);
+  transition-delay: 0s;
+}
+
+/* Plate III: Bathymetric Isobaric Strata */
+.iso-outer,
+.iso-mid,
+.iso-inner {
+  transform-box: view-box;
+  transform-origin: 56.7% 50%;
+  transition: transform 460ms var(--ease-settle);
+}
+.specimen-plate.is-sounding .iso-inner {
+  transform: scale(1.14);
+}
+.specimen-plate.is-sounding .iso-mid {
+  transform: scale(1.07);
+}
+.specimen-plate.is-sounding .iso-outer {
+  transform: scale(1.03);
+}
+
+.ledger-footer-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-md);
+}
+
+/* Ruled Cotton-Paper Note Composer inside 03 Contact */
+.brief-form {
+  padding-top: var(--space-3xs);
+}
+.brief-field {
+  display: block;
+  max-width: 56ch;
+  margin-bottom: var(--space-sm);
+}
+/* Ruled Cotton-Paper Inputs & Intake Fields (03 Booking & 04 Sanctuary) */
+.field-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin-bottom: var(--space-sm);
+}
+
+.field-trio {
+  display: grid;
+  grid-template-columns: 1.2fr 1.4fr 1fr;
+  gap: var(--space-md);
+  margin-bottom: var(--space-sm);
+}
+
+.cotton-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  margin-bottom: var(--space-sm);
+}
+
+.field-pair .cotton-field,
+.field-trio .cotton-field {
+  margin-bottom: 0;
+}
+
+.field-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.optional-tag {
+  text-transform: none;
+  letter-spacing: 0;
+  opacity: 0.72;
+}
+
+input[type="text"],
+input[type="email"],
+input[type="tel"],
+input[type="number"],
+textarea {
+  font: inherit;
+  color: var(--ink);
+  display: block;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--hairline-strong);
+  border-radius: 0;
+  background: oklch(0.995 0.004 226 / 0.30);
+  padding: var(--space-xs) var(--space-xs);
+  font-size: var(--text-base);
+  line-height: 1.5;
+  letter-spacing: 0.003em;
+  transition: border-color 200ms ease, background-color 200ms ease, box-shadow 200ms ease;
+}
+
+textarea {
+  min-height: 62px;
+  line-height: 1.65;
+  resize: none;
+  overflow-y: hidden;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: oklch(0.40 0.024 236 / 0.58);
+}
+
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible {
+  outline: none;
+  border-bottom-color: var(--ink);
+  box-shadow: 0 1px 0 0 var(--cerulean);
+  background: oklch(0.996 0.004 226 / 0.54);
+}
+
+.brief-actions {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+.note-action {
+  padding: var(--space-3xs) 0;
+  font-size: var(--text-sm);
+  line-height: 1.382;
+  color: var(--ink-mid);
+}
+.note-release {
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1px;
+}
+.action-sep {
+  color: var(--muted);
+  opacity: 0.5;
+}
+.form-status {
+  font-size: var(--text-xs);
+  color: var(--cerulean);
+  letter-spacing: -0.005em;
+  transition: opacity 220ms ease;
+}
+
+.stage-footer {
+  padding-top: var(--space-md);
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  color: var(--ink-mid);
+  font-size: var(--text-sm);
+}
+
+.stage-footer-split {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.lineage-whisper {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+/* Row 5: Colophon */
+.colophon {
+  grid-row: 5;
+  align-items: baseline;
+}
+.colophon > .copyright {
+  grid-column: 1;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.colophon-meta {
+  grid-column: 2;
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-md);
+}
+.shortcut-hint {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.05em;
+  color: var(--muted);
+  opacity: 0.44;
+  transition: opacity 200ms ease;
+}
+.shortcut-hint span {
+  transition: color 220ms ease;
+}
+.shortcut-hint span.is-pressed {
+  color: var(--cerulean);
+}
+
+.text-link {
+  text-decoration: underline;
+  text-underline-offset: 3.5px;
+  text-decoration-thickness: 1px;
+  display: inline;
+  color: inherit;
+  cursor: pointer;
+  transition: color 150ms ease, opacity 150ms ease;
+}
+
+/* 04 / Sanctuary (Né-Jang) Swiss Specimen Components */
+.sanctuary-attune-box {
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--hairline);
+  transition: border-color 240ms ease;
+}
+
+.nejang-element-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: var(--space-xs) 0;
+}
+
+.nejang-pill {
+  --pill-accent: var(--cerulean);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  padding: var(--space-3xs) var(--space-xs);
+  border: 1px solid var(--hairline-strong);
+  background: oklch(0.995 0.004 226 / 0.35);
+  color: var(--ink-mid);
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.nejang-pill[data-nejang-element="space"] { --pill-accent: var(--el-space); }
+.nejang-pill[data-nejang-element="wind"]  { --pill-accent: var(--el-wind); }
+.nejang-pill[data-nejang-element="fire"]  { --pill-accent: var(--el-fire); }
+.nejang-pill[data-nejang-element="water"] { --pill-accent: var(--el-water); }
+.nejang-pill[data-nejang-element="earth"] { --pill-accent: var(--el-earth); }
+
+.nejang-pill[data-nejang-group="head"]  { --pill-accent: var(--el-space); }
+.nejang-pill[data-nejang-group="torso"] { --pill-accent: var(--el-fire); }
+.nejang-pill[data-nejang-group="lower"] { --pill-accent: var(--el-earth); }
+
+.nejang-pill[data-nejang-element]::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--pill-accent);
+  opacity: 0.78;
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+
+.nejang-pill:hover,
+.nejang-pill.is-selected {
+  border-color: var(--pill-accent);
+  color: var(--ink);
+  background: color-mix(in oklch, var(--pill-accent) 11%, oklch(0.995 0.004 226 / 0.55));
+}
+
+.nejang-pill:hover::before,
+.nejang-pill.is-selected::before {
+  opacity: 1;
+  transform: scale(1.25);
+}
+
+/* Attuned elemental focus tint on the Codex Name input */
+.sanctuary-attune-box[data-active-element="space"] { --active-el: var(--el-space); }
+.sanctuary-attune-box[data-active-element="wind"]  { --active-el: var(--el-wind); }
+.sanctuary-attune-box[data-active-element="fire"]  { --active-el: var(--el-fire); }
+.sanctuary-attune-box[data-active-element="water"] { --active-el: var(--el-water); }
+.sanctuary-attune-box[data-active-element="earth"] { --active-el: var(--el-earth); }
+
+.sanctuary-attune-box[data-active-element] input#nejang-codex-name {
+  border-bottom-color: color-mix(in oklch, var(--active-el) 55%, var(--hairline-strong));
+}
+.sanctuary-attune-box[data-active-element] input#nejang-codex-name:focus {
+  border-bottom-color: var(--active-el);
+  box-shadow: 0 1px 0 0 var(--active-el);
+}
+
+.nejang-keys-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-lg);
+  margin-top: var(--space-md);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--hairline);
+}
+
+.nejang-key-cell {
+  --cell-accent: var(--cerulean);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  padding: 0;
+}
+
+.nejang-key-cell[data-element="space"] { --cell-accent: var(--el-space); }
+.nejang-key-cell[data-element="wind"]  { --cell-accent: var(--el-wind); }
+.nejang-key-cell[data-element="fire"]  { --cell-accent: var(--el-fire); }
+.nejang-key-cell[data-element="water"] { --cell-accent: var(--el-water); }
+.nejang-key-cell[data-element="earth"] { --cell-accent: var(--el-earth); }
+
+.nejang-cell-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cell-accent);
+}
+
+.nejang-cell-kicker::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--cell-accent);
+  flex-shrink: 0;
+}
+
+.nejang-key-cell strong {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.nejang-key-cell p {
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--ink-mid);
+}
+
+.el-seed-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 2px 0 3px;
+}
+.el-seed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  border: 1px solid transparent;
+  transition: transform 150ms ease-out, border-color 180ms ease, background-color 180ms ease, box-shadow 260ms var(--ease-water);
+}
+.el-seed.is-playable {
+  cursor: pointer;
+}
+.el-seed-space { color: var(--el-space); background: color-mix(in oklch, var(--el-space) 11%, transparent); border-color: color-mix(in oklch, var(--el-space) 26%, transparent); }
+.el-seed-wind  { color: var(--el-wind);  background: color-mix(in oklch, var(--el-wind) 11%, transparent);  border-color: color-mix(in oklch, var(--el-wind) 26%, transparent); }
+.el-seed-fire  { color: var(--el-fire);  background: color-mix(in oklch, var(--el-fire) 11%, transparent);  border-color: color-mix(in oklch, var(--el-fire) 26%, transparent); }
+.el-seed-water { color: var(--el-water); background: color-mix(in oklch, var(--el-water) 11%, transparent); border-color: color-mix(in oklch, var(--el-water) 26%, transparent); }
+.el-seed-earth { color: var(--el-earth); background: color-mix(in oklch, var(--el-earth) 13%, transparent); border-color: color-mix(in oklch, var(--el-earth) 28%, transparent); }
+.el-seed.is-ringing {
+  border-color: currentColor;
+  box-shadow: 0 0 0 3px color-mix(in oklch, currentColor 18%, transparent);
+  transform: translateY(-1px);
+}
+
+.nejang-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+}
+
+.nejang-abodes-ledger {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0 var(--space-lg);
+  border-top: 1px solid var(--hairline);
+}
+
+.nejang-abode-row {
+  --abode-el: var(--cerulean);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  cursor: pointer;
+  transition: background-color 180ms ease;
+}
+
+.nejang-abode-row[data-element="space"] { --abode-el: var(--el-space); }
+.nejang-abode-row[data-element="wind"]  { --abode-el: var(--el-wind); }
+.nejang-abode-row[data-element="fire"]  { --abode-el: var(--el-fire); }
+.nejang-abode-row[data-element="water"] { --abode-el: var(--el-water); }
+.nejang-abode-row[data-element="earth"] { --abode-el: var(--el-earth); }
+
+.nejang-abode-head {
+  display: grid;
+  grid-template-columns: 24px 1fr auto 16px;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.nejang-abode-num {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nejang-abode-row.is-open .nejang-abode-num {
+  color: var(--abode-el);
+  font-weight: 500;
+}
+
+.nejang-abode-flower {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--abode-el);
+  opacity: 0.92;
+  white-space: nowrap;
+}
+
+.nejang-abode-flower::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--abode-el);
+}
+
+.nejang-abode-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.nejang-abode-toggle {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  text-align: right;
+  transition: transform 220ms var(--ease-water), color 180ms ease;
+}
+
+.nejang-abode-row.is-open .nejang-abode-toggle {
+  transform: rotate(45deg);
+  color: var(--ink);
+}
+
+.nejang-abode-detail {
+  display: none;
+  padding: var(--space-3xs) 0 var(--space-2xs) 32px;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nejang-abode-row.is-open .nejang-abode-detail {
+  display: flex;
+}
+
+.nejang-abode-cue {
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--ink-mid);
+}
+
+.nejang-abode-benefit {
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.nejang-abode-tibetan {
+  display: none;
+  margin-top: var(--space-3xs);
+  padding-top: var(--space-3xs);
+  border-top: 1px dashed color-mix(in oklch, var(--abode-el) 32%, var(--hairline));
+  font-size: var(--text-2xs);
+  color: var(--ink-mid);
+}
+
+.nejang-abode-tibetan-script {
+  color: var(--abode-el);
+  font-size: var(--text-xs);
+  margin-bottom: 2px;
+}
+
+.nejang-abodes-ledger.show-tibetan .nejang-abode-tibetan {
+  display: block;
+}
+
+@media (max-width: 760px) {
+  .field-pair,
+  .field-trio,
+  .nejang-keys-grid,
+  .nejang-abodes-ledger,
+  .mode-selector,
+  .calendar-split,
+  .receipt-ledger {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================================
+   03 / BOOKING — SWISS SPECIMEN STEPPER, CALENDAR, SLOTS & RECEIPT LEDGER
+   ========================================================================== */
+.booking-flow {
+  padding-top: var(--space-xs);
+  padding-bottom: var(--space-sm);
+}
+
+/* Hairline Step Breadcrumb (I Session · II Time · III Intake · IV Payment) */
+.booking-steps {
+  list-style: none;
+  margin: 0 0 var(--space-md) 0;
+  padding: 0 0 var(--space-xs) 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.booking-steps li {
+  display: inline-flex;
+  align-items: center;
+}
+
+.step-btn {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2xs);
+  font-size: var(--text-xs);
+  color: var(--muted);
+  padding: var(--space-3xs) 0;
+  transition: color 180ms ease, opacity 180ms ease;
+}
+
+.step-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.step-num {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.booking-steps li.is-current .step-btn {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.booking-steps li.is-current .step-num {
+  color: var(--cerulean);
+}
+
+.booking-steps li.is-complete .step-btn {
+  color: var(--ink-mid);
+}
+
+.booking-steps li.is-complete .step-num {
+  color: var(--el-wind);
+}
+
+/* Mode Selector (Online vs In-person — Frameless Swiss Hairline Split) */
+.mode-selector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-lg);
+  margin-bottom: var(--space-xs);
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.mode-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-sm) 0;
+  background: transparent;
+  transition: color 180ms ease, opacity 180ms ease;
+}
+
+.mode-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-mid);
+}
+
+.mode-name::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+  background: transparent;
+  transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
+}
+
+.mode-option.is-selected .mode-name {
+  color: var(--ink);
+}
+
+.mode-option.is-selected .mode-name::before {
+  border-color: var(--cerulean);
+  background: var(--cerulean);
+  transform: scale(1.1);
+}
+
+.mode-meta {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  padding-left: 13px;
+}
+
+.privacy-whisper {
+  font-size: var(--text-xs);
+  color: var(--muted);
+  margin-bottom: var(--space-md);
+}
+
+/* Session Offering Radio Rows (Frameless Swiss Hairline Rows) */
+.session-choice-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+  margin-bottom: var(--space-md);
+}
+
+.session-choice {
+  display: grid;
+  grid-template-columns: var(--space-lg) minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: var(--space-md);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--hairline);
+  background: transparent;
+  transition: background-color 180ms ease;
+}
+
+.session-choice:hover {
+  background: oklch(0.995 0.004 226 / 0.25);
+}
+
+.session-choice.is-selected {
+  background: oklch(0.52 0.115 236 / 0.055);
+}
+
+.choice-idx {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.session-choice.is-selected .choice-idx {
+  color: var(--cerulean);
+  font-weight: 500;
+}
+
+.choice-title {
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.session-choice.is-selected .choice-title {
+  color: var(--cerulean);
+}
+
+.choice-duration {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.choice-price {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.step-meta-hint {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+/* Step II: Calendar & Time Slot Split */
+.calendar-split {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: var(--space-lg);
+  margin-bottom: var(--space-md);
+  align-items: start;
+}
+
+.cal-sheet {
+  border-top: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-xs) 0 var(--space-sm) 0;
+}
+
+.cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xs);
+  padding-bottom: var(--space-2xs);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.cal-month-label {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+
+.cal-nav-btn {
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  padding: 2px var(--space-xs);
+  color: var(--ink-mid);
+}
+
+.cal-nav-btn:hover {
+  color: var(--cerulean);
+}
+
+.cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  margin-bottom: var(--space-2xs);
+}
+
+.cal-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.cal-day {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-mid);
+  border: 1px solid transparent;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, transform 120ms ease-out;
+}
+
+.cal-day.is-empty,
+.cal-day:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.cal-day.is-available {
+  color: var(--ink);
+  background: oklch(0.996 0.004 226 / 0.42);
+  border-color: var(--hairline);
+  font-weight: 500;
+}
+
+.cal-day.is-available:hover {
+  border-color: var(--cerulean);
+  color: var(--cerulean);
+}
+
+.cal-day.is-selected {
+  background: var(--cerulean);
+  border-color: var(--cerulean);
+  color: var(--paper);
+}
+
+/* Time Slot Sheet */
+.slot-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.slot-date-heading {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--ink);
+  padding-bottom: var(--space-2xs);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.slot-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-xs);
+  max-height: 215px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.slot-btn {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--hairline-strong);
+  background: oklch(0.995 0.004 226 / 0.28);
+  color: var(--ink);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, transform 120ms ease-out;
+}
+
+.slot-btn:hover {
+  border-color: var(--cerulean);
+}
+
+.slot-btn.is-selected {
+  border-color: var(--cerulean);
+  background: var(--cerulean);
+  color: var(--paper);
+  font-weight: 500;
+}
+
+.tz-caption {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+/* Step III & IV: Selection Ribbon, Policy Check, Sandbox Notice & Receipt */
+.selection-ribbon {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  color: var(--ink);
+  padding: var(--space-xs) 0;
+  margin-bottom: var(--space-md);
+  border-top: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.policy-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin: var(--space-sm) 0 var(--space-md) 0;
+  cursor: pointer;
+  font-size: var(--text-xs);
+  color: var(--ink-mid);
+  line-height: 1.5;
+}
+
+.policy-check input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--cerulean);
+}
+
+.sandbox-notice {
+  border-top: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-sm) 0;
+  margin-bottom: var(--space-md);
+}
+
+.sandbox-kicker,
+.confirmed-kicker {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cerulean);
+  margin-bottom: var(--space-3xs);
+}
+
+.sandbox-desc {
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--ink-mid);
+}
+
+.confirmed-heading {
+  font-size: var(--text-md);
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: var(--space-sm);
+}
+
+.receipt-ledger {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-xs) var(--space-md);
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-sm) 0;
+  margin-bottom: var(--space-sm);
+}
+
+.receipt-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.receipt-label {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.receipt-val {
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+/* ==========================================================================
+   01 / SESSIONS · SPECIMEN 04: TIBETAN ASTROLOGICAL DIAGNOSIS ENGINE BENCH
+   ========================================================================== */
+.astro-engine-bench {
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+.astro-bench-controls {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.astro-diagnosis-output {
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.astro-summary-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding: 0 0 var(--space-xs) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.astro-sign-heading {
+  font-size: var(--text-base);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.astro-mewa-tag {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--cerulean);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.astro-forces-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-md);
+  padding: var(--space-xs) 0;
+}
+
+.astro-force-card {
+  --force-el: var(--cerulean);
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.astro-force-card[data-element="Wood"]  { --force-el: var(--el-wind); }
+.astro-force-card[data-element="Fire"]  { --force-el: var(--el-fire); }
+.astro-force-card[data-element="Earth"] { --force-el: var(--el-earth); }
+.astro-force-card[data-element="Metal"] { --force-el: var(--el-space); }
+.astro-force-card[data-element="Water"] { --force-el: var(--el-water); }
+
+.astro-force-label {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.astro-force-elem {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--force-el);
+}
+
+.astro-force-elem::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--force-el);
+}
+
+.astro-force-pebble {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink);
+  margin-top: 2px;
+}
+
+.astro-force-seat {
+  font-size: var(--text-2xs);
+  color: var(--ink-mid);
+  line-height: 1.35;
+}
+
+.astro-concise-rx {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs);
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-xs);
+  font-size: var(--text-xs);
+  color: var(--ink-mid);
+}
+
+.astro-concise-rx strong {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+@media (max-width: 760px) {
+  .astro-forces-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .astro-clinical-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Pointer-only Hover & Live Optical-Bench Enhancements */
+@media (hover: hover) and (pointer: fine) {
+  .masthead-mark:hover {
+    opacity: 0.82;
+  }
+  .horizon-datum:hover .datum-label {
+    color: var(--ink);
+  }
+  .horizon-datum:hover .datum-rule {
+    background: var(--cerulean);
+  }
+  .sibling-link:hover {
+    color: var(--cerulean);
+  }
+  .index-links a:hover {
+    color: var(--ink);
+    transform: translateX(var(--space-3xs));
+  }
+  .epigraph-enter:hover {
+    color: var(--cerulean);
+  }
+  .epigraph-enter:hover .epigraph-arrow {
+    transform: translateX(var(--space-3xs));
+  }
+  .ledger-item:hover::after {
+    opacity: 1;
+  }
+  .specimen-plate:hover .plate-caption {
+    color: var(--cerulean);
+  }
+  .ledger-item:hover .meniscus-curve {
+    transform: translateY(calc(var(--seam-u, 0) * 1.2px)) scaleY(calc(1 + var(--seam-u, 0) * 0.05));
+    transition: transform 130ms ease-out;
+  }
+  .ledger-item:hover .ray-in {
+    transform: rotate(calc(var(--seam-u, 0) * 14deg));
+    transition: transform 130ms ease-out;
+  }
+  .ledger-item:hover .ray-out {
+    transform: rotate(calc(var(--seam-u, 0) * 10.5deg));
+    transition: transform 130ms ease-out;
+  }
+  .specimen-plate:hover .phi-eye {
+    transform: scale(calc(0.92 + (var(--seam-u, 0) + 1) * 0.14));
+    transition: transform 140ms ease-out;
+    transition-delay: 0s;
+  }
+  .ledger-item:hover .iso-outer {
+    transform: translate3d(calc(var(--seam-u, 0) * -1.8px), 0, 0);
+    transition: transform 140ms ease-out;
+  }
+  .ledger-item:hover .iso-mid {
+    transform: translate3d(calc(var(--seam-u, 0) * 2.4px), 0, 0);
+    transition: transform 140ms ease-out;
+  }
+  .ledger-item:hover .iso-inner {
+    transform: translate3d(calc(var(--seam-u, 0) * 4.2px), 0, 0);
+    transition: transform 140ms ease-out;
+  }
+  .note-action:hover {
+    color: var(--cerulean);
+  }
+  .text-link:hover {
+    color: var(--ink);
+    opacity: 0.78;
+  }
+  .colophon:hover .shortcut-hint {
+    opacity: 0.85;
+  }
+}
+
+/* Generous Coarse-Pointer Touch Targets */
+@media (pointer: coarse) {
+  .epigraph-enter,
+  .note-action,
+  .horizon-datum,
+  .stage-footer .text-link {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* Tablet & Stacked Specimen Plate Containment */
+@media (max-width: 900px) {
+  .specimen-body {
+    grid-template-columns: 1fr;
+    gap: var(--space-sm);
+  }
+  .specimen-plate {
+    max-width: 233px;
+  }
+}
+
+@media (max-width: 900px) and (min-width: 601px) {
+  .grid { column-gap: var(--space-md); }
+  .work-ledger {
+    --ledger-idx-w: var(--space-md);
+    --ledger-gap: var(--space-xs);
+  }
+  .ledger-trigger {
+    grid-template-columns: var(--ledger-idx-w) 1.618fr 1fr minmax(max-content, 72px) var(--space-md);
+  }
+}
+
+/* Mobile Responsive */
+@media (max-width: 600px) {
+  .page,
+  .has-stage .page {
+    padding: max(var(--space-md), env(safe-area-inset-top)) var(--space-md) max(var(--space-md), env(safe-area-inset-bottom)) var(--space-md);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto var(--space-md) 1fr var(--space-lg) auto;
+  }
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+  .masthead {
+    grid-template-columns: var(--space-xl) minmax(0, 1fr);
+    gap: var(--space-sm);
+    align-items: start;
+  }
+  .masthead-mark {
+    width: var(--space-xl);
+    height: var(--space-xl);
+  }
+  .masthead-meta {
+    grid-column: 2;
+    min-width: 0;
+    width: 100%;
+    flex-direction: column;
+    align-items: flex-end;
+    text-align: right;
+    gap: var(--space-3xs);
+  }
+  .masthead .practice-sub {
+    font-size: var(--text-xs);
+  }
+  .masthead-right {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-xs) var(--space-sm);
+  }
+  .datum-rule,
+  .horizon-datum {
+    display: none;
+  }
+  .directory {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-md);
+  }
+  .directory-label,
+  .has-stage .directory-label {
+    position: static;
+    width: 100%;
+  }
+  .index-links {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: var(--space-3xs) var(--space-sm);
+    width: 100%;
+    border-bottom: 1px solid var(--hairline);
+    padding-bottom: var(--space-2xs);
+  }
+  .index-links a {
+    min-height: 44px;
+    align-items: center;
+    font-size: var(--text-sm);
+  }
+  .rail-status {
+    margin-top: var(--space-xs);
+    padding-top: 0;
+    border-top: 0;
+    max-width: none;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    gap: var(--space-sm);
+  }
+  .surface-epigraph,
+  .stage-view {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-width: 100%;
+    padding: 0;
+  }
+  .epigraph-statement {
+    font-size: clamp(2rem, 8.5vw, 2.618rem);
+  }
+  .stage-statement {
+    font-size: clamp(1.75rem, 7vw, 2.25rem);
+  }
+  .work-ledger {
+    --ledger-idx-w: 24px;
+    --ledger-gap: var(--space-xs);
+  }
+  .ledger-trigger {
+    grid-template-columns: var(--ledger-idx-w) minmax(0, 1fr) var(--space-md);
+    row-gap: 2px;
+    padding: var(--space-sm) 0;
+  }
+  .ledger-domain {
+    grid-column: 2 / 3;
+    font-size: var(--text-xs);
+  }
+  .ledger-year {
+    display: none;
+  }
+  .ledger-toggle-icon {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .ledger-drawer-inner {
+    padding-left: 0;
+  }
+  .stage-footer,
+  .stage-footer-split {
+    flex-wrap: wrap;
+    gap: var(--space-xs) var(--space-md);
+  }
+  .field-trio,
+  .field-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-sm);
+  }
+  .session-choice {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+  .choice-duration {
+    grid-column: 2 / 3;
+  }
+  .choice-price {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .nejang-abode-head {
+    grid-template-columns: 22px 1fr 16px;
+    row-gap: 2px;
+  }
+  .nejang-abode-flower {
+    grid-column: 2 / 3;
+  }
+  .nejang-abode-toggle {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .nejang-abode-detail {
+    padding-left: 22px;
+  }
+  .swiss-audio-player {
+    grid-template-columns: auto 1fr auto;
+  }
+  .matrix-id-bar,
+  .matrix-id-form {
+    width: 100%;
+  }
+  .matrix-id-input {
+    flex: 1;
+    width: auto;
+  }
+  .colophon-meta {
+    display: none;
+  }
+  input[type="text"],
+  input[type="email"],
+  input[type="tel"],
+  input[type="number"],
+  input[type="password"],
+  textarea {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 380px) {
+  .horizon-datum {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ==========================================================================
+   MATRIX UI WRAPPER — FRAMELESS SWISS SPECIMEN LEDGER, !RX PLATES & AUDIO
+   ========================================================================== */
+.matrix-sanctuary-shell {
+  margin-top: var(--space-sm);
+  padding-top: var(--space-sm);
+  border-top: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.matrix-shell-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  padding-bottom: var(--space-2xs);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.matrix-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cerulean);
+}
+
+.matrix-badge::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--el-wind);
+}
+
+.matrix-subkicker {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-bottom: var(--space-3xs);
+}
+
+/* Pinned Sowa Rigpa Prescription Specimen Plates (!rx / #ngakso / #nejang / #horme / #lha) */
+.matrix-rx-grid {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--hairline);
+}
+
+.matrix-rx-plate {
+  --rx-accent: var(--el-space);
+  padding: var(--space-sm) 0;
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.matrix-rx-plate[data-element="space"] { --rx-accent: var(--el-space); }
+.matrix-rx-plate[data-element="wind"]  { --rx-accent: var(--el-wind); }
+.matrix-rx-plate[data-element="fire"]  { --rx-accent: var(--el-fire); }
+.matrix-rx-plate[data-element="water"] { --rx-accent: var(--el-water); }
+.matrix-rx-plate[data-element="earth"] { --rx-accent: var(--el-earth); }
+
+.matrix-rx-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs);
+}
+
+.matrix-rx-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--rx-accent);
+}
+
+.matrix-rx-kicker::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--rx-accent);
+  flex-shrink: 0;
+}
+
+.matrix-rx-stamp {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.matrix-rx-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.matrix-rx-body {
+  font-size: var(--text-xs);
+  line-height: 1.58;
+  color: var(--ink-mid);
+  max-width: 68ch;
+  white-space: pre-line;
+}
+
+/* Swiss Monospace Audio Player (mxc:// Voice & Mantra Transmissions) */
+.swiss-audio-player {
+  margin-top: var(--space-2xs);
+  padding: var(--space-2xs) 0;
+  border-top: 1px dashed var(--hairline);
+  display: grid;
+  grid-template-columns: auto minmax(120px, 320px) auto;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
+.swiss-audio-btn {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 2px 8px;
+  border: 1px solid var(--cerulean);
+  color: var(--cerulean);
+  background: transparent;
+  transition: background-color 150ms ease, color 150ms ease, transform 120ms ease-out;
+}
+
+.swiss-audio-btn:hover,
+.swiss-audio-player.is-playing .swiss-audio-btn {
+  background: var(--cerulean);
+  color: var(--paper);
+}
+
+.swiss-audio-track {
+  height: 16px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.swiss-wave-bar {
+  flex: 1;
+  height: var(--bar-h, 40%);
+  min-height: 3px;
+  background: color-mix(in oklch, var(--cerulean) 34%, var(--hairline-strong));
+  transition: background-color 120ms ease, height 180ms ease;
+}
+
+.swiss-wave-bar.is-active {
+  background: var(--cerulean);
+}
+
+.swiss-audio-time {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Chronological Matrix Feed & Compose Bar (Frameless Swiss Rows) */
+.matrix-message-feed {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+  border-top: 1px solid var(--hairline);
+}
+
+.matrix-msg {
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.matrix-msg[data-role="system"] {
+  opacity: 0.82;
+}
+
+.matrix-msg-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.matrix-msg-sender {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.matrix-msg[data-role="practitioner"] .matrix-msg-sender {
+  color: var(--cerulean);
+}
+
+.matrix-msg-title {
+  font-weight: 500;
+  color: var(--ink);
+  font-size: var(--text-xs);
+}
+
+.matrix-msg-body {
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  color: var(--ink-mid);
+  max-width: 68ch;
+  white-space: pre-line;
+}
+
+.matrix-compose-form {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+.matrix-compose-input,
+.matrix-passcode-input,
+.matrix-id-input {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--hairline-strong);
+  background: transparent;
+  padding: 5px 2px;
+  font-size: var(--text-xs);
+  color: var(--ink);
+  outline: none;
+}
+
+.matrix-compose-input:focus,
+.matrix-id-input:focus {
+  border-bottom-color: var(--cerulean);
+}
+
+.matrix-id-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+  padding-top: var(--space-2xs);
+}
+
+.matrix-id-status {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.matrix-id-form {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+}
+
+.matrix-id-input {
+  width: 175px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+}
+
+/* NumberFlow Animated Digit Readouts */
+number-flow {
+  font-variant-numeric: tabular-nums;
+  --number-flow-mask-height: 0.18em;
+}
+
+/* Tactile Press Feedback (:active) & Accessibility Hardening */
+.nejang-pill:active,
+.slot-btn:active,
+.cal-day.is-available:active,
+.swiss-audio-btn:active,
+.note-action:active,
+.mode-option:active,
+.session-choice:active,
+.specimen-plate:active,
+.el-seed.is-playable:active,
+.rail-breath-btn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .masthead-mark:hover img {
+    transform: rotate(6deg) scale(1.015);
+  }
+  .rail-breath-btn:hover {
+    color: var(--ink);
+  }
+  .rail-breath-btn:hover .breath-dot {
+    transform: scale(1.2);
+  }
+  .rail-cycle-link:hover {
+    color: var(--cerulean);
+    opacity: 1;
+  }
+  .el-seed.is-playable:hover {
+    border-color: currentColor;
+    transform: translateY(-1px);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --ink: oklch(0.12 0.02 236);
+    --ink-mid: oklch(0.20 0.02 236);
+    --hairline: oklch(0.20 0.02 236 / 0.34);
+  }
+}
+
+/* Archival Ink-on-Paper Print Sheet */
+@media print {
+  html, body { background: #fff; color: #000; }
+  .surface-frame, .skip-link, .horizon-datum, .stage-footer, .colophon-meta, .matrix-compose-form, .matrix-id-bar { display: none !important; }
+  .page, .has-stage .page { display: block; min-height: 0; padding: 0; }
+  .directory-label { transform: none !important; margin-bottom: 21px; }
+  .has-stage .surface-epigraph { display: none !important; }
+  .ledger-drawer { grid-template-rows: 1fr !important; visibility: visible !important; }
+  .specimen-body, .drawer-stack, .brief-form { opacity: 1 !important; transform: none !important; }
+  .matrix-rx-plate { break-inside: avoid; border-bottom: 1px solid #000; padding: 8px 0; }
+}

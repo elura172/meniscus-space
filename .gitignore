@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Cloudflare / Wrangler local state & build cache
+.cloudflare/
+.wrangler/
+.local/
+
+# Secrets & environment files
+.dev.vars
+.env
+.env.*
+!.dev.vars.example
+
+# Local QA screenshots
+qa/
+
+# OS & logs
+.DS_Store
+*.log

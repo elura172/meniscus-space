@@ -1,0 +1,2851 @@
+import 'number-flow';
+import { fragment } from './meniscus-shader.js';
+
+function updateNumberFlow(el, numValue, { prefix = '', suffix = '', format = undefined, digits = undefined } = {}) {
+  if (!el) return;
+  if (typeof el.update === 'function') {
+    el.numberPrefix = prefix;
+    el.numberSuffix = suffix;
+    if (format) el.format = format;
+    if (digits) el.digits = digits;
+    el.update(numValue);
+  } else {
+    el.textContent = `${prefix}${numValue}${suffix}`;
+  }
+}
+
+const PHI = 1.618034;
+const INV_PHI = 0.618034;
+const INV_PHI2 = 0.381966;
+const CALM_SWELL = 0.96;
+const FOLDED_SWELL = 1.28;
+
+const STUDY_OPTICS = {
+  default: [1.0, 1.0],
+  refraction: [1.85, 1.05],
+  proportion: [1.05, 1.58],
+  archive: [0.68, 0.70]
+};
+
+const canvas = document.querySelector('#surface');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+
+let raf = 0, time = 12, lastDraw = 0, lost = false, draw = null;
+
+const TRAIL_NODES = 6;
+const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
+let targetMouse = [1000, 1000];
+let trailEnergy = 0;
+let pointerActive = false;
+
+// Reading-tide swell, study-coupled optics & signed surface-tension hold state
+let currentSwell = PHI;
+let targetSwell = PHI;
+let currentOptics = [1.0, 1.0];
+let targetOptics = [1.0, 1.0];
+let rippleOrigin = [0, 0];
+let rippleRadius = 0;
+let rippleAmp = 0;
+let tensionHold = false;
+let holdTimer = 0;
+let downX = 0, downY = 0;
+let datumPulseTimer = 0;
+let archiveEchoTimer = 0;
+let markPulseTimer = 0;
+
+// Opt-in 4-2-6 Somatic Breath Pacer state (coupled live to uBreath in GLSL)
+let breathActive = false;
+let breathSoundEnabled = false;
+let breathStartMs = 0;
+let breathBlend = 0;
+let breathPhaseVal = 0.5;
+let lastBreathStage = '';
+let lastBreathCycle = 0;
+
+// Pure Web Audio API Harmonic Resonator (Five Vocal Resonance Tones + Soft Singing Bowl)
+let audioCtx = null;
+const TONE_RESONATORS = {
+  earth: { freq: 128.0, optics: [0.76, 0.84], label: 'LAM · 128 Hz' },
+  water: { freq: 144.0, optics: [0.92, 1.15], label: 'BAM · 144 Hz' },
+  fire:  { freq: 160.0, optics: [1.35, 1.48], label: 'RAM · 160 Hz' },
+  wind:  { freq: 192.0, optics: [1.55, 1.10], label: 'YAM · 192 Hz' },
+  space: { freq: 216.0, optics: [1.82, 1.25], label: 'E · 216 Hz' }
+};
+
+function ensureAudioContext(){
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if(!Ctx) return null;
+  if(!audioCtx) audioCtx = new Ctx();
+  if(audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  return audioCtx;
+}
+
+function playResonantTone(elKey, { peakGain = 0.095, duration = 4.4 } = {}){
+  const ctx = ensureAudioContext();
+  if(!ctx) return;
+  const spec = TONE_RESONATORS[elKey] || TONE_RESONATORS.water;
+  const now = ctx.currentTime;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(spec.freq * 4.4, now);
+  filter.frequency.exponentialRampToValueAtTime(spec.freq * 2.1, now + duration);
+  filter.Q.value = 0.8;
+
+  const master = ctx.createGain();
+  master.gain.setValueAtTime(0.0001, now);
+  master.gain.linearRampToValueAtTime(peakGain, now + 0.16);
+  master.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  filter.connect(master);
+  master.connect(ctx.destination);
+
+  // Warm bronze-bowl / resonant vocal overtone triad with organic 0.65Hz beating
+  const partials = [
+    { f: spec.freq,         gain: 0.62, type: 'sine' },
+    { f: spec.freq + 0.65,  gain: 0.28, type: 'sine' },
+    { f: spec.freq * 2.0,   gain: 0.16, type: 'sine' },
+    { f: spec.freq * 3.0,   gain: 0.045, type: 'triangle' }
+  ];
+
+  partials.forEach(p => {
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = p.type;
+    osc.frequency.setValueAtTime(p.f, now);
+    g.gain.setValueAtTime(p.gain, now);
+    osc.connect(g);
+    g.connect(filter);
+    osc.start(now);
+    osc.stop(now + duration + 0.08);
+  });
+}
+
+function uvSpan(){
+  return innerHeight * (1 - INV_PHI) + Math.min(innerWidth, innerHeight) * INV_PHI;
+}
+
+function toUV(clientX, clientY){
+  const span = Math.max(1, uvSpan());
+  return [
+    (clientX - innerWidth / 2) / span,
+    (innerHeight / 2 - clientY) / span
+  ];
+}
+
+function resetTrail(x = 1000, y = 1000){
+  for(let i = 0; i < TRAIL_NODES; i++){
+    trail[i * 2] = x;
+    trail[i * 2 + 1] = y;
+  }
+}
+
+function triggerCapillaryDrop(clientX, clientY, strength = 0.55){
+  if(reduced.matches || document.hidden) return;
+  clearTimeout(archiveEchoTimer);
+  const [ux, uy] = toUV(clientX, clientY);
+  rippleOrigin[0] = ux;
+  rippleOrigin[1] = uy;
+  rippleRadius = 0.012;
+  const prevPos = Math.max(0, rippleAmp);
+  rippleAmp = Math.min(0.95, Math.max(prevPos * 0.35 + strength, strength));
+}
+
+function dropFromElement(el, strength = 0.52){
+  if(!el || reduced.matches) return;
+  const r = el.getBoundingClientRect();
+  triggerCapillaryDrop(r.left + r.width * INV_PHI2, r.top + r.height * 0.5, strength);
+}
+
+const gl = canvas.getContext('webgl', {
+  alpha: false,
+  antialias: false,
+  depth: false,
+  stencil: false,
+  powerPreference: 'low-power'
+});
+
+function stop(){
+  cancelAnimationFrame(raf);
+  raf = lastDraw = 0;
+}
+
+function paintStaticIfReduced(){
+  if(reduced.matches && draw && !lost) draw();
+}
+
+// Single VSync-locked requestAnimationFrame loop with clean cadence divider (30fps active / 15fps ambient)
+function loop(now){
+  if(reduced.matches || document.hidden || lost || !draw) return;
+  raf = requestAnimationFrame(loop);
+
+  const swellSettling = Math.abs(targetSwell - currentSwell) > 0.004;
+  const opticsSettling = Math.abs(targetOptics[0] - currentOptics[0]) > 0.005 || Math.abs(targetOptics[1] - currentOptics[1]) > 0.005;
+  const breathTargetBlend = breathActive ? 1 : 0;
+  const breathSettling = breathActive || Math.abs(breathTargetBlend - breathBlend) > 0.004;
+  const activeFluid = trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || swellSettling || opticsSettling || breathSettling;
+  const minInterval = activeFluid ? 33.3 : 66.6;
+  if(lastDraw && (now - lastDraw) < (minInterval - 4)) return;
+
+  const dt = lastDraw ? Math.min((now - lastDraw) / 1000, 0.1) : 1 / 30;
+  if(lastDraw) time = (time + dt) % 10240.0;
+  lastDraw = now;
+
+  if(pointerActive && targetMouse[0] < 900){
+    const follow = 1 - Math.pow(1 - INV_PHI2, dt * 26);
+    if(trail[0] > 900){
+      resetTrail(targetMouse[0], targetMouse[1]);
+    } else {
+      trail[0] += (targetMouse[0] - trail[0]) * follow;
+      trail[1] += (targetMouse[1] - trail[1]) * follow;
+    }
+    for(let i = 1; i < TRAIL_NODES; i++){
+      const idx = i * 2, prevIdx = (i - 1) * 2;
+      trail[idx]   += (trail[prevIdx]   - trail[idx])   * follow;
+      trail[idx+1] += (trail[prevIdx+1] - trail[idx+1]) * follow;
+    }
+  }
+
+  // Unhurried wake exhalation: INV_PHI (~0.618s) time constant
+  trailEnergy *= Math.exp(-dt / INV_PHI);
+  if(trailEnergy < 0.003) trailEnergy = 0;
+
+  // Signed surface-tension concave dimple (-0.52) vs free outward capillary wave
+  if(tensionHold && targetMouse[0] < 900){
+    rippleOrigin[0] = trail[0];
+    rippleOrigin[1] = trail[1];
+    rippleRadius = 0.022;
+    rippleAmp += (-0.52 - rippleAmp) * Math.min(1, dt * 7.0);
+  } else if(Math.abs(rippleAmp) > 0.002){
+    rippleRadius += dt * 0.46;
+    rippleAmp *= Math.exp(-dt / 0.78);
+    if(Math.abs(rippleAmp) < 0.002) rippleAmp = 0;
+  }
+
+  // Sheltered reading-tide swell interpolation (~1.5s settle)
+  if(swellSettling){
+    currentSwell += (targetSwell - currentSwell) * Math.min(1, dt * 1.8);
+  } else {
+    currentSwell = targetSwell;
+  }
+
+  // Study-coupled optical dispersion & wave-comb interpolation
+  if(opticsSettling){
+    const step = Math.min(1, dt * 2.6);
+    currentOptics[0] += (targetOptics[0] - currentOptics[0]) * step;
+    currentOptics[1] += (targetOptics[1] - currentOptics[1]) * step;
+  } else {
+    currentOptics[0] = targetOptics[0];
+    currentOptics[1] = targetOptics[1];
+  }
+
+  // Somatic 4-2-6 Breath Pacer coupling (4s inhale · 2s soft vessel hold · 6s exhale)
+  breathBlend += (breathTargetBlend - breathBlend) * Math.min(1, dt * 3.0);
+  if(breathBlend < 0.002) breathBlend = 0;
+  if(breathActive){
+    const elapsedSec = Math.max(0, (now - breathStartMs) / 1000);
+    const cycleSec = 12.0;
+    const cycleNum = Math.floor(elapsedSec / cycleSec) + 1;
+    const tIn = elapsedSec % cycleSec;
+    let stage = 'Inhale';
+    let remaining = 4;
+    if(tIn < 4.0){
+      stage = 'Inhale';
+      remaining = Math.ceil(4.0 - tIn);
+      breathPhaseVal = 0.5 - 0.5 * Math.cos((tIn / 4.0) * Math.PI);
+    } else if(tIn < 6.0){
+      stage = 'Hold softly';
+      remaining = Math.ceil(6.0 - tIn);
+      breathPhaseVal = 1.0;
+    } else {
+      stage = 'Exhale';
+      remaining = Math.ceil(12.0 - tIn);
+      breathPhaseVal = 0.5 + 0.5 * Math.cos(((tIn - 6.0) / 6.0) * Math.PI);
+    }
+    const ringEl = document.querySelector('#breath-ring-live');
+    if(ringEl){
+      const sc = 0.72 + breathPhaseVal * 0.62;
+      ringEl.style.transform = `scale(${sc.toFixed(4)})`;
+    }
+    const phaseEl = document.querySelector('#breath-phase-label');
+    const countEl = document.querySelector('#breath-count-label');
+    const cycleEl = document.querySelector('#breath-cycle-label');
+    if(phaseEl && phaseEl.textContent !== stage) phaseEl.textContent = stage;
+    if(countEl && countEl.textContent !== String(remaining)) countEl.textContent = String(remaining);
+    if(cycleEl && lastBreathCycle !== cycleNum){
+      lastBreathCycle = cycleNum;
+      cycleEl.textContent = `Breath ${cycleNum} · 4 · 2 · 6`;
+    }
+    if(lastBreathStage !== stage){
+      lastBreathStage = stage;
+      if(breathSoundEnabled){
+        const toneKey = stage === 'Inhale' ? 'earth' : stage === 'Hold softly' ? 'wind' : 'water';
+        playResonantTone(toneKey, { peakGain: 0.048, duration: 3.6 });
+      }
+    }
+  }
+
+  draw();
+}
+
+function start(){
+  stop();
+  if(!reduced.matches && !document.hidden && !lost && draw){
+    raf = requestAnimationFrame(loop);
+  }
+}
+
+const ledgerBounds = new WeakMap();
+
+function resize(paint = true){
+  const w = innerWidth, h = innerHeight;
+  const scale = Math.min(1, 680 / Math.max(w, h), Math.sqrt(240000 / (w * h)));
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
+  if(paint && draw && !lost) draw();
+  syncRailLock();
+  updateRailIndicators();
+}
+
+function setup(){
+  if(!gl) return;
+  function compile(type, source){
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader, gl.COMPILE_STATUS)){
+      const error = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      throw Error(error);
+    }
+    return shader;
+  }
+  const vertex = compile(gl.VERTEX_SHADER, 'attribute vec2 aPos;void main(){gl_Position=vec4(aPos,0.0,1.0);}');
+  const pixel = compile(gl.FRAGMENT_SHADER, fragment);
+  const program = gl.createProgram();
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, pixel);
+  gl.bindAttribLocation(program, 0, 'aPos');
+  gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(pixel);
+  if(!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const u = Object.fromEntries([
+    'uRes', 'uTime', 'uTrail[0]', 'uTrailEnergy', 'uSwell', 'uRipple', 'uOptics', 'uBreath'
+  ].map(n => [n, gl.getUniformLocation(program, n)]));
+
+  draw = () => {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(u.uRes, canvas.width, canvas.height);
+    gl.uniform1f(u.uTime, time);
+    gl.uniform2fv(u['uTrail[0]'], trail);
+    gl.uniform1f(u.uTrailEnergy, trailEnergy);
+    gl.uniform1f(u.uSwell, currentSwell);
+    gl.uniform4f(u.uRipple, rippleOrigin[0], rippleOrigin[1], rippleRadius, rippleAmp);
+    gl.uniform2f(u.uOptics, currentOptics[0], currentOptics[1]);
+    gl.uniform2f(u.uBreath, breathBlend, breathPhaseVal);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+}
+
+function sync(){
+  resetTrail(1000, 1000);
+  targetMouse = [1000, 1000];
+  trailEnergy = 0;
+  rippleAmp = 0;
+  releaseTensionHold(false);
+  pointerActive = false;
+  currentSwell = targetSwell;
+  currentOptics = [...targetOptics];
+  if(draw && !lost) draw();
+  start();
+}
+
+canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); lost = true; stop(); });
+canvas.addEventListener('webglcontextrestored', () => { lost = false; try { setup(); resize(false); sync(); } catch { canvas.hidden = true; } });
+window.addEventListener('resize', () => resize(true));
+reduced.addEventListener('change', sync);
+
+function canInteract(event){
+  return !reduced.matches && !document.hidden && !event.target.closest('textarea, .brief-form');
+}
+
+function feedTracer(clientX, clientY, boost = 0){
+  const [nx, ny] = toUV(clientX, clientY);
+  if(!pointerActive || trail[0] > 900){
+    resetTrail(nx, ny);
+  }
+  const dx = nx - targetMouse[0];
+  const dy = ny - targetMouse[1];
+  const speed = Math.hypot(dx, dy);
+  targetMouse[0] = nx;
+  targetMouse[1] = ny;
+  pointerActive = true;
+  trailEnergy = Math.min(1, Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost));
+}
+
+function releaseTensionHold(rebound = false){
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+  if(tensionHold){
+    tensionHold = false;
+    document.body.classList.remove('is-tension-hold');
+    if(rebound && !reduced.matches){
+      rippleRadius = 0.022;
+      rippleAmp = 0.84;
+    }
+  }
+}
+
+window.addEventListener('pointermove', event => {
+  if(holdTimer && !tensionHold && Math.hypot(event.clientX - downX, event.clientY - downY) > 10){
+    clearTimeout(holdTimer);
+    holdTimer = 0;
+  }
+  if(!canInteract(event)) return;
+  feedTracer(event.clientX, event.clientY);
+}, { passive: true });
+
+window.addEventListener('pointerdown', event => {
+  if(!canInteract(event)) return;
+  downX = event.clientX;
+  downY = event.clientY;
+  feedTracer(event.clientX, event.clientY, INV_PHI2);
+
+  // Open-water concave surface-tension hold when pressing directly on unoccupied water
+  const onContent = event.target.closest('a, button, .stage-view, .surface-epigraph');
+  if(currentView === 'index' && !onContent && event.button === 0){
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      tensionHold = true;
+      document.body.classList.add('is-tension-hold');
+    }, 150);
+  }
+}, { passive: true });
+
+window.addEventListener('pointerup', event => {
+  releaseTensionHold(true);
+  if(event.pointerType === 'touch'){
+    pointerActive = false;
+    targetMouse = [1000, 1000];
+  }
+}, { passive: true });
+
+window.addEventListener('pointercancel', () => releaseTensionHold(false), { passive: true });
+document.documentElement.addEventListener('pointerleave', () => {
+  releaseTensionHold(false);
+  pointerActive = false;
+  targetMouse = [1000, 1000];
+});
+document.addEventListener('visibilitychange', () => { if(document.hidden) stop(); else start(); });
+
+// Lazy-cached, layout-read-free optical bench & prismatic seam tracking
+document.querySelectorAll('.work-ledger').forEach(ledger => {
+  function refreshBounds(){
+    const rect = ledger.getBoundingClientRect();
+    const b = { left: rect.left, width: Math.max(1, rect.width) };
+    ledgerBounds.set(ledger, b);
+    return b;
+  }
+
+  ledger.addEventListener('pointerenter', () => {
+    if(finePointer.matches) refreshBounds();
+  }, { passive: true });
+
+  ledger.addEventListener('pointermove', event => {
+    if(!finePointer.matches) return;
+    const b = ledgerBounds.get(ledger) || refreshBounds();
+    const norm = Math.max(0, Math.min(1, (event.clientX - b.left) / b.width));
+    ledger.style.setProperty('--seam-x', `${(norm * 100).toFixed(1)}%`);
+    ledger.style.setProperty('--seam-u', (norm * 2 - 1).toFixed(3));
+  }, { passive: true });
+
+  ledger.addEventListener('pointerleave', () => {
+    ledger.style.setProperty('--seam-u', '0');
+  }, { passive: true });
+});
+
+const titles = {
+  sessions: 'Sessions',
+  practice: 'Practice',
+  booking: 'Booking',
+  sanctuary: 'Practice Room',
+  work: 'Sessions',
+  about: 'Practice',
+  contact: 'Booking'
+};
+const stageViews = {
+  sessions: document.querySelector('#sessions-view') || document.querySelector('#work-view'),
+  practice: document.querySelector('#practice-view') || document.querySelector('#about-view'),
+  booking: document.querySelector('#booking-view') || document.querySelector('#contact-view'),
+  sanctuary: document.querySelector('#sanctuary-view')
+};
+let currentView = 'index';
+let committedView = 'index';
+let hoveredNavLink = null;
+let keyboardInstant = false;
+let hasBooted = false;
+let veilTimer = 0;
+let lastIndicatorKey = '';
+
+// Sync stage tide & study optics (re-awakens water halfway when all drawers fold shut)
+function syncStageTide(){
+  const activeStage = stageViews[currentView];
+  if(!activeStage){
+    targetSwell = PHI;
+    targetOptics = [...STUDY_OPTICS.default];
+  } else {
+    const anyOpen = Boolean(activeStage.querySelector('.ledger-item.is-expanded'));
+    targetSwell = anyOpen ? CALM_SWELL : FOLDED_SWELL;
+    if(currentView === 'sessions' || currentView === 'practice' || currentView === 'work'){
+      const expanded = activeStage.querySelector('.ledger-item.is-expanded');
+      const key = expanded?.dataset.study;
+      targetOptics = [...(STUDY_OPTICS[key] || STUDY_OPTICS.default)];
+    } else {
+      targetOptics = [...STUDY_OPTICS.default];
+    }
+  }
+  if(reduced.matches){
+    currentSwell = targetSwell;
+    currentOptics = [...targetOptics];
+    paintStaticIfReduced();
+  }
+}
+
+// Transform-immune layout measurement + capillary glide stretch + keyboard/hover preview
+function updateRailIndicators(previewEl = hoveredNavLink){
+  const indexNav = document.querySelector('.index-links');
+  const indicator = indexNav?.querySelector('.rail-indicator');
+  if(!indicator || !indexNav) return;
+
+  const activeBtn = indexNav.querySelector('[data-dialog].is-active');
+  const targetBtn = previewEl || activeBtn;
+
+  if(targetBtn && indexNav.contains(targetBtn)){
+    const inset = innerWidth <= 600 ? 9 : 1;
+    const left = targetBtn.offsetLeft;
+    const top = targetBtn.offsetTop + targetBtn.offsetHeight - inset;
+    const width = targetBtn.offsetWidth;
+    const isPreview = Boolean(previewEl && previewEl !== activeBtn);
+    const key = `${left}:${top}:${width}`;
+
+    indicator.classList.toggle('is-preview', isPreview);
+    indicator.style.transform = `translate3d(${left}px, ${top}px, 0) scaleX(${width})`;
+    indicator.style.opacity = isPreview ? '0.52' : '1';
+
+    if(lastIndicatorKey && lastIndicatorKey !== key && !reduced.matches && indicator.animate){
+      indicator.animate([
+        { height: '1.25px' },
+        { height: '2.25px', offset: 0.42 },
+        { height: '1.25px' }
+      ], { duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
+    }
+    lastIndicatorKey = key;
+  } else {
+    lastIndicatorKey = '';
+    indicator.classList.remove('is-preview');
+    indicator.style.opacity = '0';
+  }
+}
+
+// Align left navigation rail with the active stage datum (sticky on desktop stages, Golden Horizon on home surface)
+function syncRailLock(){
+  const rail = document.querySelector('.directory-label');
+  if(!rail) return;
+  rail.style.transform = '';
+}
+
+document.querySelectorAll('.index-links [data-dialog]').forEach(link => {
+  link.addEventListener('pointerenter', () => {
+    if(!finePointer.matches) return;
+    hoveredNavLink = link;
+    updateRailIndicators(link);
+  }, { passive: true });
+  link.addEventListener('pointerleave', () => {
+    if(hoveredNavLink === link) hoveredNavLink = null;
+    updateRailIndicators(null);
+  }, { passive: true });
+  link.addEventListener('focusin', () => {
+    hoveredNavLink = link;
+    updateRailIndicators(link);
+  });
+  link.addEventListener('focusout', () => {
+    if(hoveredNavLink === link) hoveredNavLink = null;
+    updateRailIndicators(null);
+  });
+});
+
+document.fonts?.ready?.then(() => {
+  syncRailLock();
+  updateRailIndicators();
+});
+
+function openStage(id, viaKeyboard = false){
+  if(!titles[id]) return;
+  if(currentView === id){
+    closeStage(viaKeyboard);
+    return;
+  }
+  keyboardInstant = viaKeyboard;
+  const fromSurface = currentView === 'index';
+  history.pushState({ portfolio: true, fromSurface }, '', `#${id}`);
+  syncHash();
+}
+
+function closeStage(viaKeyboard = false){
+  if(currentView === 'index') return;
+  keyboardInstant = viaKeyboard;
+  if(history.state?.fromSurface === true){
+    history.back();
+  } else {
+    history.pushState(null, '', location.pathname + location.search);
+    syncHash();
+  }
+}
+
+// Cotton-paper note persistence & deferred visible auto-grow
+const noteField = document.querySelector('#brief-note');
+const clearNoteBtn = document.querySelector('#clear-note-btn');
+const clearNoteSep = document.querySelector('#clear-note-sep');
+const briefStatus = document.querySelector('#brief-status');
+
+function syncNoteControls(){
+  if(!noteField) return;
+  const hasText = noteField.value.trim().length > 0;
+  if(clearNoteBtn) clearNoteBtn.hidden = !hasText;
+  if(clearNoteSep) clearNoteSep.hidden = !hasText;
+  if(noteField.offsetParent !== null){
+    noteField.style.height = 'auto';
+    const sh = noteField.scrollHeight;
+    noteField.style.height = `${Math.min(sh, 180)}px`;
+    noteField.style.overflowY = sh > 180 ? 'auto' : 'hidden';
+  }
+}
+
+try {
+  const savedDraft = sessionStorage.getItem('meniscus.note');
+  if(savedDraft && noteField){
+    noteField.value = savedDraft;
+    syncNoteControls();
+  }
+} catch {}
+
+noteField?.addEventListener('input', () => {
+  syncNoteControls();
+  if(briefStatus && briefStatus.textContent) briefStatus.textContent = '';
+  try { sessionStorage.setItem('meniscus.note', noteField.value); } catch {}
+});
+
+noteField?.addEventListener('keydown', event => {
+  if((event.metaKey || event.ctrlKey) && event.key === 'Enter'){
+    event.preventDefault();
+    noteField.closest('#brief-form')?.requestSubmit();
+  }
+});
+
+function applyViewCommit(id){
+  const didChange = committedView !== id;
+  veilTimer = 0;
+  committedView = id;
+  const isStage = Boolean(stageViews[id]);
+  const epigraph = document.querySelector('#surface-epigraph');
+  if(epigraph) epigraph.inert = isStage;
+
+  document.body.classList.toggle('is-instant', keyboardInstant);
+  if(keyboardInstant){
+    requestAnimationFrame(() => {
+      document.body.classList.remove('is-instant');
+      keyboardInstant = false;
+    });
+  }
+
+  document.querySelectorAll('.is-veiling').forEach(el => el.classList.remove('is-veiling'));
+  Object.entries(stageViews).forEach(([key, section]) => {
+    if(section) section.hidden = (key !== id);
+  });
+  document.body.classList.toggle('has-stage', isStage);
+  if(id === 'contact') syncNoteControls();
+  syncRailLock();
+
+  if(didChange && hasBooted){
+    const target = isStage ? stageViews[id]?.querySelector('h2') : document.querySelector('.masthead a');
+    target?.focus({ preventScroll: true });
+  }
+}
+
+function renderView(id){
+  if(hasBooted && id === currentView && (committedView === id || veilTimer)) return;
+  currentView = id;
+  releaseTensionHold(false);
+  clearTimeout(veilTimer);
+  veilTimer = 0;
+
+  // Immediate 0ms chrome, title, rail filament & fluid swell response
+  syncStageTide();
+
+  document.title = id === 'index'
+    ? 'Meniscus / air · Breathwork, restorative movement & vocal resonance'
+    : `${titles[id]} · Meniscus / air`;
+  document.querySelectorAll('.index-links [data-dialog]').forEach(link => {
+    const active = link.dataset.dialog === id;
+    link.classList.toggle('is-active', active);
+    if(active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  updateRailIndicators();
+
+  if(committedView !== id && hasBooted && !keyboardInstant && !reduced.matches){
+    const outgoing = stageViews[committedView] || document.querySelector('#surface-epigraph');
+    if(outgoing && !outgoing.hidden){
+      outgoing.classList.add('is-veiling');
+      veilTimer = setTimeout(() => applyViewCommit(id), 145);
+      return;
+    }
+  }
+  applyViewCommit(id);
+}
+
+function setBreathPacer(open){
+  const overlay = document.querySelector('#breath-overlay');
+  const toggleBtn = document.querySelector('#breath-toggle-btn');
+  breathActive = Boolean(open);
+  document.body.classList.toggle('is-breathing', breathActive);
+  if(overlay) overlay.hidden = !breathActive;
+  if(toggleBtn) toggleBtn.setAttribute('aria-pressed', breathActive ? 'true' : 'false');
+  if(breathActive){
+    breathStartMs = performance.now();
+    lastBreathStage = '';
+    lastBreathCycle = 0;
+    targetSwell = PHI;
+    triggerCapillaryDrop(innerWidth * 0.5, innerHeight * 0.5, 0.65);
+    if(reduced.matches){
+      const phaseEl = document.querySelector('#breath-phase-label');
+      const countEl = document.querySelector('#breath-count-label');
+      if(phaseEl) phaseEl.textContent = '4 · 2 · 6';
+      if(countEl) countEl.textContent = '—';
+    }
+  } else {
+    syncStageTide();
+  }
+}
+
+document.addEventListener('click', event => {
+  const breathToggle = event.target.closest('#breath-toggle-btn');
+  if(breathToggle){
+    event.preventDefault();
+    setBreathPacer(!breathActive);
+    return;
+  }
+
+  const breathClose = event.target.closest('#breath-close-btn');
+  if(breathClose){
+    event.preventDefault();
+    setBreathPacer(false);
+    document.querySelector('#breath-toggle-btn')?.focus({ preventScroll: true });
+    return;
+  }
+
+  const breathSoundBtn = event.target.closest('#breath-sound-btn');
+  if(breathSoundBtn){
+    event.preventDefault();
+    breathSoundEnabled = !breathSoundEnabled;
+    breathSoundBtn.setAttribute('aria-pressed', breathSoundEnabled ? 'true' : 'false');
+    breathSoundBtn.textContent = breathSoundEnabled ? 'Tone: on' : 'Tone: off';
+    if(breathSoundEnabled) playResonantTone('water', { peakGain: 0.052, duration: 3.0 });
+    dropFromElement(breathSoundBtn, 0.36);
+    return;
+  }
+
+  const toneSeedBtn = event.target.closest('[data-tone-seed]');
+  if(toneSeedBtn){
+    event.preventDefault();
+    const elKey = toneSeedBtn.dataset.toneSeed || 'water';
+    playResonantTone(elKey);
+    const spec = TONE_RESONATORS[elKey];
+    if(spec && !reduced.matches) currentOptics = [...spec.optics];
+    dropFromElement(toneSeedBtn, 0.58);
+    toneSeedBtn.classList.remove('is-ringing');
+    void toneSeedBtn.offsetWidth;
+    toneSeedBtn.classList.add('is-ringing');
+    clearTimeout(toneSeedBtn._ringTimer);
+    toneSeedBtn._ringTimer = setTimeout(() => toneSeedBtn.classList.remove('is-ringing'), 2200);
+    return;
+  }
+
+  const skipLink = event.target.closest('.skip-link');
+  if(skipLink){
+    event.preventDefault();
+    const target = stageViews[committedView]?.querySelector('h2') || document.querySelector('#stage-main');
+    target?.focus({ preventScroll: true });
+    return;
+  }
+
+  const datumBtn = event.target.closest('#horizon-datum');
+  if(datumBtn){
+    event.preventDefault();
+    triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    datumBtn.classList.add('is-pulsed');
+    clearTimeout(datumPulseTimer);
+    datumPulseTimer = setTimeout(() => datumBtn.classList.remove('is-pulsed'), 620);
+    return;
+  }
+
+  const plateBtn = event.target.closest('.specimen-plate');
+  if(plateBtn){
+    event.preventDefault();
+    const study = plateBtn.closest('.ledger-item')?.dataset.study;
+    const svg = plateBtn.querySelector('svg');
+    const r = (svg || plateBtn).getBoundingClientRect();
+    plateBtn.classList.remove('is-sounding');
+    void plateBtn.offsetWidth;
+    plateBtn.classList.add('is-sounding');
+    setTimeout(() => plateBtn.classList.remove('is-sounding'), 680);
+    if(reduced.matches) return;
+
+    if(study === 'refraction'){
+      currentOptics = [2.95, 1.15];
+      triggerCapillaryDrop(r.left + r.width * 0.50, r.top + r.height * 0.51, 0.72);
+    } else if(study === 'proportion'){
+      currentOptics = [1.18, 2.55];
+      triggerCapillaryDrop(r.left + r.width * 0.57, r.top + r.height * 0.594, 0.72);
+    } else if(study === 'archive'){
+      currentOptics = [0.40, 0.42];
+      clearTimeout(archiveEchoTimer);
+      const [ux, uy] = toUV(r.left + r.width * 0.567, r.top + r.height * 0.50);
+      rippleOrigin[0] = ux;
+      rippleOrigin[1] = uy;
+      rippleRadius = 0.018;
+      rippleAmp = -0.54;
+      archiveEchoTimer = setTimeout(() => {
+        if(!tensionHold && !reduced.matches){
+          rippleRadius = 0.020;
+          rippleAmp = 0.74;
+        }
+      }, 160);
+    }
+    return;
+  }
+
+  const homeMark = event.target.closest('[data-surface-home]');
+  if(homeMark){
+    if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    if(breathActive) setBreathPacer(false);
+    triggerCapillaryDrop(event.clientX || innerWidth * 0.12, event.clientY || 64, currentView !== 'index' ? 0.62 : 0.52);
+    homeMark.classList.add('is-pulsed');
+    clearTimeout(markPulseTimer);
+    markPulseTimer = setTimeout(() => homeMark.classList.remove('is-pulsed'), 520);
+    if(currentView !== 'index') closeStage(false);
+    return;
+  }
+
+  const trigger = event.target.closest('[data-dialog]');
+  if(trigger){
+    if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    if(breathActive) setBreathPacer(false);
+    triggerCapillaryDrop(event.clientX || innerWidth * 0.2, event.clientY || innerHeight * INV_PHI2, 0.56);
+    if(trigger.closest('.index-links') && currentView === trigger.dataset.dialog){
+      closeStage(false);
+    } else {
+      openStage(trigger.dataset.dialog, false);
+    }
+    return;
+  }
+
+  const ledgerTrigger = event.target.closest('.ledger-trigger');
+  if(ledgerTrigger){
+    event.preventDefault();
+    const item = ledgerTrigger.closest('.ledger-item');
+    const ledger = item?.closest('.work-ledger');
+    if(item){
+      const expanding = !item.classList.contains('is-expanded');
+      if(expanding && ledger){
+        ledger.querySelectorAll('.ledger-item.is-expanded').forEach(sib => {
+          if(sib !== item){
+            sib.classList.remove('is-expanded');
+            sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+      item.classList.toggle('is-expanded', expanding);
+      ledgerTrigger.setAttribute('aria-expanded', expanding ? 'true' : 'false');
+      syncStageTide();
+      triggerCapillaryDrop(event.clientX || innerWidth * 0.5, event.clientY || innerHeight * 0.45, expanding ? 0.42 : 0.26);
+    }
+    return;
+  }
+
+  const clearBtn = event.target.closest('#clear-note-btn');
+  if(clearBtn && noteField){
+    event.preventDefault();
+    noteField.value = '';
+    try { sessionStorage.removeItem('meniscus.note'); } catch {}
+    syncNoteControls();
+    if(briefStatus) briefStatus.textContent = '';
+    noteField.focus();
+    return;
+  }
+});
+
+// Live Matrix Inquiry submission in 03 Booking -> 02 Questions & Correspondence
+document.addEventListener('submit', async event => {
+  const form = event.target.closest('#brief-form');
+  if(!form) return;
+  event.preventDefault();
+  const btn = form.querySelector('#release-note-btn');
+  const nameEl = form.querySelector('#brief-name');
+  const emailEl = form.querySelector('#brief-email');
+  const note = noteField?.value.trim() || '';
+
+  dropFromElement(btn || form, 0.82);
+
+  if(!note || note.length < 3){
+    noteField?.focus();
+    if(briefStatus){
+      briefStatus.textContent = 'Write a few words first.';
+      setTimeout(() => { if(briefStatus.textContent === 'Write a few words first.') briefStatus.textContent = ''; }, 2400);
+    }
+    return;
+  }
+
+  if(briefStatus) briefStatus.textContent = 'Sending note...';
+  try {
+    const res = await fetch('/api/inquiries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: nameEl?.value.trim() || '',
+        email: emailEl?.value.trim() || '',
+        message: note
+      })
+    });
+    const data = await res.json();
+    if(!res.ok){
+      if(briefStatus) briefStatus.textContent = data.error || 'Could not send note.';
+      return;
+    }
+    if(noteField) noteField.value = '';
+    try {
+      sessionStorage.removeItem('meniscus.note');
+      if(data.inquiryToken) localStorage.setItem('meniscus.inquiry_token', data.inquiryToken);
+    } catch {}
+    syncNoteControls();
+    const isMatrixLive = data.matrix?.thread?.bridgeMode === 'matrix_live';
+    if(briefStatus){
+      briefStatus.textContent = isMatrixLive
+        ? 'Correspondence thread opened below'
+        : 'Note received — expect a reply from hello@meniscus.space';
+    }
+    if(isMatrixLive && typeof window.__renderInquiryMatrixState === 'function' && data.matrix){
+      window.__renderInquiryMatrixState(data.matrix, data.inquiryToken);
+    }
+  } catch {
+    if(briefStatus) briefStatus.textContent = 'Could not send right now — please email hello@meniscus.space.';
+  }
+});
+
+function flashShortcutKey(keyName){
+  const el = document.querySelector(`.shortcut-hint [data-key="${keyName}"]`);
+  if(!el) return;
+  el.classList.add('is-pressed');
+  setTimeout(() => el.classList.remove('is-pressed'), 320);
+}
+
+window.addEventListener('keydown', event => {
+  if(event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+
+  // Arrow-key / Home / End roving focus inside .work-ledger and .index-links
+  const navItem = event.target?.closest('.ledger-trigger, .index-links [data-dialog]');
+  if(navItem){
+    const group = navItem.closest('.work-ledger, .index-links');
+    const items = group ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')] : [];
+    const idx = items.indexOf(navItem);
+    if(idx !== -1 && items.length > 1){
+      const isHoriz = group.classList.contains('index-links') && innerWidth <= 600;
+      let next = -1;
+      if(event.key === 'ArrowDown' || (isHoriz && event.key === 'ArrowRight')) next = (idx + 1) % items.length;
+      else if(event.key === 'ArrowUp' || (isHoriz && event.key === 'ArrowLeft')) next = (idx - 1 + items.length) % items.length;
+      else if(event.key === 'Home') next = 0;
+      else if(event.key === 'End') next = items.length - 1;
+      if(next !== -1){
+        event.preventDefault();
+        items[next].focus();
+        return;
+      }
+    }
+  }
+
+  if(event.key === 'Escape'){
+    if(breathActive){
+      event.preventDefault();
+      flashShortcutKey('escape');
+      setBreathPacer(false);
+      return;
+    }
+    if(currentView !== 'index'){
+      event.preventDefault();
+      flashShortcutKey('escape');
+      dropFromElement(document.querySelector('.masthead-mark'), 0.48);
+      closeStage(true);
+    }
+    return;
+  }
+  if(event.target?.closest('input, textarea, [contenteditable="true"]')) return;
+  const key = event.key.toLowerCase();
+  if(key === 'r'){
+    event.preventDefault();
+    flashShortcutKey('r');
+    setBreathPacer(!breathActive);
+    return;
+  }
+  if(key === 's' || key === 'w'){
+    event.preventDefault();
+    flashShortcutKey('s');
+    dropFromElement(document.querySelector('.index-links [data-dialog="sessions"]'), 0.48);
+    openStage('sessions', true);
+  } else if(key === 'p' || key === 'a'){
+    event.preventDefault();
+    flashShortcutKey('p');
+    dropFromElement(document.querySelector('.index-links [data-dialog="practice"]'), 0.48);
+    openStage('practice', true);
+  } else if(key === 'b' || key === 'c'){
+    event.preventDefault();
+    flashShortcutKey('b');
+    dropFromElement(document.querySelector('.index-links [data-dialog="booking"]'), 0.48);
+    openStage('booking', true);
+  } else if(key === 'n'){
+    event.preventDefault();
+    flashShortcutKey('n');
+    dropFromElement(document.querySelector('.index-links [data-dialog="sanctuary"]'), 0.48);
+    openStage('sanctuary', true);
+  }
+});
+
+function syncHash(){
+  const raw = location.hash.replace('#', '');
+  if(raw === 'index'){
+    history.replaceState(history.state, '', location.pathname + location.search);
+  }
+  const [rawBase, rawQuery] = raw.split('?');
+  const params = new URLSearchParams(rawQuery || '');
+  const tokenParam = params.get('token') || '';
+
+  if(rawBase === 'manage' && tokenParam){
+    renderView('booking');
+    if(typeof window.__openManagePortalWithToken === 'function'){
+      window.__openManagePortalWithToken(tokenParam);
+    }
+    return;
+  }
+
+  if(rawBase === 'inquiry' && tokenParam){
+    renderView('booking');
+    if(typeof window.__openInquiryPortalWithToken === 'function'){
+      window.__openInquiryPortalWithToken(tokenParam);
+    }
+    return;
+  }
+
+  const aliasMap = {
+    projects: 'sessions',
+    work: 'sessions',
+    about: 'practice',
+    contact: 'booking',
+    nejang: 'sanctuary',
+    manage: 'booking',
+    inquiry: 'booking'
+  };
+  const id = aliasMap[rawBase] || rawBase;
+  renderView(titles[id] ? id : 'index');
+}
+
+// ============================================================================
+// 04 / SANCTUARY — NÉ-JANG TWENTY-FOUR ABODES, KUN-YÉ TIMER & LUNAR LHA TIDE
+// ============================================================================
+const NEJANG_CODEX_NAMES = {
+  space: ['Clear Sky', 'Morning Star', 'Quiet Horizon', 'Silver Mist', 'Open Vault', 'Still Ether'],
+  wind: ['Cedar Wind', 'Reed Whisper', 'Mountain Breeze', 'Aspen Leaf', 'High Meadow', 'Soft Gale'],
+  fire: ['Amber Hearth', 'Sun Stone', 'Warm Cinnabar', 'Dawn Ember', 'Golden Lamp', 'Saffron Flame'],
+  water: ['Still Water', 'Snow Melt', 'River Stone', 'Deep Well', 'Silver Brook', 'Morning Dew'],
+  earth: ['Quiet Moss', 'Canyon Pine', 'Golden Root', 'Wild Sage', 'Warm Clay', 'Mountain Lichen']
+};
+
+const NEJANG_ABODES = [
+  { n: 1, group: 'head', el: 'water', flower: 'Ears · Kidneys', title: 'Warming the Two Ears', cue: 'With the opposite hand, massage every ridge of the right ear (including the tragus) and fold it gently; exhale and switch to the left.', benefit: 'Nourishes the kidneys, spine, bladder, and memory; balances phlegm (beken).', tibetan: 'དང་པོ་རྣ་བ་གཡས་པ་མཉེ།། རྣ་བ་གཡོན་པའང་དེ་བཞིན་ནོ།།', buton: 'First: Massage the right ear, then in the same way the left. Pacifies wind in the muscles and skin.' },
+  { n: 2, group: 'head', el: 'fire', flower: 'Eyes · Liver', title: 'Gazing into the Four Directions', cue: 'Open the eyes wide; look up and down, right and left, then circle clockwise and counter-clockwise while holding the vase breath.', benefit: 'Balances the liver, gallbladder, vision, and fiery bile (treepa).', tibetan: 'གཉིས་པ་མིག་གཉིས་རབ་ཏུ་བསྒྲལ། །ཕྱོགས་བཞི་དག་ཏུ་དྲང་པར་བྱ།།', buton: 'Second: Opening the two eyes widely, gaze into the four directions. Heals the eyes and balances lacrimation.' },
+  { n: 3, group: 'head', el: 'wind', flower: 'Nose · Lungs', title: 'Stroking & Pulling the Nose Tip', cue: 'Stroke from the bridge of the nose down to the tip three times per breath, pinching and releasing the tip on the third stroke.', benefit: 'Opens the lungs, large intestine, sinuses, and the central king channel of the nose.', tibetan: 'གསུམ་པ་སྣ་རྩེ་མཉེ་ཞིང་འཐེན།།', buton: 'Third: Massage and pull the tip of the nose. Cures small intestine pain.' },
+  { n: 4, group: 'head', el: 'space', flower: 'Tongue · Heart', title: 'Stretching the Tongue in Four Directions', cue: 'Extend the tongue out and down, then reach up toward the nose and down toward the chin, then left and right.', benefit: 'Opens the emotional & physical heart, small intestine, speech, and lifts sadness.', tibetan: 'བཞི་པ་ལྕེ་བརྐྱངས་ཕྱོགས་བཞི་དྲངས།།', buton: 'Fourth: Stick out the tongue and stretch it in the four directions. Good for brain disorders.' },
+  { n: 5, group: 'head', el: 'wind', flower: 'Neck · Life-Wind', title: 'Nodding the Head Three Times', cue: 'Tuck the chin gently to the chest, then lift the chin to open the throat (3 to 5 times per breath, supporting the neck if tender).', benefit: 'Balances life-sustaining wind (sogdzin loong), clears migraines, and settles bloating.', tibetan: 'ལྔ་པ་མགོ་ལྕོག་ལན་གསུམ་བྱ།།', buton: 'Fifth: Nod the head three times. Balances abdominal bloating.' },
+  { n: 6, group: 'head', el: 'space', flower: 'Crown · Wind Gate', title: 'Massaging the Crown Gate', cue: 'Rub the crown point at the top of the head warmly with your palm or the side of a soft vajra fist.', benefit: 'The tranquilizer point — pacifies all winds, quiets overthinking, and deepens sleep.', tibetan: 'དྲུག་པ་སྤྱི་གཙུག་དྲག་ཏུ་མཉེ།།', buton: 'Sixth: Vigorously massage the crown of the head. Helps stiffness of limbs.' },
+  { n: 7, group: 'head', el: 'water', flower: 'Occiput · Kidneys', title: 'Cradling & Massaging the Back of the Head', cue: 'Interlace fingers behind the skull; rub up and down at the base of the occiput and squeeze gently with the heels of the palms.', benefit: 'Releases neck tension, strengthens eyes, kidneys, and spleen, and eases headaches.', tibetan: 'བདུན་པ་ལག་སྦྲེལ་ལྟག་པ་མཉེ།།', buton: 'Seventh: Interlace the hands and massage the back of the head. Stops loss of hair.' },
+  { n: 8, group: 'head', el: 'space', flower: 'Brow · Mind', title: 'Smoothing Between the Eyebrows', cue: 'With the soft side of the hand or thumb, rub gently up and down between the eyebrows.', benefit: 'Settles emotional turbulence, clears the mind, balances wind, and supports bones.', tibetan: 'བརྒྱད་པ་སྨིན་མཚམས་དྲག་ཏུ་མཉེ།།', buton: 'Eighth: Vigorously massage in between the eyebrows. Heals bone problems.' },
+  { n: 9, group: 'head', el: 'wind', flower: 'Head · Senses', title: 'Turning the Head Right & Left', cue: 'Turn the head smoothly 90 degrees to the right and then to the left within the held breath.', benefit: 'Strengthens all sense organs, relieves vertigo and toothaches, and sharpens memory.', tibetan: 'དགུ་པ་མགོ་བོ་གཡས་གཡོན་གཅུ།།', buton: 'Ninth: Twist your head to the right and then the left. Heals tooth problems.' },
+  { n: 10, group: 'torso', el: 'wind', flower: 'Shoulders · Lungs', title: 'Massaging, Shrugging & Rolling the Shoulders', cue: 'Massage each shoulder with the opposite hand, shrug to the ears and drop, roll forward and back, then press tender points while moving.', benefit: 'Releases chest and diaphragm tension, supports heart and lungs.', tibetan: 'བཅུ་པ་ཕྲག་པ་མཉེ་གསིག་བསྐྱོད།།', buton: 'Tenth: Massage, shake, and move the shoulders. Heals heart problems.' },
+  { n: 11, group: 'torso', el: 'water', flower: 'Axilla · Lymph', title: 'Clearing the Armpits & Flanks', cue: 'Rest one hand on the crown to open the armpit; massage the hollow of the armpit and sweep warmly down the side ribs to the waist.', benefit: 'Moves lymphatic flow; right side supports liver & lungs, left side supports heart & spleen.', tibetan: 'བཅུ་གཅིག་མཆན་ཁུང་གཡས་གཡོན་མཉེ།།', buton: 'Eleventh: Massage the right and left armpit. Heals eye problems.' },
+  { n: 12, group: 'torso', el: 'space', flower: 'Chest · Heart Wind', title: 'Circling the Chest', cue: 'Place palms over the chest and circle inward, outward, and gently shake.', benefit: 'Pacifies fiery irritation (the anger point), calms overthinking, and deepens breath.', tibetan: 'བཅུ་གཉིས་ནུ་མ་མཉེ་ཞིང་བསྐྱོད།།', buton: 'Twelfth: Massage and move the breasts. Good for bile problems.' },
+  { n: 13, group: 'torso', el: 'fire', flower: 'Navel · Inner Fire', title: 'Circling the Navel & Spine', cue: 'Holding the vase breath, circle the belly and lower back 7 times clockwise and 7 times counter-clockwise (hands on hips or knees).', benefit: 'Kindles digestive warmth (mé drod), relieves lower back ache, and clears stagnation.', tibetan: 'བཅུ་གསུམ་ལྟེ་བ་བསྐོར་ཞིང་སྤྲུག།', buton: 'Thirteenth: Rotate and shake the navel. Heals upper leg and stomach problems.' },
+  { n: 14, group: 'head', el: 'earth', flower: 'Lips · Spleen', title: 'Sealing & Opening the Mouth', cue: 'Purse the lips tightly shut, then stretch the mouth and jaw wide open 3 or 7 times.', benefit: 'Harmonizes the stomach and spleen (lips are their flower) and melts jaw clenching.', tibetan: 'བཅུ་བཞི་ཁ་བསྡམས་དྲག་ཏུ་དབྱེ།།', buton: 'Fourteenth: Seal the mouth shut and then forcefully open it. Good for stomach pain.' },
+  { n: 15, group: 'torso', el: 'wind', flower: 'Throat · Speech Wind', title: 'Circling & Massaging the Neck', cue: 'Circle the head gently clockwise and counter-clockwise while massaging the back of the neck.', benefit: 'Balances ascending wind (gyengyu loong), eases breathing, and softens neck tension.', tibetan: 'བཅོ་ལྔ་མགྲིན་པ་གཅུ་ཞིང་མཉེ།།', buton: 'Fifteenth: Twist and massage the neck. Good for navel problems.' },
+  { n: 16, group: 'torso', el: 'space', flower: 'Heart · Internal Organs', title: 'Shaking the Heart Like a Bird in Water', cue: 'Lean the torso forward and flutter/shake the chest and shoulders like a bird shaking off rain, settling down with a strong exhale.', benefit: 'Releases deep visceral tension across the heart cage and internal organs.', tibetan: 'བཅུ་དྲུག་སྙིང་ག་དྲག་ཏུ་སྤྲུགས།།', buton: 'Sixteenth: Vigorously shake the heart. Good for constipation and urination.' },
+  { n: 17, group: 'lower', el: 'wind', flower: 'Pelvis · Descending Wind', title: 'Opening the Inner Thighs', cue: 'Butterfly the knees gently, or rock back on the sit-bones holding the thighs to open and cross the legs.', benefit: 'Unblocks descending wind (tursel loong) and frees the pelvic basin.', tibetan: 'བཅུ་བདུན་འདོམས་གཉིས་རབ་ཏུ་བགྲོད།།', buton: 'Seventeenth: Thoroughly spread the two inner thighs. Good for the fontanelle.' },
+  { n: 18, group: 'lower', el: 'fire', flower: 'Root · Pelvic Floor', title: 'Drawing Up the Root Lock', cue: 'Gently contract and lift the pelvic floor (mula bandha) 7 times while holding the breath, then exhale and soften completely.', benefit: 'Generates inner warmth, stabilizes descending wind, and supports pelvic vitality.', tibetan: 'བཅོ་བརྒྱད་བཤང་ལམ་འབྱེད་འཛུམ་བྱ།།', buton: 'Eighteenth: Constrict and release the anus. Good for stomach cramps.' },
+  { n: 19, group: 'lower', el: 'water', flower: 'Ankles · Lower Back', title: 'Warming & Tapping the Ankles', cue: 'Rub and lightly tap the front, back, and sides of both ankles where key meridian gates gather.', benefit: 'Relieves lower back ache, supports the kidneys, and eases joint pain.', tibetan: 'བཅུ་དགུ་བོལ་གོང་དྲག་ཏུ་མཉེ།།', buton: 'Nineteenth: Strongly massage the ankles. Cures lower back aches and pains.' },
+  { n: 20, group: 'lower', el: 'water', flower: 'Calves · Fear Point', title: 'Massaging the Calves', cue: 'Rub and tap both calves thoroughly, paying gentle attention to the tender center of the calf.', benefit: 'Releases the fear point, steadies the kidneys and heart, and calms anxious dreams.', tibetan: 'ཉི་ཤུ་བྱིན་པ་རབ་ཏུ་མཉེ།།', buton: 'Twentieth: Thoroughly massage the calves. Pacifies wind.' },
+  { n: 21, group: 'lower', el: 'fire', flower: 'Thighs · Circulation', title: 'Warming & Tapping the Thighs', cue: 'Rub and tap the front, back, inner, and outer thighs from knee to hip with warm palms or soft fists.', benefit: 'Stimulates blood flow, balances heat/bile, and strengthens protective immunity.', tibetan: 'ཉེར་གཅིག་བརླ་གཉིས་རབ་ཏུ་མཉེ།།', buton: 'Twenty-first: Thoroughly massage the two thighs. Pacifies blood problems.' },
+  { n: 22, group: 'lower', el: 'fire', flower: 'Belly · Ocean Wave', title: 'Moving the Belly Like the Ocean', cue: 'Roll the abdomen in a vertical wave (or pulse the navel gently in and out with your hands resting on the belly).', benefit: 'Stirs digestive fire, melts abdominal knots, and harmonizes elimination.', tibetan: 'ཉེར་གཉིས་ལྟེ་བ་རྒྱ་མཚོ་བསྐྱོད།།', buton: 'Twenty-second: Move the belly like the ocean. Releases muscle pains.' },
+  { n: 23, group: 'lower', el: 'wind', flower: 'Spine · Tiger Roar', title: 'The Tiger’s Release', cue: 'Wave the spine 3 or 7 times; on the final curl, draw the belly in, stick out the tongue, and exhale with a clearing roar.', benefit: 'Frees trapped channel winds, clears phlegm (beken), and releases held emotion.', tibetan: 'ཉེར་གསུམ་སྟག་མོའི་སྐྱུགས་སྟངས་བྱ།།', buton: 'Twenty-third: Vomit in the manner of a tiger. Unblocks winds trapped inside the channels.' },
+  { n: 24, group: 'lower', el: 'earth', flower: 'Whole Body · All-Pervasive Wind', title: 'Ten-Part Luminous Rub & HA Shake', cue: 'Warm the palms and briskly rub Face, Crown, Occiput, Neck, Shoulders, Lower Back, Legs, Torso, Ribs, and Arms — finishing with a joyful full-body HA! shake.', benefit: 'Opens all-pervasive wind (khyabché loong) and leaves every cell awake and humming.', tibetan: 'ཉེར་བཞི་ལུས་པོ་ཐམས་ཅད་མཉེ།།', buton: 'Twenty-fourth: Massage the whole body. Releases stiffness in the channels.' }
+];
+
+const NEJANG_LHA_STATIONS = [
+  { day: 1, station: 'Sole of the Big Toe & Foot Arch', note: 'Begin the waxing half of the cycle by warming the soles of the feet with sesame oil.' },
+  { day: 2, station: 'Outer Ankle & Malleolus', note: 'Warm and tap the ankle hinges (Movement 19) to ground vitality.' },
+  { day: 3, station: 'Center of the Calf Muscle', note: 'Soothe the tender center of the calf (Movement 20) to settle the nervous system.' },
+  { day: 4, station: 'Knee Joint & Hollow', note: 'Warm and circle the knees gently in slow self-massage (Ku Nye).' },
+  { day: 5, station: 'Mid-Thigh & Circulation', note: 'Tap and rub the thighs (Movement 21) to awaken peripheral warmth.' },
+  { day: 6, station: 'Hip Joint & Pelvic Basin', note: 'Open the hip hinges (Movement 17) and soften the lower pelvis.' },
+  { day: 7, station: 'Pelvic Floor & Root Support', note: 'Practice gentle pelvic-floor lifts (Movement 18) to steady lower energy.' },
+  { day: 8, station: 'Lower Belly & Vessel Core (Bumpachen)', note: 'Rest breath softly below the navel with gentle vessel retention.' },
+  { day: 9, station: 'Lower Back & Kidney Region', note: 'Circle the navel and lower back (Movement 13) to warm the lumbar spine.' },
+  { day: 10, station: 'Solar Plexus & Rib Flanks (Cycle Day 10)', note: 'Pause for five unhurried vocal resonance tones (E · YAM · RAM · BAM · LAM) along the ribs and breath.' },
+  { day: 11, station: 'Heart Center & Thoracic Cage', note: 'Circle the chest (Movement 12) and gently shake off upper-body bracing.' },
+  { day: 12, station: 'Shoulders & Underarm Lymph', note: 'Clear the armpits and side ribs (Movement 11) and roll the shoulders.' },
+  { day: 13, station: 'Throat & Vocal Pathway', note: 'Gently nod and massage the neck (Movements 5 & 15) to soften the throat.' },
+  { day: 14, station: 'Jaw, Lips, Tongue & Occiput', note: 'Cradle the base of the skull (Movement 7) and release the tongue and jaw.' },
+  { day: 15, station: 'Crown & Whole Body (Full Cycle Peak)', note: 'Warm the crown of the head (Movement 6) and let the breath settle through the whole body.' },
+  { day: 16, station: 'Brow Center & Eyes (Waning Half Begins)', note: 'Smooth between the eyebrows (Movement 8) and gaze slowly in four directions.' },
+  { day: 17, station: 'Ears, Temples & Occipital Ridge', note: 'Warm every ridge of both ears (Movement 1) and cradle the back of the head.' },
+  { day: 18, station: 'Nape of the Neck & Throat', note: 'Turn the head smoothly right and left (Movement 9) on a gentle held breath.' },
+  { day: 19, station: 'Shoulders, Upper Back & Wrists', note: 'Shrug, roll, and warm the shoulder and wrist joints.' },
+  { day: 20, station: 'Chest Center & Central Axis', note: 'Rest in a quiet spine and release held tension across the chest.' },
+  { day: 21, station: 'Diaphragm & Side Ribs', note: 'Sweep warmly from the underarms down along the side ribs.' },
+  { day: 22, station: 'Navel Hearth & Abdomen', note: 'Move the belly gently like an ocean wave (Movement 22) to warm digestion.' },
+  { day: 23, station: 'Sacrum & Lower Back', note: 'Warm the lower back with both palms before the clearing exhale (Movement 23).' },
+  { day: 24, station: 'Pelvic Basin & Inner Thighs', note: 'Butterfly the knees gently (Movement 17) to free the hips.' },
+  { day: 25, station: 'Pelvic Root & Deep Rest (Cycle Day 25)', note: 'Slow restorative evening: warm herbal oil compress (Hor-mé), quiet self-massage, and five slow vocal tones.' },
+  { day: 26, station: 'Thighs & Hip Sockets', note: 'Rub and tap the thighs from knee to hip with warm palms.' },
+  { day: 27, station: 'Knees & Back of the Knees', note: 'Massage behind the knees with warm sesame or nutmeg oil.' },
+  { day: 28, station: 'Calves & Shins', note: 'Soothe the calves (Movement 20) for deeper, steadier sleep.' },
+  { day: 29, station: 'Ankles & Heels', note: 'Warm and lightly tap around both ankles (Movement 19).' },
+  { day: 30, station: 'Soles of the Feet & Grounding (New Cycle)', note: 'Vitality returns to the soles of the feet (La cycle); seal with the full-body luminous rub (Movement 24).' }
+];
+
+function initSanctuaryNejang(){
+  const abodesLedger = document.querySelector('#nejang-abodes-ledger');
+  const abodesCountFlow = document.querySelector('#nejang-abodes-count-flow');
+  if(!abodesLedger) return;
+
+  function renderAbodes(group = 'head'){
+    const list = group === 'all'
+      ? NEJANG_ABODES
+      : NEJANG_ABODES.filter(a => a.group === group || (group === 'head' && a.n === 14));
+    updateNumberFlow(abodesCountFlow, list.length, { suffix: ' Movements' });
+    abodesLedger.innerHTML = list.map((a, idx) => `
+      <div class="nejang-abode-row ${idx === 0 ? 'is-open' : ''}" data-element="${a.el}" tabindex="0" role="button" aria-expanded="${idx === 0 ? 'true' : 'false'}">
+        <div class="nejang-abode-head">
+          <span class="nejang-abode-num">${String(a.n).padStart(2, '0')}</span>
+          <span class="nejang-abode-title">${a.title}</span>
+          <span class="nejang-abode-flower">${a.flower}</span>
+          <span class="nejang-abode-toggle" aria-hidden="true">+</span>
+        </div>
+        <div class="nejang-abode-detail">
+          <p class="nejang-abode-cue">${a.cue}</p>
+          <span class="nejang-abode-benefit">${a.benefit}</span>
+          <div class="nejang-abode-tibetan">
+            <div class="nejang-abode-tibetan-script">${a.tibetan}</div>
+            <div>${a.buton}</div>
+          </div>
+        </div>
+      </div>
+    `).join('');
+
+    abodesLedger.querySelectorAll('.nejang-abode-row').forEach(row => {
+      const toggleRow = () => {
+        const opening = !row.classList.contains('is-open');
+        row.classList.toggle('is-open', opening);
+        row.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        dropFromElement(row, 0.28);
+      };
+      row.addEventListener('click', toggleRow);
+      row.addEventListener('keydown', e => {
+        if(e.key === 'Enter' || e.key === ' '){
+          e.preventDefault();
+          toggleRow();
+        }
+      });
+    });
+  }
+  renderAbodes('head');
+
+  // Filter buttons
+  document.querySelectorAll('[data-nejang-group]').forEach(btn => {
+    btn.addEventListener('click', event => {
+      document.querySelectorAll('[data-nejang-group]').forEach(b => b.classList.remove('is-selected'));
+      btn.classList.add('is-selected');
+      renderAbodes(btn.dataset.nejangGroup);
+      dropFromElement(btn, 0.35);
+    });
+  });
+
+  // Traditional root notes toggle
+  const tibBtn = document.querySelector('#nejang-toggle-tibetan');
+  tibBtn?.addEventListener('click', () => {
+    const showing = abodesLedger.classList.toggle('show-tibetan');
+    tibBtn.textContent = showing ? 'Hide traditional root notes' : 'Show traditional root notes';
+    dropFromElement(tibBtn, 0.32);
+  });
+
+  // Group Circle Waitlist Form
+  const waitlistForm = document.querySelector('#circle-waitlist-form');
+  const waitlistStatus = document.querySelector('#waitlist-status');
+  const waitlistSubmit = document.querySelector('#waitlist-submit-btn');
+  let selectedWaitlistMode = 'Either (Online or In-person)';
+
+  document.querySelectorAll('[data-waitlist-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedWaitlistMode = btn.dataset.waitlistMode || 'Either (Online or In-person)';
+      document.querySelectorAll('[data-waitlist-mode]').forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+      dropFromElement(btn, 0.34);
+    });
+  });
+
+  waitlistForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const wlName = document.querySelector('#waitlist-name')?.value.trim() || '';
+    const wlEmail = document.querySelector('#waitlist-email')?.value.trim() || '';
+    if(!wlEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(wlEmail)){
+      if(waitlistStatus) waitlistStatus.textContent = 'Please enter a valid email address.';
+      document.querySelector('#waitlist-email')?.focus();
+      return;
+    }
+    if(waitlistSubmit) waitlistSubmit.disabled = true;
+    if(waitlistStatus) waitlistStatus.textContent = 'Adding you to the waitlist...';
+    dropFromElement(waitlistSubmit || waitlistForm, 0.52);
+
+    try {
+      const res = await fetch('/api/inquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: wlName,
+          email: wlEmail,
+          message: `[Group Circle Waitlist] Please notify me when seasonal group circles open. Preferred format: ${selectedWaitlistMode}.`
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(waitlistStatus) waitlistStatus.textContent = data.error || 'Could not save right now.';
+        return;
+      }
+      waitlistForm.reset();
+      if(waitlistStatus) waitlistStatus.textContent = 'On the list — you’ll hear from hello@meniscus.space when the next circle opens.';
+    } catch {
+      if(waitlistStatus) waitlistStatus.textContent = 'Could not reach server — email hello@meniscus.space to join.';
+    } finally {
+      if(waitlistSubmit) waitlistSubmit.disabled = false;
+    }
+  });
+
+  // Nature Codex Name Whisperer & Persistence
+  const nameInput = document.querySelector('#nejang-codex-name');
+  const intentionInput = document.querySelector('#nejang-codex-intention');
+  const attuneStatus = document.querySelector('#nejang-attune-status');
+  const attuneBox = document.querySelector('.sanctuary-attune-box');
+
+  function setElementTheme(elKey){
+    if(attuneBox && elKey) attuneBox.dataset.activeElement = elKey;
+    document.querySelectorAll('[data-nejang-element]').forEach(b => {
+      b.classList.toggle('is-selected', b.dataset.nejangElement === elKey);
+    });
+  }
+
+  try {
+    const savedName = localStorage.getItem('meniscus.codex_name');
+    const savedIntention = localStorage.getItem('meniscus.codex_intention');
+    const savedEl = localStorage.getItem('meniscus.codex_element');
+    if(savedName && nameInput) nameInput.value = savedName;
+    if(savedIntention && intentionInput) intentionInput.value = savedIntention;
+    if(savedEl) setElementTheme(savedEl);
+    if(savedName && attuneStatus) attuneStatus.textContent = `Attuned as ${savedName}`;
+  } catch {}
+
+  function pickCodexName(pool){
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  document.querySelector('#nejang-whisper-btn')?.addEventListener('click', event => {
+    const keys = Object.keys(NEJANG_CODEX_NAMES);
+    const randomEl = keys[Math.floor(Math.random() * keys.length)];
+    if(nameInput) nameInput.value = pickCodexName(NEJANG_CODEX_NAMES[randomEl]);
+    setElementTheme(randomEl);
+    try { localStorage.setItem('meniscus.codex_element', randomEl); } catch {}
+    dropFromElement(event.currentTarget, 0.38);
+  });
+
+  document.querySelectorAll('[data-nejang-element]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const elKey = btn.dataset.nejangElement;
+      const pool = NEJANG_CODEX_NAMES[elKey] || NEJANG_CODEX_NAMES.earth;
+      if(nameInput) nameInput.value = pickCodexName(pool);
+      setElementTheme(elKey);
+      try { localStorage.setItem('meniscus.codex_element', elKey); } catch {}
+      dropFromElement(btn, 0.36);
+    });
+  });
+
+  document.querySelector('#nejang-seal-btn')?.addEventListener('click', async event => {
+    if(nameInput && !nameInput.value.trim()){
+      nameInput.value = pickCodexName(Object.values(NEJANG_CODEX_NAMES).flat());
+    }
+    const cleanName = (nameInput?.value || 'Quiet Moss').trim();
+    const cleanIntention = (intentionInput?.value || '').trim();
+    const activeEl = attuneBox?.dataset.activeElement || 'earth';
+    try {
+      localStorage.setItem('meniscus.codex_name', cleanName);
+      localStorage.setItem('meniscus.codex_intention', cleanIntention);
+    } catch {}
+    navigator.clipboard?.writeText(cleanName).catch(() => {});
+    if(attuneStatus){
+      attuneStatus.textContent = `Checking in as “${cleanName}”...`;
+    }
+    dropFromElement(event.currentTarget, 0.65);
+
+    if(typeof window.__checkInToMatrixSanctuary === 'function'){
+      await window.__checkInToMatrixSanctuary(cleanName, activeEl, cleanIntention, attuneStatus);
+    } else if(attuneStatus){
+      attuneStatus.textContent = `Sealed “${cleanName}” in Sanctuary`;
+    }
+  });
+
+  // 30-Minute Self Kun-yé Timer
+  let timerSec = 30 * 60;
+  let timerId = 0;
+  const timerMinFlow = document.querySelector('#nejang-timer-min-flow');
+  const timerSecFlow = document.querySelector('#nejang-timer-sec-flow');
+  const timerStatus = document.querySelector('#nejang-timer-status');
+  const timerStartBtn = document.querySelector('#nejang-timer-start');
+  const timerResetBtn = document.querySelector('#nejang-timer-reset');
+
+  function syncTimerFlows(sec){
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    updateNumberFlow(timerMinFlow, m, { format: { minimumIntegerDigits: 2 } });
+    updateNumberFlow(timerSecFlow, s, {
+      format: { minimumIntegerDigits: 2 },
+      digits: { 1: { max: 5 } }
+    });
+  }
+  syncTimerFlows(timerSec);
+
+  function fmtTime(sec){
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+  }
+
+  timerStartBtn?.addEventListener('click', () => {
+    if(timerId){
+      clearInterval(timerId);
+      timerId = 0;
+      timerStartBtn.textContent = 'Resume 30m warm-up timer';
+    } else {
+      timerStartBtn.textContent = 'Pause timer';
+      timerId = setInterval(() => {
+        if(timerSec > 0){
+          timerSec--;
+          const t = fmtTime(timerSec);
+          syncTimerFlows(timerSec);
+          if(timerStatus) timerStatus.textContent = `${t} remaining`;
+        } else {
+          clearInterval(timerId);
+          timerId = 0;
+          timerStartBtn.textContent = 'Warm-up complete';
+          if(timerStatus) timerStatus.textContent = '30m warm-up (Ku Nye) complete';
+          playResonantTone('earth', { peakGain: 0.075, duration: 5.2 });
+          setTimeout(() => playResonantTone('space', { peakGain: 0.055, duration: 4.8 }), 420);
+        }
+      }, 1000);
+    }
+    dropFromElement(timerStartBtn, 0.45);
+  });
+
+  timerResetBtn?.addEventListener('click', () => {
+    clearInterval(timerId);
+    timerId = 0;
+    timerSec = 30 * 60;
+    syncTimerFlows(timerSec);
+    if(timerStatus) timerStatus.textContent = '30:00 remaining';
+    if(timerStartBtn) timerStartBtn.textContent = 'Start 30m warm-up timer';
+    dropFromElement(timerResetBtn, 0.32);
+  });
+
+  // Live 30-Day Lunar Cycle Body Focus (La)
+  const synodicMonthMs = 29.530588853 * 24 * 60 * 60 * 1000;
+  const refNewMoon = Date.UTC(2025, 0, 29, 12, 36, 0);
+  const phaseProgress = (((Date.now() - refNewMoon) % synodicMonthMs) + synodicMonthMs) % synodicMonthMs / synodicMonthMs;
+  const lunarDay = Math.max(1, Math.min(30, Math.floor(phaseProgress * 30) + 1));
+  const tide = lunarDay <= 15 ? 'Waxing Ascent' : 'Waning Descent';
+  const lhaEntry = NEJANG_LHA_STATIONS[lunarDay - 1] || NEJANG_LHA_STATIONS[9];
+
+  const lhaDayFlow = document.querySelector('#nejang-lha-day-flow');
+  const dayKicker = document.querySelector('#nejang-lha-day-kicker');
+  const stationTitle = document.querySelector('#nejang-lha-station-title');
+  const stationNote = document.querySelector('#nejang-lha-station-note');
+  const railCycleMeta = document.querySelector('#rail-cycle-meta');
+  updateNumberFlow(lhaDayFlow, lunarDay, { prefix: 'Cycle Day ' });
+  if(dayKicker) dayKicker.textContent = `Cycle Day ${lunarDay} (Lunar · La) · ${tide}`;
+  if(stationTitle) stationTitle.textContent = lhaEntry.station;
+  if(stationNote) stationNote.textContent = lhaEntry.note;
+  if(railCycleMeta){
+    const glyph = lunarDay <= 3 || lunarDay >= 29 ? '○' : lunarDay < 13 ? '◐' : lunarDay <= 17 ? '●' : '◑';
+    railCycleMeta.textContent = `${glyph} Cycle Day ${lunarDay} · Rhythm`;
+  }
+}
+
+initSanctuaryNejang();
+
+// ============================================================================
+// 03 / BOOKING — 4-STEP RESERVATION, CALENDAR, INTAKE & REQUEST / STRIPE FLOW
+// ============================================================================
+function initBookingFlow(){
+  const bookingFlow = document.querySelector('#booking-flow');
+  if(!bookingFlow) return;
+
+  const SESSION_META = {
+    ongoing:   { id: 'ongoing',   title: 'Breath & Movement',                 duration: '75 min', durationMin: 75, price: '$165 CAD', priceNum: 165 },
+    initial:   { id: 'initial',   title: 'Vocal Resonance & Settling',        duration: '60 min', durationMin: 60, price: '$140 CAD', priceNum: 140 },
+    immersion: { id: 'immersion', title: 'Warm Compress & Deep Restoration',  duration: '90 min', durationMin: 90, price: '$195 CAD', priceNum: 195 }
+  };
+
+  const MODE_META = {
+    online:    { id: 'online',    label: 'Online',    note: 'Standing private room link (plus simple instructions if preparing a warm herbal compress at home) is shared upon confirmation.' },
+    in_person: { id: 'in_person', label: 'In-person', note: 'Exact studio address and arrival notes (with warm herbal oil compresses prepared for you) are shared upon confirmation.' }
+  };
+
+  let selectedMode = 'online';
+  let selectedSession = 'ongoing';
+  let currentStep = 1;
+  let currentMonthDate = new Date();
+  currentMonthDate.setDate(1);
+  let monthAvailability = {};
+  let selectedDateYmd = null;
+  let selectedSlotUtc = null;
+  let activeHold = null;
+
+  const rowSummary = document.querySelector('#booking-row-summary');
+  const rowPriceFlow = document.querySelector('#booking-price-flow');
+  const durationFlow = document.querySelector('#booking-duration-flow');
+  const privacyNote = document.querySelector('#mode-privacy-note');
+  const toStep2Btn = document.querySelector('#to-step-2-btn');
+  const toStep3Btn = document.querySelector('#to-step-3-btn');
+  const calMonthLabel = document.querySelector('#cal-month-label');
+  const calDaysGrid = document.querySelector('#cal-days-grid');
+  const slotDateHeading = document.querySelector('#slot-date-heading');
+  const slotListEl = document.querySelector('#slot-list');
+  const tzCaption = document.querySelector('#tz-caption');
+  const step2Status = document.querySelector('#step2-status');
+  const intakeRibbon = document.querySelector('#intake-selection-ribbon');
+  const paymentRibbon = document.querySelector('#payment-selection-ribbon');
+  const intakeForm = document.querySelector('#intake-form');
+  const intakeStatus = document.querySelector('#intake-status');
+  const stripeShell = document.querySelector('#stripe-element-shell');
+  const sandboxShell = document.querySelector('#sandbox-payment-shell');
+  const paymentMethodBar = document.querySelector('#payment-method-bar');
+  const confirmPaymentBtn = document.querySelector('#confirm-payment-btn');
+  let selectedPayMethod = 'stripe';
+  const paymentStatus = document.querySelector('#payment-status');
+  const checkoutWrap = document.querySelector('#payment-checkout-wrap');
+  const confirmedWrap = document.querySelector('#booking-confirmed-wrap');
+  const receiptGrid = document.querySelector('#confirmed-receipt-grid');
+  const icsLink = document.querySelector('#confirmed-ics-link');
+  const manageLinkEl = document.querySelector('#confirmed-manage-link');
+
+  let stripePublishableKey = null;
+  let stripeInstance = null;
+  let stripeElements = null;
+  let stripePaymentElement = null;
+  const step4Label = document.querySelector('#step-4-label');
+  const submitIntakeBtn = document.querySelector('#submit-intake-btn');
+
+  fetch('/api/config')
+    .then(r => r.ok ? r.json() : null)
+    .then(cfg => {
+      if(cfg?.payment?.stripePublishableKey){
+        stripePublishableKey = cfg.payment.stripePublishableKey;
+        if(step4Label) step4Label.textContent = 'Payment';
+        if(submitIntakeBtn) submitIntakeBtn.innerHTML = 'Hold time &amp; continue to payment <span aria-hidden="true">→</span>';
+        if(confirmPaymentBtn) confirmPaymentBtn.textContent = 'Pay & confirm session';
+      }
+      window.__meniscusMatrixLive = cfg?.matrix?.mode === 'matrix_live';
+    })
+    .catch(() => {});
+
+  async function ensureStripeJsLoaded(){
+    if(window.Stripe) return window.Stripe;
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://js.stripe.com/v3/';
+      s.onload = () => resolve(window.Stripe);
+      s.onerror = () => reject(new Error('Failed to load Stripe.js'));
+      document.head.appendChild(s);
+    });
+  }
+
+  function syncPayMethodView(stripeReady){
+    if(paymentMethodBar) paymentMethodBar.hidden = !stripeReady;
+    const useStripe = stripeReady && selectedPayMethod === 'stripe';
+    if(stripeShell) stripeShell.hidden = !useStripe;
+    if(sandboxShell) sandboxShell.hidden = useStripe;
+    if(confirmPaymentBtn){
+      confirmPaymentBtn.textContent = useStripe ? 'Pay & confirm session' : 'Request this time';
+    }
+  }
+
+  document.querySelectorAll('[data-pay-method]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedPayMethod = btn.dataset.payMethod || 'stripe';
+      document.querySelectorAll('[data-pay-method]').forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+      syncPayMethodView(Boolean(activeHold?.paymentMode === 'stripe' && stripePublishableKey && stripePaymentElement));
+      dropFromElement(btn, 0.35);
+    });
+  });
+
+  async function mountStripeElementIfReady(){
+    selectedPayMethod = 'stripe';
+    document.querySelectorAll('[data-pay-method]').forEach(b => {
+      const active = b.dataset.payMethod === 'stripe';
+      b.classList.toggle('is-selected', active);
+      b.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    if(activeHold?.paymentMode === 'stripe' && stripePublishableKey && activeHold?.clientSecret){
+      try {
+        const StripeCtor = await ensureStripeJsLoaded();
+        if(!stripeInstance) stripeInstance = StripeCtor(stripePublishableKey);
+        stripeElements = stripeInstance.elements({
+          clientSecret: activeHold.clientSecret,
+          appearance: {
+            theme: 'flat',
+            variables: {
+              fontFamily: 'Hanken Grotesk, -apple-system, sans-serif',
+              colorPrimary: '#1f6da8',
+              colorBackground: '#f8fafc',
+              colorText: '#141d26',
+              borderRadius: '0px'
+            }
+          }
+        });
+        if(stripePaymentElement) stripePaymentElement.unmount();
+        stripePaymentElement = stripeElements.create('payment');
+        stripePaymentElement.mount('#stripe-payment-element');
+        syncPayMethodView(true);
+        return;
+      } catch (err) {
+        console.warn('Stripe Element fallback:', err);
+      }
+    }
+    syncPayMethodView(false);
+  }
+
+  const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
+  if(tzCaption) tzCaption.textContent = `Times shown in ${clientTz}`;
+
+  function syncHeaderSummary(){
+    const s = SESSION_META[selectedSession] || SESSION_META.initial;
+    const m = MODE_META[selectedMode] || MODE_META.online;
+    if(rowSummary) rowSummary.textContent = `${s.title} · ${m.label} (${s.duration})`;
+    updateNumberFlow(rowPriceFlow, s.priceNum, { prefix: '$', suffix: ' CAD' });
+    updateNumberFlow(durationFlow, s.durationMin, { suffix: 'm session' });
+    if(privacyNote) privacyNote.textContent = m.note;
+  }
+
+  function formatRibbonText(){
+    const s = SESSION_META[selectedSession] || SESSION_META.initial;
+    const m = MODE_META[selectedMode] || MODE_META.online;
+    if(!selectedSlotUtc) return `${s.title} · ${m.label} · ${s.price}`;
+    const dt = new Date(selectedSlotUtc);
+    const dateFmt = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const timeFmt = dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return `${s.title} (${m.label}) · ${dateFmt} at ${timeFmt} · ${s.price}`;
+  }
+
+  function goToStep(stepNum){
+    currentStep = stepNum;
+    [1, 2, 3, 4].forEach(n => {
+      const pane = document.querySelector(`#bstep-${n}`);
+      if(pane) pane.hidden = (n !== stepNum);
+      const li = document.querySelector(`[data-step-item="${n}"]`);
+      const btn = li?.querySelector('.step-btn');
+      if(li){
+        li.classList.toggle('is-current', n === stepNum);
+        li.classList.toggle('is-complete', n < stepNum);
+      }
+      if(btn){
+        if(n <= stepNum) btn.removeAttribute('disabled');
+      }
+    });
+
+    if(stepNum === 2){
+      loadMonthAvailability();
+    } else if(stepNum === 3){
+      if(intakeRibbon) intakeRibbon.textContent = formatRibbonText();
+    } else if(stepNum === 4){
+      if(paymentRibbon) paymentRibbon.textContent = formatRibbonText();
+      if(checkoutWrap) checkoutWrap.hidden = false;
+      if(confirmedWrap) confirmedWrap.hidden = true;
+      mountStripeElementIfReady();
+    }
+  }
+
+  // Direct jump from 01 Sessions ("Reserve initial session ->")
+  document.querySelectorAll('[data-book-session]').forEach(link => {
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      const sId = link.dataset.bookSession;
+      if(SESSION_META[sId]){
+        selectSessionOption(sId);
+      }
+      openStage('booking', false);
+      goToStep(1);
+    });
+  });
+
+  // Stepper navigation buttons
+  document.querySelectorAll('[data-goto-step]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const target = Number(btn.dataset.gotoStep);
+      if(target && !btn.disabled){
+        goToStep(target);
+        dropFromElement(btn, 0.35);
+      }
+    });
+  });
+
+  // Mode selection (Online / In-person)
+  document.querySelectorAll('[data-select-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedMode = btn.dataset.selectMode;
+      document.querySelectorAll('[data-select-mode]').forEach(b => {
+        const active = b.dataset.selectMode === selectedMode;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-checked', active ? 'true' : 'false');
+      });
+      selectedDateYmd = null;
+      selectedSlotUtc = null;
+      if(toStep3Btn) toStep3Btn.disabled = true;
+      syncHeaderSummary();
+      dropFromElement(btn, 0.38);
+    });
+  });
+
+  // Session choice selection
+  function selectSessionOption(sId){
+    selectedSession = sId;
+    document.querySelectorAll('[data-select-session]').forEach(b => {
+      const active = b.dataset.selectSession === selectedSession;
+      b.classList.toggle('is-selected', active);
+      b.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    selectedDateYmd = null;
+    selectedSlotUtc = null;
+    if(toStep3Btn) toStep3Btn.disabled = true;
+    syncHeaderSummary();
+  }
+
+  document.querySelectorAll('[data-select-session]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectSessionOption(btn.dataset.selectSession);
+      dropFromElement(btn, 0.38);
+    });
+  });
+
+  toStep2Btn?.addEventListener('click', () => {
+    goToStep(2);
+    dropFromElement(toStep2Btn, 0.45);
+  });
+
+  toStep3Btn?.addEventListener('click', () => {
+    if(selectedSlotUtc){
+      goToStep(3);
+      dropFromElement(toStep3Btn, 0.45);
+    }
+  });
+
+  // Calendar Month Rendering & Availability Fetch
+  function getMonthStr(d){
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  async function loadMonthAvailability(){
+    const monthStr = getMonthStr(currentMonthDate);
+    if(calMonthLabel){
+      calMonthLabel.textContent = currentMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    }
+    try {
+      const res = await fetch(`/api/availability?session=${encodeURIComponent(selectedSession)}&mode=${encodeURIComponent(selectedMode)}&month=${encodeURIComponent(monthStr)}`);
+      if(res.ok){
+        const data = await res.json();
+        monthAvailability = data.days || {};
+      } else {
+        monthAvailability = {};
+      }
+    } catch {
+      monthAvailability = {};
+    }
+    renderCalendarDays();
+  }
+
+  function renderCalendarDays(){
+    if(!calDaysGrid) return;
+    const year = currentMonthDate.getFullYear();
+    const month = currentMonthDate.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    let html = '';
+    for(let i = 0; i < firstWeekday; i++){
+      html += `<span class="cal-day is-empty" aria-hidden="true"></span>`;
+    }
+
+    const availDates = Object.keys(monthAvailability);
+    if(!selectedDateYmd && availDates.length > 0){
+      selectedDateYmd = availDates[0];
+    }
+
+    for(let d = 1; d <= daysInMonth; d++){
+      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const slots = monthAvailability[ymd] || [];
+      const hasSlots = slots.length > 0;
+      const isSelected = ymd === selectedDateYmd;
+      html += `
+        <button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-cal-ymd="${ymd}" ${hasSlots ? '' : 'disabled'}>
+          ${d}
+        </button>
+      `;
+    }
+    calDaysGrid.innerHTML = html;
+
+    calDaysGrid.querySelectorAll('[data-cal-ymd]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedDateYmd = btn.dataset.calYmd;
+        selectedSlotUtc = null;
+        if(toStep3Btn) toStep3Btn.disabled = true;
+        renderCalendarDays();
+        renderSlotsForSelectedDate();
+        dropFromElement(btn, 0.32);
+      });
+    });
+
+    renderSlotsForSelectedDate();
+  }
+
+  function renderSlotsForSelectedDate(){
+    if(!slotListEl || !slotDateHeading) return;
+    if(!selectedDateYmd || !monthAvailability[selectedDateYmd]){
+      slotDateHeading.textContent = 'Select an open date';
+      slotListEl.innerHTML = '';
+      return;
+    }
+    const [y, m, d] = selectedDateYmd.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    slotDateHeading.textContent = dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+
+    const slots = monthAvailability[selectedDateYmd] || [];
+    slotListEl.innerHTML = slots.map(s => {
+      const label = new Date(s.startUtc).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      const isSel = s.startUtc === selectedSlotUtc;
+      return `<button type="button" class="slot-btn ${isSel ? 'is-selected' : ''}" data-slot-utc="${s.startUtc}">${label}</button>`;
+    }).join('');
+
+    slotListEl.querySelectorAll('[data-slot-utc]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedSlotUtc = btn.dataset.slotUtc;
+        slotListEl.querySelectorAll('[data-slot-utc]').forEach(b => b.classList.toggle('is-selected', b === btn));
+        if(toStep3Btn) toStep3Btn.disabled = false;
+        if(step2Status) step2Status.textContent = '';
+        dropFromElement(btn, 0.36);
+      });
+    });
+  }
+
+  document.querySelector('#cal-prev-btn')?.addEventListener('click', () => {
+    currentMonthDate.setMonth(currentMonthDate.getMonth() - 1);
+    selectedDateYmd = null;
+    loadMonthAvailability();
+  });
+
+  document.querySelector('#cal-next-btn')?.addEventListener('click', () => {
+    currentMonthDate.setMonth(currentMonthDate.getMonth() + 1);
+    selectedDateYmd = null;
+    loadMonthAvailability();
+  });
+
+  // Step III: Elemental & Subtle-Body Focus Pills + Intake Form Submission -> Create Hold Intent
+  document.querySelectorAll('#intake-humor-bar [data-intake-tag]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      btn.classList.toggle('is-selected');
+      dropFromElement(btn, 0.34);
+    });
+  });
+
+  intakeForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const clientName = document.querySelector('#intake-name')?.value.trim() || '';
+    const clientEmail = document.querySelector('#intake-email')?.value.trim() || '';
+    const clientPhone = document.querySelector('#intake-phone')?.value.trim() || '';
+    const rawIntention = document.querySelector('#intake-intention')?.value.trim() || '';
+    const selectedTags = [...document.querySelectorAll('#intake-humor-bar [data-intake-tag].is-selected')]
+      .map(b => b.dataset.intakeTag);
+    const intakeIntention = selectedTags.length > 0
+      ? `[Focus: ${selectedTags.join(' · ')}] ${rawIntention}`
+      : rawIntention;
+    const intakeCareNotes = document.querySelector('#intake-care')?.value.trim() || '';
+    const agreedPolicy = Boolean(document.querySelector('#intake-policy')?.checked);
+
+    if(intakeStatus) intakeStatus.textContent = 'Holding time...';
+
+    try {
+      const res = await fetch('/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: selectedSession,
+          mode: selectedMode,
+          startUtc: selectedSlotUtc,
+          clientName,
+          clientEmail,
+          clientPhone,
+          intakeIntention,
+          intakeCareNotes,
+          clientTimezone: clientTz,
+          agreedPolicy
+        })
+      });
+      const data = await res.json();
+      if(!res.ok){
+        if(intakeStatus) intakeStatus.textContent = data.error || 'Please check your intake fields.';
+        return;
+      }
+      activeHold = data;
+      if(intakeStatus) intakeStatus.textContent = '';
+      goToStep(4);
+    } catch {
+      if(intakeStatus) intakeStatus.textContent = 'Could not reach booking service.';
+    }
+  });
+
+  // Step IV: Confirm Request or Stripe Payment
+  async function finalizeBookingWithServer({ bookingId, paymentIntentId, manageToken, paymentMethod }){
+    const res = await fetch('/api/bookings/confirm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookingId,
+        paymentIntentId,
+        manageToken,
+        paymentMethod
+      })
+    });
+    const data = await res.json();
+    if(!res.ok){
+      if(paymentStatus) paymentStatus.textContent = data.error || 'Confirmation error.';
+      return false;
+    }
+    const b = data.booking;
+    if(checkoutWrap) checkoutWrap.hidden = true;
+    if(confirmedWrap) confirmedWrap.hidden = false;
+    const confirmedKicker = document.querySelector('#confirmed-kicker');
+    const confirmedHeading = document.querySelector('#confirmed-heading');
+    if(paymentMethod === 'stripe'){
+      if(confirmedKicker) confirmedKicker.textContent = 'Session Confirmed';
+      if(confirmedHeading) confirmedHeading.textContent = 'Your session time is confirmed.';
+    } else {
+      if(confirmedKicker) confirmedKicker.textContent = 'Time Requested';
+      if(confirmedHeading) confirmedHeading.textContent = 'Your requested time is held — watch for confirmation from hello@meniscus.space.';
+    }
+    if(icsLink && b.icsDownloadPath) icsLink.href = b.icsDownloadPath;
+    if(manageLinkEl && manageToken){
+      manageLinkEl.href = `#manage?token=${encodeURIComponent(manageToken)}`;
+    } else if(manageLinkEl && b.manageUrl){
+      manageLinkEl.href = b.manageUrl;
+    }
+    try {
+      if(manageToken) localStorage.setItem('meniscus.manage_token', manageToken);
+    } catch {}
+    if(receiptGrid){
+      const dt = new Date(b.startUtc);
+      const settingLine = b.setting?.locationLine || b.setting?.heading || b.mode;
+      receiptGrid.innerHTML = `
+        <div class="receipt-cell"><span class="receipt-label">Reference</span><span class="receipt-val">${b.referenceCode}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${b.sessionTitle} (${b.priceFormatted})</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Time</span><span class="receipt-val">${dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Setting &amp; Next Step</span><span class="receipt-val">${settingLine}</span></div>
+      `;
+    }
+    if(paymentStatus) paymentStatus.textContent = '';
+    return true;
+  }
+
+  confirmPaymentBtn?.addEventListener('click', async () => {
+    if(!activeHold) return;
+    const useStripePay = activeHold.paymentMode === 'stripe' && selectedPayMethod === 'stripe' && stripeInstance && stripeElements;
+    if(paymentStatus) paymentStatus.textContent = useStripePay ? 'Confirming payment...' : 'Submitting request...';
+    confirmPaymentBtn.disabled = true;
+    try {
+      if(useStripePay){
+        const returnUrl = `${location.origin}${location.pathname}?booking_id=${encodeURIComponent(activeHold.bookingId)}&manage_token=${encodeURIComponent(activeHold.manageToken)}#booking`;
+        const { error, paymentIntent } = await stripeInstance.confirmPayment({
+          elements: stripeElements,
+          confirmParams: { return_url: returnUrl },
+          redirect: 'if_required'
+        });
+        if(error){
+          if(paymentStatus) paymentStatus.textContent = error.message || 'Payment could not be completed.';
+          confirmPaymentBtn.disabled = false;
+          return;
+        }
+        if(paymentIntent && paymentIntent.status !== 'succeeded'){
+          if(paymentStatus) paymentStatus.textContent = `Payment status: ${paymentIntent.status}`;
+          confirmPaymentBtn.disabled = false;
+          return;
+        }
+      }
+
+      const ok = await finalizeBookingWithServer({
+        bookingId: activeHold.bookingId,
+        paymentIntentId: activeHold.paymentIntentId,
+        manageToken: activeHold.manageToken,
+        paymentMethod: useStripePay ? 'stripe' : 'request'
+      });
+      if(ok) dropFromElement(confirmPaymentBtn, 0.75);
+    } catch {
+      if(paymentStatus) paymentStatus.textContent = 'Could not finalize request.';
+    } finally {
+      confirmPaymentBtn.disabled = false;
+    }
+  });
+
+  // Handle post-3DS / Wallet redirect return from Stripe (?booking_id=...&manage_token=...&payment_intent=...)
+  const redirectParams = new URLSearchParams(location.search);
+  const redirBookingId = redirectParams.get('booking_id');
+  const redirManageToken = redirectParams.get('manage_token');
+  const redirPi = redirectParams.get('payment_intent');
+  if(redirBookingId && redirManageToken && redirPi){
+    history.replaceState(history.state, '', `${location.pathname}#booking`);
+    openStage('booking', true);
+    goToStep(4);
+    if(paymentStatus) paymentStatus.textContent = 'Verifying Stripe payment...';
+    finalizeBookingWithServer({
+      bookingId: redirBookingId,
+      paymentIntentId: redirPi,
+      manageToken: redirManageToken
+    });
+  }
+
+  document.querySelector('#book-another-btn')?.addEventListener('click', () => {
+    activeHold = null;
+    selectedSlotUtc = null;
+    goToStep(1);
+  });
+
+  syncHeaderSummary();
+}
+
+initBookingFlow();
+
+// ============================================================================
+// 01 / SESSIONS · SPECIMEN 04: TIBETAN ASTROLOGICAL DIAGNOSIS ENGINE PREVIEW
+// ============================================================================
+function initTibetanAstrologyBench(){
+  const yearInput = document.querySelector('#astro-birth-year');
+  const outputEl = document.querySelector('#astro-diagnosis-output');
+  const benchEl = document.querySelector('#astro-engine-bench');
+  const toggleBenchBtn = document.querySelector('#astro-toggle-bench-btn');
+  if(!yearInput || !outputEl) return;
+
+  let activeTransitYear = 2026;
+
+  toggleBenchBtn?.addEventListener('click', () => {
+    if(!benchEl) return;
+    const opening = benchEl.hidden;
+    benchEl.hidden = !opening;
+    toggleBenchBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    toggleBenchBtn.textContent = opening ? 'Fold natal preview ↑' : 'Preview natal chart ↓';
+    if(opening) renderDiagnosis();
+    dropFromElement(toggleBenchBtn, 0.36);
+  });
+
+  function shortPebble(label = ''){
+    const m = /\(([^)]+)\)/.exec(label);
+    return m ? m[1] : label;
+  }
+
+  function renderDiagnosis(){
+    const td = window.TibetanDiagnosis;
+    if(!td || typeof td.diagnoseTibetanChart !== 'function'){
+      outputEl.innerHTML = `<p class="ledger-desc">Loading Tibetan Diagnosis Engine...</p>`;
+      return;
+    }
+
+    const birthYear = Math.max(1900, Math.min(2100, parseInt(yearInput.value, 10) || 1990));
+    const d = td.diagnoseTibetanChart({ birthYear, transitYear: activeTransitYear });
+    const ps = d.patient_summary;
+    const ac = d.astrological_cycles;
+    const vf = d.five_vital_forces_anatomy;
+    const peb = d.transit_annual_collision;
+    const rx = d.sowa_rigpa_prescriptions;
+
+    const forceOrder = [
+      { key: 'sok',      short: 'Sok · Life',     organ: 'Heart' },
+      { key: 'lu',       short: 'Lü · Body',      organ: 'Spleen & Bone' },
+      { key: 'wangtang', short: 'Wangtang · Power', organ: 'Liver & Blood' },
+      { key: 'lungta',   short: 'Lungta · Wind',  organ: 'Lungs' },
+      { key: 'la',       short: 'La · Soul',      organ: 'Kidneys' }
+    ];
+
+    const forcesHtml = forceOrder.map(f => {
+      const elem = vf[f.key]?.element || 'Wood';
+      const pInfo = peb[f.key] || {};
+      return `
+        <div class="astro-force-card" data-element="${elem}">
+          <span class="astro-force-label">${f.short}</span>
+          <span class="astro-force-elem">${elem}</span>
+          <span class="astro-force-seat">${f.organ} · ${shortPebble(pInfo.pebbles)}</span>
+        </div>
+      `;
+    }).join('');
+
+    const primaryConflict = d.internal_somatic_conflicts?.[0];
+    const primaryThread = rx.protective_threads?.[0];
+
+    if(!outputEl.querySelector('#astro-year-flow')){
+      outputEl.innerHTML = `
+        <div class="astro-summary-banner">
+          <div>
+            <span class="astro-sign-heading"><number-flow id="astro-year-flow"></number-flow> · <span id="astro-year-sign"></span></span>
+            <span style="font-size:var(--text-xs); color:var(--ink-mid); margin-left:8px;"><number-flow id="astro-mewa-flow"></number-flow> <span id="astro-mewa-meta"></span></span>
+          </div>
+          <span class="astro-mewa-tag"><number-flow id="astro-transit-flow"></number-flow> · <span id="astro-transit-label"></span></span>
+        </div>
+
+        <div class="astro-forces-grid" id="astro-forces-grid"></div>
+
+        <div class="astro-concise-rx" id="astro-concise-rx"></div>
+      `;
+    }
+
+    updateNumberFlow(outputEl.querySelector('#astro-year-flow'), ps.birth_year, {
+      format: { useGrouping: false }
+    });
+    const signEl = outputEl.querySelector('#astro-year-sign');
+    if(signEl) signEl.textContent = ps.year_sign;
+
+    updateNumberFlow(outputEl.querySelector('#astro-mewa-flow'), ps.natal_mewa, {
+      prefix: 'Mewa '
+    });
+    const mewaMetaEl = outputEl.querySelector('#astro-mewa-meta');
+    if(mewaMetaEl) mewaMetaEl.textContent = `(${ps.mewa_symbol}) · ${ps.mewa_karmic_gate}`;
+
+    updateNumberFlow(outputEl.querySelector('#astro-transit-flow'), ac.transit_year, {
+      format: { useGrouping: false }
+    });
+    const transitLabelEl = outputEl.querySelector('#astro-transit-label');
+    if(transitLabelEl) transitLabelEl.textContent = ac.transit_dynamic_label;
+
+    const forcesGridEl = outputEl.querySelector('#astro-forces-grid');
+    if(forcesGridEl) forcesGridEl.innerHTML = forcesHtml;
+
+    const conciseRxEl = outputEl.querySelector('#astro-concise-rx');
+    if(conciseRxEl){
+      conciseRxEl.innerHTML = `
+        <span><strong>Axis:</strong> ${primaryConflict ? `${primaryConflict.axis} (${primaryConflict.relation})` : ps.core_constitution}</span>
+        <span class="action-sep" aria-hidden="true">·</span>
+        <span><strong>Antidote:</strong> ${primaryThread ? primaryThread.item : 'Five-Color Consecrated La-Chings Cord'}</span>
+      `;
+    }
+  }
+
+  yearInput.addEventListener('input', () => {
+    if(String(yearInput.value).length === 4){
+      renderDiagnosis();
+    }
+  });
+
+  document.querySelectorAll('[data-astro-transit]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeTransitYear = parseInt(btn.dataset.astroTransit, 10) || 2026;
+      document.querySelectorAll('[data-astro-transit]').forEach(b => b.classList.remove('is-selected'));
+      btn.classList.add('is-selected');
+      renderDiagnosis();
+      dropFromElement(btn, 0.36);
+    });
+  });
+
+  // Render initial preview once tibetan-diagnosis.js is ready
+  if(window.TibetanDiagnosis){
+    renderDiagnosis();
+  } else {
+    window.addEventListener('load', renderDiagnosis, { once: true });
+    setTimeout(renderDiagnosis, 120);
+  }
+}
+
+initTibetanAstrologyBench();
+
+// ============================================================================
+// MATRIX UI WRAPPER — 1:1 SANCTUARY (#manage), 02 INQUIRIES & 04 NEJANG CIRCLE
+// ============================================================================
+function initMatrixUiWrapper(){
+  function escHtml(str = ''){
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function fmtStamp(isoStr){
+    if(!isoStr) return '';
+    const d = new Date(isoStr);
+    if(Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  function fmtDurSec(sec){
+    const s = Math.max(0, Math.round(Number(sec) || 0));
+    const m = Math.floor(s / 60);
+    const r = String(s % 60).padStart(2, '0');
+    return `${m}:${r}`;
+  }
+
+  function buildSwissAudioPlayerHtml(mediaUrl, durationMs = 4000){
+    const totalSec = Math.max(1, Math.round((durationMs || 4000) / 1000));
+    const heights = [28, 45, 72, 60, 88, 52, 95, 76, 62, 84, 48, 70, 92, 66, 54, 78, 60, 44, 68, 82, 50, 38, 64, 48, 35, 52, 40, 26];
+    const barsHtml = heights
+      .map((h, idx) => `<span class="swiss-wave-bar" data-bar-idx="${idx}" style="--bar-h:${h}%"></span>`)
+      .join('');
+    return `
+      <div class="swiss-audio-player" data-audio-src="${escHtml(mediaUrl)}" data-total-sec="${totalSec}">
+        <button type="button" class="swiss-audio-btn" data-audio-toggle>Play</button>
+        <div class="swiss-audio-track" data-audio-track title="Seek audio transmission">${barsHtml}</div>
+        <span class="swiss-audio-time" data-audio-time>0:00 / ${fmtDurSec(totalSec)}</span>
+      </div>
+    `;
+  }
+
+  function mountSwissAudioPlayers(rootEl){
+    if(!rootEl) return;
+    rootEl.querySelectorAll('.swiss-audio-player:not([data-mounted])').forEach(player => {
+      player.dataset.mounted = 'true';
+      const src = player.dataset.audioSrc;
+      const fallbackSec = Number(player.dataset.totalSec || 4);
+      const toggleBtn = player.querySelector('[data-audio-toggle]');
+      const trackEl = player.querySelector('[data-audio-track]');
+      const timeEl = player.querySelector('[data-audio-time]');
+      const bars = [...player.querySelectorAll('.swiss-wave-bar')];
+      let audio = null;
+
+      function syncWave(progress, currentSec, durationSec){
+        const activeCount = Math.round(progress * bars.length);
+        bars.forEach((b, idx) => b.classList.toggle('is-active', idx < activeCount));
+        if(timeEl){
+          timeEl.textContent = `${fmtDurSec(currentSec)} / ${fmtDurSec(durationSec || fallbackSec)}`;
+        }
+      }
+
+      function ensureAudio(){
+        if(audio) return audio;
+        audio = new Audio(src);
+        audio.preload = 'metadata';
+        audio.addEventListener('timeupdate', () => {
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec;
+          const prog = Math.min(1, Math.max(0, audio.currentTime / dur));
+          syncWave(prog, audio.currentTime, dur);
+        });
+        audio.addEventListener('ended', () => {
+          player.classList.remove('is-playing');
+          if(toggleBtn) toggleBtn.textContent = 'Play';
+          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec;
+          syncWave(0, 0, dur);
+        });
+        return audio;
+      }
+
+      toggleBtn?.addEventListener('click', () => {
+        const a = ensureAudio();
+        if(a.paused){
+          document.querySelectorAll('.swiss-audio-player.is-playing [data-audio-toggle]').forEach(otherBtn => {
+            if(otherBtn !== toggleBtn) otherBtn.click();
+          });
+          a.play().then(() => {
+            player.classList.add('is-playing');
+            toggleBtn.textContent = 'Pause';
+          }).catch(() => {});
+        } else {
+          a.pause();
+          player.classList.remove('is-playing');
+          toggleBtn.textContent = 'Play';
+        }
+        dropFromElement(toggleBtn, 0.34);
+      });
+
+      trackEl?.addEventListener('click', event => {
+        const a = ensureAudio();
+        const rect = trackEl.getBoundingClientRect();
+        const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width)));
+        const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : fallbackSec;
+        a.currentTime = ratio * dur;
+        syncWave(ratio, a.currentTime, dur);
+      });
+    });
+  }
+
+  function renderPinnedRxPlates(sectionEl, gridEl, prescriptions = []){
+    if(!sectionEl || !gridEl) return;
+    if(!prescriptions || prescriptions.length === 0){
+      sectionEl.hidden = true;
+      gridEl.innerHTML = '';
+      return;
+    }
+    sectionEl.hidden = false;
+    gridEl.innerHTML = prescriptions.map(rx => {
+      const elKey = rx.rxElement || 'space';
+      const kicker = rx.rxSeed || (rx.rxCategory ? `Practice Note · ${rx.rxCategory.toUpperCase()}` : 'Practice Plate');
+      const title = rx.rxTitle || 'Practice Note';
+      const audioHtml = rx.mediaUrl ? buildSwissAudioPlayerHtml(rx.mediaUrl, rx.mediaDurationMs) : '';
+      return `
+        <div class="matrix-rx-plate" data-element="${escHtml(elKey)}">
+          <div class="matrix-rx-head">
+            <span class="matrix-rx-kicker">${escHtml(kicker)}</span>
+            <span class="matrix-rx-stamp">${escHtml(fmtStamp(rx.createdAt))}</span>
+          </div>
+          <div class="matrix-rx-title">${escHtml(title)}</div>
+          <div class="matrix-rx-body">${escHtml(rx.body)}</div>
+          ${audioHtml}
+        </div>
+      `;
+    }).join('');
+    mountSwissAudioPlayers(gridEl);
+  }
+
+  function renderMatrixFeed(feedEl, messages = []){
+    if(!feedEl) return;
+    const unpinned = (messages || []).filter(m => !m.isPinned && m.msgType !== 'prescription');
+    const stream = unpinned.length > 0 ? unpinned : (messages || []);
+    if(stream.length === 0){
+      feedEl.innerHTML = `<p class="ledger-desc" style="font-size:var(--text-xs);">Quiet circle · share a check-in or reflection below.</p>`;
+      return;
+    }
+    feedEl.innerHTML = stream.map(m => {
+      const role = m.senderRole || 'client';
+      const roleTag = role === 'practitioner' ? ' · Practitioner' : (m.senderMatrixId ? ` · ${m.senderMatrixId}` : '');
+      const titleLine = m.rxTitle && m.msgType !== 'text'
+        ? `<div class="matrix-msg-title">${escHtml(m.rxTitle)}</div>`
+        : '';
+      const audioHtml = m.mediaUrl ? buildSwissAudioPlayerHtml(m.mediaUrl, m.mediaDurationMs) : '';
+      return `
+        <div class="matrix-msg" data-role="${escHtml(role)}">
+          <div class="matrix-msg-meta">
+            <span class="matrix-msg-sender">${escHtml(m.senderName || 'Member')}${escHtml(roleTag)}</span>
+            <span>${escHtml(fmtStamp(m.createdAt))}</span>
+          </div>
+          ${titleLine}
+          <div class="matrix-msg-body">${escHtml(m.body)}</div>
+          ${audioHtml}
+        </div>
+      `;
+    }).join('');
+    mountSwissAudioPlayers(feedEl);
+    feedEl.scrollTop = feedEl.scrollHeight;
+  }
+
+  // --------------------------------------------------------------------------
+  // A. 04 / SANCTUARY — LIVE MATRIX NÉ-JANG CIRCLE WRAPPER
+  // --------------------------------------------------------------------------
+  const nejangRxSection = document.querySelector('#nejang-rx-section');
+  const nejangRxGrid = document.querySelector('#nejang-rx-grid');
+  const nejangFeed = document.querySelector('#nejang-matrix-feed');
+  const nejangBadge = document.querySelector('#nejang-matrix-badge');
+  const nejangPassInput = document.querySelector('#nejang-passcode-input');
+  const nejangAudioRoomLink = document.querySelector('#nejang-audio-room-link');
+  const nejangVideoRoomLink = document.querySelector('#nejang-video-room-link');
+  const nejangIdStatus = document.querySelector('#nejang-matrix-id-status');
+  const nejangStreamDrawer = document.querySelector('#nejang-stream-drawer');
+  const nejangToggleStreamBtn = document.querySelector('#nejang-toggle-stream-btn');
+
+  function setNejangStreamOpen(open){
+    if(!nejangStreamDrawer) return;
+    nejangStreamDrawer.hidden = !open;
+    if(nejangToggleStreamBtn){
+      nejangToggleStreamBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      nejangToggleStreamBtn.textContent = open ? 'Fold stream ↑' : 'Circle stream ↓';
+    }
+  }
+
+  nejangToggleStreamBtn?.addEventListener('click', event => {
+    setNejangStreamOpen(Boolean(nejangStreamDrawer?.hidden));
+    dropFromElement(event.currentTarget, 0.34);
+  });
+
+  function applyNejangMatrixState(state){
+    if(!state) return;
+    const nejangWrapper = document.querySelector('#nejang-matrix-wrapper');
+    const isLive = state.thread?.bridgeMode === 'matrix_live';
+    if(nejangWrapper) nejangWrapper.hidden = !isLive;
+    if(!isLive) return;
+    if(nejangBadge){
+      nejangBadge.textContent = `Matrix Practice Room · Live (${state.thread.homeserver})`;
+    }
+    if(nejangPassInput){
+      nejangPassInput.hidden = !state.thread?.requiresPasscode;
+    }
+    const ls = state.thread?.liveSanctuary;
+    if(ls){
+      if(nejangAudioRoomLink && ls.audioMantraEmbedUrl) nejangAudioRoomLink.href = ls.audioMantraEmbedUrl;
+      if(nejangVideoRoomLink && ls.directRoomUrl) nejangVideoRoomLink.href = ls.directRoomUrl;
+    }
+    const allPinned = state.pinnedPrescriptions || [];
+    const audioPlate = allPinned.find(p => p.mediaUrl) || allPinned[allPinned.length - 1];
+    renderPinnedRxPlates(nejangRxSection, nejangRxGrid, audioPlate ? [audioPlate] : []);
+    renderMatrixFeed(nejangFeed, state.messages || []);
+  }
+
+  async function refreshNejangSanctuary(){
+    try {
+      const res = await fetch('/api/matrix/sanctuary');
+      if(res.ok){
+        const data = await res.json();
+        applyNejangMatrixState(data);
+      }
+    } catch {}
+  }
+
+  window.__checkInToMatrixSanctuary = async (codexName, elementKey, intention, statusEl) => {
+    try {
+      const res = await fetch('/api/matrix/sanctuary/attune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          codexName,
+          element: elementKey,
+          intention,
+          passcode: nejangPassInput?.value.trim() || ''
+        })
+      });
+      const data = await res.json();
+      if(!res.ok){
+        if(statusEl) statusEl.textContent = data.error || 'Could not check in.';
+        return;
+      }
+      applyNejangMatrixState(data);
+      setNejangStreamOpen(true);
+      if(statusEl){
+        statusEl.textContent = `Checked into Matrix Sanctuary as “${codexName}”`;
+      }
+    } catch {
+      if(statusEl) statusEl.textContent = `Attuned as “${codexName}”`;
+    }
+  };
+
+  document.querySelector('#nejang-refresh-feed-btn')?.addEventListener('click', event => {
+    refreshNejangSanctuary();
+    dropFromElement(event.currentTarget, 0.32);
+  });
+
+  document.querySelector('#nejang-matrix-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const input = document.querySelector('#nejang-matrix-input');
+    const msg = input?.value.trim() || '';
+    if(!msg) return;
+    const codexName = (document.querySelector('#nejang-codex-name')?.value || localStorage.getItem('meniscus.codex_name') || 'Quiet Moss').trim();
+    const activeEl = document.querySelector('.sanctuary-attune-box')?.dataset.activeElement || 'earth';
+    input.value = '';
+    await window.__checkInToMatrixSanctuary(codexName, activeEl, msg, document.querySelector('#nejang-attune-status'));
+  });
+
+  document.querySelector('#nejang-connect-matrix-btn')?.addEventListener('click', async event => {
+    const idInput = document.querySelector('#nejang-matrix-id-input');
+    const matrixUserId = idInput?.value.trim() || '';
+    if(!matrixUserId) return;
+    if(nejangIdStatus) nejangIdStatus.textContent = `Inviting ${matrixUserId} to Sanctuary room...`;
+    try {
+      const res = await fetch('/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ channel: 'sanctuary', matrixUserId })
+      });
+      const data = await res.json();
+      if(!res.ok){
+        if(nejangIdStatus) nejangIdStatus.textContent = data.error || 'Invalid Matrix ID.';
+        return;
+      }
+      if(data.matrix) applyNejangMatrixState(data.matrix);
+      if(nejangIdStatus){
+        nejangIdStatus.textContent = `Connected ${data.matrixUserId} · Room ${data.dedicatedRoomId}`;
+      }
+      dropFromElement(event.currentTarget, 0.42);
+    } catch {
+      if(nejangIdStatus) nejangIdStatus.textContent = 'Could not reach Matrix bridge.';
+    }
+  });
+
+  refreshNejangSanctuary();
+
+  // --------------------------------------------------------------------------
+  // B. 03 / BOOKING -> 02 CORRESPONDENCE LIVE MATRIX THREAD
+  // --------------------------------------------------------------------------
+  let activeInquiryToken = '';
+  const inquiryWrapper = document.querySelector('#inquiry-matrix-wrapper');
+  const inquiryRxSection = document.querySelector('#inquiry-rx-section');
+  const inquiryRxGrid = document.querySelector('#inquiry-rx-grid');
+  const inquiryFeed = document.querySelector('#inquiry-matrix-feed');
+  const inquiryTitle = document.querySelector('#inquiry-matrix-title');
+  const inquiryIdStatus = document.querySelector('#inquiry-matrix-id-status');
+
+  function applyInquiryMatrixState(state, rawToken = activeInquiryToken){
+    if(!state || !inquiryWrapper) return;
+    const isLive = state.thread?.bridgeMode === 'matrix_live';
+    inquiryWrapper.hidden = !isLive;
+    if(!isLive) return;
+    if(rawToken) activeInquiryToken = rawToken;
+    if(inquiryTitle && state.thread?.title){
+      inquiryTitle.textContent = state.thread.title;
+    }
+    if(inquiryIdStatus && state.thread?.clientMatrixId){
+      inquiryIdStatus.textContent = `Linked to ${state.thread.clientMatrixId} (${state.thread.matrixRoomId})`;
+    }
+    renderPinnedRxPlates(inquiryRxSection, inquiryRxGrid, state.pinnedPrescriptions || []);
+    renderMatrixFeed(inquiryFeed, state.messages || []);
+  }
+
+  window.__renderInquiryMatrixState = applyInquiryMatrixState;
+
+  async function loadInquiryThreadByToken(rawToken){
+    if(!rawToken) return;
+    activeInquiryToken = rawToken;
+    try {
+      const res = await fetch(`/api/matrix/thread?channel=inquiry&token=${encodeURIComponent(rawToken)}`);
+      if(res.ok){
+        const data = await res.json();
+        applyInquiryMatrixState(data, rawToken);
+      }
+    } catch {}
+  }
+
+  window.__openInquiryPortalWithToken = rawToken => {
+    const corrItem = document.querySelector('#correspondence-ledger-item');
+    const ledger = corrItem?.closest('.work-ledger');
+    if(corrItem && ledger){
+      ledger.querySelectorAll('.ledger-item').forEach(sib => {
+        const expand = sib === corrItem;
+        sib.classList.toggle('is-expanded', expand);
+        sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', expand ? 'true' : 'false');
+      });
+    }
+    loadInquiryThreadByToken(rawToken);
+  };
+
+  try {
+    const savedInqToken = localStorage.getItem('meniscus.inquiry_token');
+    if(savedInqToken) loadInquiryThreadByToken(savedInqToken);
+  } catch {}
+
+  document.querySelector('#inquiry-refresh-thread-btn')?.addEventListener('click', event => {
+    if(activeInquiryToken) loadInquiryThreadByToken(activeInquiryToken);
+    dropFromElement(event.currentTarget, 0.32);
+  });
+
+  document.querySelector('#inquiry-matrix-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    if(!activeInquiryToken) return;
+    const input = document.querySelector('#inquiry-matrix-input');
+    const message = input?.value.trim() || '';
+    if(!message) return;
+    input.value = '';
+    try {
+      const res = await fetch('/api/matrix/thread/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: activeInquiryToken,
+          message,
+          senderName: document.querySelector('#brief-name')?.value.trim() || ''
+        })
+      });
+      if(res.ok){
+        const data = await res.json();
+        applyInquiryMatrixState(data, activeInquiryToken);
+      }
+    } catch {}
+  });
+
+  document.querySelector('#inquiry-connect-matrix-btn')?.addEventListener('click', async event => {
+    if(!activeInquiryToken) return;
+    const idInput = document.querySelector('#inquiry-matrix-id-input');
+    const matrixUserId = idInput?.value.trim() || '';
+    if(!matrixUserId) return;
+    if(inquiryIdStatus) inquiryIdStatus.textContent = `Connecting ${matrixUserId}...`;
+    try {
+      const res = await fetch('/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: 'inquiry',
+          token: activeInquiryToken,
+          matrixUserId
+        })
+      });
+      const data = await res.json();
+      if(!res.ok){
+        if(inquiryIdStatus) inquiryIdStatus.textContent = data.error || 'Could not connect Matrix ID.';
+        return;
+      }
+      if(data.matrix) applyInquiryMatrixState(data.matrix, activeInquiryToken);
+      if(inquiryIdStatus){
+        inquiryIdStatus.textContent = `Connected ${data.matrixUserId} · Dedicated Matrix room ${data.dedicatedRoomId}`;
+      }
+      dropFromElement(event.currentTarget, 0.42);
+    } catch {
+      if(inquiryIdStatus) inquiryIdStatus.textContent = 'Could not reach Matrix bridge.';
+    }
+  });
+
+  // --------------------------------------------------------------------------
+  // C. 03 / BOOKING -> 00 1:1 PRIVATE CLIENT SANCTUARY (#manage?token=...)
+  // --------------------------------------------------------------------------
+  let activeManageToken = '';
+  let activeManagedBooking = null;
+  let activeManageMatrixState = null;
+  let reschedMonthDate = new Date();
+  reschedMonthDate.setDate(1);
+  let reschedAvailability = {};
+  let reschedSelectedYmd = null;
+  let reschedSelectedUtc = null;
+
+  const manageItem = document.querySelector('#manage-ledger-item');
+  const manageRowDomain = document.querySelector('#manage-row-domain');
+  const manageRowRef = document.querySelector('#manage-row-ref');
+  const manageLoadingMsg = document.querySelector('#manage-loading-msg');
+  const manageDetailsWrap = document.querySelector('#manage-details-wrap');
+  const manageSummaryGrid = document.querySelector('#manage-summary-grid');
+  const manageIcsLink = document.querySelector('#manage-ics-link');
+  const manageOpenReschedBtn = document.querySelector('#manage-open-resched-btn');
+  const manageReschedSep = document.querySelector('#manage-resched-sep');
+  const manageReschedBench = document.querySelector('#manage-reschedule-bench');
+  const manageStatus = document.querySelector('#manage-status');
+  const manageRxSection = document.querySelector('#manage-rx-section');
+  const manageRxGrid = document.querySelector('#manage-rx-grid');
+  const manageFeed = document.querySelector('#manage-matrix-feed');
+  const manageAudioRoomLink = document.querySelector('#manage-audio-room-link');
+  const manageVideoRoomLink = document.querySelector('#manage-video-room-link');
+  const manageIdStatus = document.querySelector('#manage-matrix-id-status');
+
+  function applyManagePortalData(booking, matrixState){
+    activeManagedBooking = booking;
+    activeManageMatrixState = matrixState;
+    if(manageLoadingMsg) manageLoadingMsg.hidden = true;
+    if(manageDetailsWrap) manageDetailsWrap.hidden = false;
+    if(manageRowDomain) manageRowDomain.textContent = `${booking.sessionTitle} (${booking.mode === 'online' ? 'Online' : 'In-Person'})`;
+    if(manageRowRef) manageRowRef.textContent = booking.referenceCode;
+    if(manageIcsLink && booking.icsDownloadPath) manageIcsLink.href = booking.icsDownloadPath;
+    if(manageOpenReschedBtn) manageOpenReschedBtn.hidden = !booking.canReschedule;
+    if(manageReschedSep) manageReschedSep.hidden = !booking.canReschedule;
+
+    if(manageSummaryGrid){
+      const dt = new Date(booking.startUtc);
+      const settingLine = booking.setting?.locationLine || booking.setting?.heading || booking.mode;
+      manageSummaryGrid.innerHTML = `
+        <div class="receipt-cell"><span class="receipt-label">Client &amp; Reference</span><span class="receipt-val">${escHtml(booking.clientName)} · ${escHtml(booking.referenceCode)}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escHtml(booking.sessionTitle)} (${escHtml(booking.priceFormatted)})</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Scheduled Time</span><span class="receipt-val">${escHtml(dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Setting &amp; Coordinates</span><span class="receipt-val">${escHtml(settingLine)}</span></div>
+      `;
+    }
+
+    const manageMatrixWrapper = document.querySelector('#manage-matrix-wrapper');
+    const managePrintBtn = document.querySelector('#manage-print-rx-btn');
+    const managePrintSep = document.querySelector('#manage-print-sep');
+    const isMatrixLive = matrixState?.thread?.bridgeMode === 'matrix_live';
+    if(manageMatrixWrapper) manageMatrixWrapper.hidden = !isMatrixLive;
+    if(managePrintBtn) managePrintBtn.hidden = !isMatrixLive;
+    if(managePrintSep) managePrintSep.hidden = !isMatrixLive;
+
+    if(isMatrixLive && matrixState){
+      const ls = matrixState.thread?.liveSanctuary;
+      if(ls){
+        if(manageAudioRoomLink && ls.audioMantraEmbedUrl) manageAudioRoomLink.href = ls.audioMantraEmbedUrl;
+        if(manageVideoRoomLink && ls.directRoomUrl) manageVideoRoomLink.href = ls.directRoomUrl;
+      }
+      renderPinnedRxPlates(manageRxSection, manageRxGrid, matrixState.pinnedPrescriptions || []);
+      renderMatrixFeed(manageFeed, matrixState.messages || []);
+      if(manageIdStatus && matrixState.thread?.clientMatrixId){
+        manageIdStatus.textContent = `Connected to ${matrixState.thread.clientMatrixId} · Room ${matrixState.thread.matrixRoomId}`;
+      }
+    }
+  }
+
+  async function openManagePortalWithToken(rawToken){
+    if(!rawToken || !manageItem) return;
+    activeManageToken = rawToken;
+    try { localStorage.setItem('meniscus.manage_token', rawToken); } catch {}
+    manageItem.hidden = false;
+    const ledger = manageItem.closest('.work-ledger');
+    if(ledger){
+      ledger.querySelectorAll('.ledger-item').forEach(sib => {
+        const expand = sib === manageItem;
+        sib.classList.toggle('is-expanded', expand);
+        sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', expand ? 'true' : 'false');
+      });
+    }
+    if(manageLoadingMsg){
+      manageLoadingMsg.hidden = false;
+      manageLoadingMsg.textContent = 'Opening reservation details...';
+    }
+    try {
+      const res = await fetch(`/api/bookings/manage?token=${encodeURIComponent(rawToken)}`);
+      const data = await res.json();
+      if(!res.ok){
+        if(manageLoadingMsg) manageLoadingMsg.textContent = data.error || 'Could not load reservation.';
+        return;
+      }
+      applyManagePortalData(data.booking, data.matrix);
+    } catch {
+      if(manageLoadingMsg) manageLoadingMsg.textContent = 'Could not reach booking service.';
+    }
+  }
+
+  window.__openManagePortalWithToken = openManagePortalWithToken;
+
+  document.querySelector('#manage-print-rx-btn')?.addEventListener('click', () => {
+    window.print();
+  });
+
+  document.querySelector('#manage-refresh-thread-btn')?.addEventListener('click', async event => {
+    if(!activeManageToken) return;
+    try {
+      const res = await fetch(`/api/matrix/thread?channel=booking&token=${encodeURIComponent(activeManageToken)}`);
+      if(res.ok){
+        const state = await res.json();
+        activeManageMatrixState = state;
+        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || []);
+        renderMatrixFeed(manageFeed, state.messages || []);
+      }
+    } catch {}
+    dropFromElement(event.currentTarget, 0.32);
+  });
+
+  document.querySelector('#manage-matrix-form')?.addEventListener('submit', async event => {
+    event.preventDefault();
+    if(!activeManageToken) return;
+    const input = document.querySelector('#manage-matrix-input');
+    const message = input?.value.trim() || '';
+    if(!message) return;
+    input.value = '';
+    try {
+      const res = await fetch('/api/matrix/thread/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: activeManageToken,
+          message,
+          senderName: activeManagedBooking?.clientName || 'Client'
+        })
+      });
+      if(res.ok){
+        const state = await res.json();
+        activeManageMatrixState = state;
+        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || []);
+        renderMatrixFeed(manageFeed, state.messages || []);
+      }
+    } catch {}
+  });
+
+  document.querySelector('#manage-connect-matrix-btn')?.addEventListener('click', async event => {
+    if(!activeManageToken) return;
+    const idInput = document.querySelector('#manage-matrix-id-input');
+    const matrixUserId = idInput?.value.trim() || '';
+    if(!matrixUserId) return;
+    if(manageIdStatus) manageIdStatus.textContent = `Creating private Matrix room with ${matrixUserId}...`;
+    try {
+      const res = await fetch('/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          channel: 'booking',
+          token: activeManageToken,
+          matrixUserId
+        })
+      });
+      const data = await res.json();
+      if(!res.ok){
+        if(manageIdStatus) manageIdStatus.textContent = data.error || 'Could not connect Matrix ID.';
+        return;
+      }
+      if(data.matrix){
+        activeManageMatrixState = data.matrix;
+        renderPinnedRxPlates(manageRxSection, manageRxGrid, data.matrix.pinnedPrescriptions || []);
+        renderMatrixFeed(manageFeed, data.matrix.messages || []);
+      }
+      if(manageIdStatus){
+        manageIdStatus.textContent = `Invited ${data.matrixUserId} to dedicated Matrix room ${data.dedicatedRoomId}`;
+      }
+      dropFromElement(event.currentTarget, 0.42);
+    } catch {
+      if(manageIdStatus) manageIdStatus.textContent = 'Could not reach Matrix bridge.';
+    }
+  });
+
+  // Self-Serve Rescheduling Calendar inside 00 1:1 Private Client Sanctuary
+  const manageCalMonth = document.querySelector('#manage-cal-month');
+  const manageCalDays = document.querySelector('#manage-cal-days');
+  const manageSlotHeading = document.querySelector('#manage-slot-heading');
+  const manageSlotList = document.querySelector('#manage-slot-list');
+  const manageConfirmReschedBtn = document.querySelector('#manage-confirm-resched-btn');
+
+  async function loadReschedMonth(){
+    if(!activeManagedBooking) return;
+    const monthStr = `${reschedMonthDate.getFullYear()}-${String(reschedMonthDate.getMonth() + 1).padStart(2, '0')}`;
+    if(manageCalMonth){
+      manageCalMonth.textContent = reschedMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    }
+    try {
+      const res = await fetch(`/api/availability?session=${encodeURIComponent(activeManagedBooking.sessionId)}&mode=${encodeURIComponent(activeManagedBooking.mode)}&month=${encodeURIComponent(monthStr)}&manageToken=${encodeURIComponent(activeManageToken)}`);
+      const data = await res.json();
+      reschedAvailability = res.ok ? (data.days || {}) : {};
+    } catch {
+      reschedAvailability = {};
+    }
+    renderReschedDays();
+  }
+
+  function renderReschedDays(){
+    if(!manageCalDays) return;
+    const year = reschedMonthDate.getFullYear();
+    const month = reschedMonthDate.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    let html = '';
+    for(let i = 0; i < firstWeekday; i++){
+      html += `<span class="cal-day is-empty" aria-hidden="true"></span>`;
+    }
+    const availDates = Object.keys(reschedAvailability);
+    if(!reschedSelectedYmd && availDates.length > 0) reschedSelectedYmd = availDates[0];
+
+    for(let d = 1; d <= daysInMonth; d++){
+      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const hasSlots = (reschedAvailability[ymd] || []).length > 0;
+      const isSelected = ymd === reschedSelectedYmd;
+      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-resched-ymd="${ymd}" ${hasSlots ? '' : 'disabled'}>${d}</button>`;
+    }
+    manageCalDays.innerHTML = html;
+    manageCalDays.querySelectorAll('[data-resched-ymd]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        reschedSelectedYmd = btn.dataset.reschedYmd;
+        reschedSelectedUtc = null;
+        if(manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = true;
+        renderReschedDays();
+        renderReschedSlots();
+      });
+    });
+    renderReschedSlots();
+  }
+
+  function renderReschedSlots(){
+    if(!manageSlotList || !manageSlotHeading) return;
+    if(!reschedSelectedYmd || !reschedAvailability[reschedSelectedYmd]){
+      manageSlotHeading.textContent = 'Select an open date';
+      manageSlotList.innerHTML = '';
+      return;
+    }
+    const [y, m, d] = reschedSelectedYmd.split('-').map(Number);
+    manageSlotHeading.textContent = new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+    const slots = reschedAvailability[reschedSelectedYmd] || [];
+    manageSlotList.innerHTML = slots.map(s => {
+      const label = new Date(s.startUtc).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+      return `<button type="button" class="slot-btn ${s.startUtc === reschedSelectedUtc ? 'is-selected' : ''}" data-resched-utc="${s.startUtc}">${label}</button>`;
+    }).join('');
+    manageSlotList.querySelectorAll('[data-resched-utc]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        reschedSelectedUtc = btn.dataset.reschedUtc;
+        manageSlotList.querySelectorAll('[data-resched-utc]').forEach(b => b.classList.toggle('is-selected', b === btn));
+        if(manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = false;
+      });
+    });
+  }
+
+  manageOpenReschedBtn?.addEventListener('click', () => {
+    if(!manageReschedBench) return;
+    manageReschedBench.hidden = !manageReschedBench.hidden;
+    if(!manageReschedBench.hidden) loadReschedMonth();
+  });
+
+  document.querySelector('#manage-cancel-resched-btn')?.addEventListener('click', () => {
+    if(manageReschedBench) manageReschedBench.hidden = true;
+  });
+
+  document.querySelector('#manage-cal-prev')?.addEventListener('click', () => {
+    reschedMonthDate.setMonth(reschedMonthDate.getMonth() - 1);
+    reschedSelectedYmd = null;
+    loadReschedMonth();
+  });
+
+  document.querySelector('#manage-cal-next')?.addEventListener('click', () => {
+    reschedMonthDate.setMonth(reschedMonthDate.getMonth() + 1);
+    reschedSelectedYmd = null;
+    loadReschedMonth();
+  });
+
+  manageConfirmReschedBtn?.addEventListener('click', async () => {
+    if(!activeManageToken || !reschedSelectedUtc) return;
+    if(manageStatus) manageStatus.textContent = 'Updating reservation...';
+    try {
+      const res = await fetch('/api/bookings/reschedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: activeManageToken,
+          newStartUtc: reschedSelectedUtc
+        })
+      });
+      const data = await res.json();
+      if(!res.ok){
+        if(manageStatus) manageStatus.textContent = data.error || 'Could not reschedule.';
+        return;
+      }
+      if(manageReschedBench) manageReschedBench.hidden = true;
+      applyManagePortalData(data.booking, activeManageMatrixState);
+      if(manageStatus) manageStatus.textContent = 'Session time updated';
+    } catch {
+      if(manageStatus) manageStatus.textContent = 'Could not reach booking service.';
+    }
+  });
+}
+
+initMatrixUiWrapper();
+
+try { setup(); } catch(error) { console.error('Meniscus renderer:', error); canvas.hidden = true; }
+window.addEventListener('popstate', syncHash);
+window.addEventListener('hashchange', syncHash);
+syncHash();
+hasBooted = true;
+resize(false);
+sync();
+console.info('Meniscus: refracted golden sunbeam, playable SVG optical plates, analytical rail lock; VSync 15-30 fps.');

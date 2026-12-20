@@ -1,0 +1,974 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#d9e3ee">
+<meta name="description" content="Meniscus / air — One-to-one breathwork, gentle joint-clearing movement, vocal resonance, and warm herbal compress care — held online and in person.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Meniscus / air">
+<meta property="og:title" content="Meniscus / air · Breathwork, restorative movement &amp; vocal resonance">
+<meta property="og:description" content="Quiet ground beneath what the body carries. One-to-one breath &amp; restorative movement, vocal resonance, warm herbal compress care, and a calm self-guided practice room.">
+<meta property="og:url" content="https://air.meniscus.space">
+<meta property="og:image" content="https://air.meniscus.space/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Meniscus / air · Breathwork, restorative movement &amp; vocal resonance">
+<meta name="twitter:description" content="Quiet ground beneath what the body carries. One-to-one breath &amp; restorative movement, vocal resonance, warm herbal compress care, and a calm self-guided practice room.">
+<meta name="twitter:image" content="https://air.meniscus.space/og.png">
+<link rel="canonical" href="https://air.meniscus.space/">
+<title>Meniscus / air · Breathwork, restorative movement &amp; vocal resonance</title>
+<link rel="icon" href="surface.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"HealthAndBeautyBusiness","name":"Meniscus / air","url":"https://air.meniscus.space/","description":"One-to-one breathwork, gentle joint-clearing movement, vocal resonance, warm herbal compress restoration, and a calm self-guided practice room.","email":"mailto:hello@meniscus.space","priceRange":"$140–$195 CAD","areaServed":"Online worldwide & Eastern Time studio"}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500&family=Martian+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="modulepreload" href="meniscus-shader.js">
+<link rel="modulepreload" href="practice.config.js">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<a class="skip-link" href="#stage-main">Skip to main content</a>
+<div class="surface-frame" aria-hidden="true"><canvas id="surface"></canvas></div>
+<div class="page">
+  <header class="masthead grid">
+    <h1>
+      <a class="masthead-mark" href="/" data-surface-home aria-label="Meniscus practice, return to surface">
+        <img src="masthead-mark.svg" width="89" height="89" alt="" decoding="async">
+      </a>
+    </h1>
+    <div class="masthead-meta">
+      <div class="practice-block">
+        <p class="practice">Meniscus <span class="practice-slash">/ air</span></p>
+        <p class="practice-sub">Breathwork, restorative movement &amp; vocal resonance</p>
+      </div>
+      <div class="masthead-right">
+        <button type="button" id="horizon-datum" class="horizon-datum" aria-label="Pulse optical surface">
+          <span class="datum-rule" aria-hidden="true"></span>
+          <span class="datum-label">air.meniscus.space · φ 1.618</span>
+        </button>
+        <a class="sibling-link" href="https://meniscus.space" rel="noopener">Index ↗</a>
+        <a class="sibling-link" href="https://dev.meniscus.space" rel="noopener">Dev ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="stage-main" class="directory grid" tabindex="-1">
+    <div class="directory-label">
+      <nav class="index-links" aria-label="Main navigation">
+        <span class="rail-indicator" aria-hidden="true"></span>
+        <a href="#sessions" data-dialog="sessions">
+          <span class="nav-idx">01</span>
+          <span class="nav-text">Sessions</span>
+        </a>
+        <a href="#practice" data-dialog="practice">
+          <span class="nav-idx">02</span>
+          <span class="nav-text">Approach</span>
+        </a>
+        <a href="#booking" data-dialog="booking">
+          <span class="nav-idx">03</span>
+          <span class="nav-text">Booking</span>
+        </a>
+        <a href="#sanctuary" data-dialog="sanctuary">
+          <span class="nav-idx">04</span>
+          <span class="nav-text">Practice Room</span>
+        </a>
+      </nav>
+
+      <aside class="rail-status" aria-label="Breath pacer and cycle">
+        <button type="button" class="rail-breath-btn" id="breath-toggle-btn" aria-pressed="false" aria-controls="breath-overlay">
+          <span class="breath-dot" aria-hidden="true"></span>
+          <span>Breathe · 4–2–6</span>
+        </button>
+        <a class="rail-cycle-link" href="#sanctuary" data-dialog="sanctuary" id="rail-cycle-meta">Cycle Day · Practice Room</a>
+      </aside>
+    </div>
+
+    <!-- 00 · Open Water Surface Epigraph -->
+    <section id="surface-epigraph" class="surface-epigraph" aria-label="Practice overview">
+      <h2 class="epigraph-statement">Quiet ground beneath what the body carries.</h2>
+      <p class="epigraph-sub">One-to-one breath &amp; gentle joint-clearing movement, vocal resonance, and warm herbal compress restoration — held online and in person by a single practitioner. Nothing here is rushed or performative; we start from where your breath and nervous system actually are.</p>
+      <div class="epigraph-footline">
+        <a class="epigraph-enter" href="#sessions" data-dialog="sessions">
+          <span class="epigraph-enter-idx">01</span>
+          <span>Explore sessions</span>
+          <span class="epigraph-arrow" aria-hidden="true">→</span>
+        </a>
+        <span class="action-sep" aria-hidden="true">·</span>
+        <a class="epigraph-enter" href="#booking" data-dialog="booking">
+          <span class="epigraph-enter-idx">03</span>
+          <span>Request a time</span>
+          <span class="epigraph-arrow" aria-hidden="true">→</span>
+        </a>
+        <span class="action-sep" aria-hidden="true">·</span>
+        <a class="epigraph-enter" href="#sanctuary" data-dialog="sanctuary">
+          <span class="epigraph-enter-idx">04</span>
+          <span>Practice room</span>
+          <span class="epigraph-arrow" aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- 01 · Sessions Stage View -->
+    <section id="sessions-view" class="stage-view" aria-labelledby="sessions-title" hidden>
+      <div class="stage-header">
+        <h2 id="sessions-title" class="stage-kicker" tabindex="-1">01 / Sessions</h2>
+        <h3 class="stage-statement">Breath, resonance, and warmth.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <article class="ledger-item is-expanded" data-study="proportion" role="listitem">
+          <button type="button" class="ledger-trigger" id="sessions-trig-1" aria-expanded="true" aria-controls="sessions-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Breath &amp; Movement</span>
+            <span class="ledger-domain">75 min · Gentle Joint Clearing (Né-Jang), Vessel Breath &amp; Custom Routine</span>
+            <span class="ledger-year" data-session-price="ongoing">$165 CAD</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="sessions-panel-1" role="region" aria-labelledby="sessions-trig-1">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc" data-session-desc="ongoing">An unhurried one-to-one session pairing somatic listening with a tailored daily routine drawn from twenty-four gentle joint-clearing movements (<em>Né-Jang</em>) and soft lower-belly vessel breath retention (<em>Bumpachen</em>), matched to your body and the season.</p>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="#booking" data-book-session="ongoing">Request Breath &amp; Movement <span aria-hidden="true">→</span></a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. I lower-belly vessel partition plate">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <rect x="26" y="10" width="124" height="76" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.8"/>
+                    <line x1="102.6" y1="10" x2="102.6" y2="86" stroke="currentColor" stroke-opacity="0.30" stroke-width="0.8"/>
+                    <line x1="102.6" y1="57" x2="150" y2="57" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
+                    <line x1="120.7" y1="57" x2="120.7" y2="86" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.8"/>
+                    <path class="phi-spiral" pathLength="1" d="M26 86 A 76.6 76.6 0 0 1 102.6 10 A 47.4 47.4 0 0 1 150 57 A 29 29 0 0 1 120.7 86 A 18.1 18.1 0 0 1 102.6 67.9" stroke="var(--el-fire)" stroke-width="1"/>
+                    <circle class="phi-eye" cx="102.6" cy="57" r="2.1" fill="var(--el-fire)"/>
+                  </svg>
+                  <span class="plate-caption">Fig. I · Lower-belly vessel partition</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="refraction" role="listitem">
+          <button type="button" class="ledger-trigger" id="sessions-trig-2" aria-expanded="false" aria-controls="sessions-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Vocal Resonance &amp; Settling</span>
+            <span class="ledger-domain">60 min · Five Acoustic Tones, Breath Cadence &amp; Nervous-System Reset</span>
+            <span class="ledger-year" data-session-price="initial">$140 CAD</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="sessions-panel-2" role="region" aria-labelledby="sessions-trig-2">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc" data-session-desc="initial">Focused sound-and-breath work using five structured vocal resonance tones and gentle diaphragmatic pacing to quiet an overactive nervous system, soften held tension in the chest and jaw, and restore steady breathing.</p>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="#booking" data-book-session="initial">Request Vocal Resonance <span aria-hidden="true">→</span></a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. II acoustic breath wave plate">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <line x1="8" y1="48" x2="172" y2="48" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.85" stroke-dasharray="2 3"/>
+                    <path class="meniscus-curve" d="M22 30 C 66 56, 114 56, 158 30" stroke="currentColor" stroke-width="0.95"/>
+                    <path d="M22 66 C 66 52, 114 52, 158 66" stroke="currentColor" stroke-opacity="0.42" stroke-width="0.8"/>
+                    <line class="ray-in" x1="48" y1="14" x2="90" y2="49" stroke="var(--el-space)" stroke-width="0.95"/>
+                    <line class="ray-out" x1="90" y1="49" x2="142" y2="82" stroke="var(--el-wind)" stroke-opacity="0.85" stroke-width="0.95"/>
+                    <circle cx="90" cy="49" r="2.2" fill="var(--el-space)"/>
+                    <line x1="90" y1="22" x2="90" y2="76" stroke="currentColor" stroke-opacity="0.18" stroke-width="0.8"/>
+                  </svg>
+                  <span class="plate-caption">Fig. II · Acoustic breath wave</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="archive" role="listitem">
+          <button type="button" class="ledger-trigger" id="sessions-trig-3" aria-expanded="false" aria-controls="sessions-panel-3">
+            <span class="ledger-idx">03</span>
+            <span class="ledger-title">Warm Compress &amp; Deep Restoration</span>
+            <span class="ledger-domain">90 min · Nervous-System Recovery, Spiced-Oil Compress (Hor-mé) &amp; Grounding</span>
+            <span class="ledger-year" data-session-price="immersion">$195 CAD</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="sessions-panel-3" role="region" aria-labelledby="sessions-trig-3">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc" data-session-desc="immersion">Extended restorative care for burnout, grief, shock, or major life transitions. Combines slow vocal grounding and breath pacing with <strong>warm spiced-oil herbal compresses</strong> (<em>Hor-mé</em>) pressed onto key tension points along the head, neck, spine, and palms (applied directly in person, or guided step-by-step with your own warm compress online).</p>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="#booking" data-book-session="immersion">Request Warm Compress restoration <span aria-hidden="true">→</span></a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. III warmth and tidal contour plate">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <g class="iso-outer">
+                      <ellipse cx="96" cy="48" rx="64" ry="32" transform="rotate(-11 96 48)" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
+                    </g>
+                    <g class="iso-mid">
+                      <ellipse cx="99" cy="48" rx="42" ry="20.5" transform="rotate(-11 99 48)" stroke="var(--el-earth)" stroke-opacity="0.58" stroke-width="0.85"/>
+                    </g>
+                    <g class="iso-inner">
+                      <ellipse cx="102" cy="48" rx="21" ry="10.5" transform="rotate(-11 102 48)" stroke="var(--el-water)" stroke-width="0.95"/>
+                      <line x1="94" y1="48" x2="110" y2="48" stroke="var(--el-water)" stroke-width="0.8"/>
+                      <line x1="102" y1="40" x2="102" y2="56" stroke="var(--el-water)" stroke-width="0.8"/>
+                    </g>
+                  </svg>
+                  <span class="plate-caption">Fig. III · Warmth &amp; tidal contour</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer stage-footer-split">
+        <a class="text-link" href="#sanctuary" data-dialog="sanctuary">Looking for solo home practice? Open Practice Room →</a>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <!-- 02 · Approach Stage View -->
+    <section id="practice-view" class="stage-view" aria-labelledby="practice-title" hidden>
+      <div class="stage-header">
+        <h2 id="practice-title" class="stage-kicker" tabindex="-1">02 / Approach</h2>
+        <h3 class="stage-statement">Listening before form.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <article class="ledger-item is-expanded" data-study="refraction" role="listitem">
+          <button type="button" class="ledger-trigger" id="practice-trig-1" aria-expanded="true" aria-controls="practice-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Orientation</span>
+            <span class="ledger-domain">Breath Mechanics &amp; Nervous-System Pace</span>
+            <span class="ledger-year">1 : 1</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="practice-panel-1" role="region" aria-labelledby="practice-trig-1">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc"><em>mēniskos</em> (n.) — the small crescent curve where air meets water, holding gently at the lip of the vessel before spilling. Held one-to-one by a single practitioner working online and in person in Eastern Time. Every session begins where your breath and nervous system actually are — nothing forced, nothing performative; we move at the quiet speed of safety, warmth, and settled attention.</p>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="#sessions" data-dialog="sessions">Explore 1:1 breath, sound &amp; warmth sessions <span aria-hidden="true">→</span></a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. IV Central axis and lateral breath pathways plate">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <line x1="90" y1="10" x2="90" y2="86" stroke="var(--el-space)" stroke-width="1.15"/>
+                    <path class="meniscus-curve" d="M68 14 C 52 36, 52 60, 84 82" stroke="var(--el-water)" stroke-width="0.9"/>
+                    <path class="meniscus-curve" d="M112 14 C 128 36, 128 60, 96 82" stroke="var(--el-fire)" stroke-width="0.9"/>
+                    <circle cx="90" cy="28" r="2.1" fill="var(--el-space)"/>
+                    <circle cx="90" cy="50" r="2.1" fill="var(--el-wind)"/>
+                    <circle cx="90" cy="72" r="2.3" fill="var(--el-fire)"/>
+                  </svg>
+                  <span class="plate-caption">Fig. IV · Central axis &amp; lateral pathways</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="proportion" role="listitem">
+          <button type="button" class="ledger-trigger" id="practice-trig-2" aria-expanded="false" aria-controls="practice-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Methods &amp; Lineage</span>
+            <span class="ledger-domain">Breath Retention · Joint Mobility · Warm Compress · Vocal Tone</span>
+            <span class="ledger-year">Plain Form</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="practice-panel-2" role="region" aria-labelledby="practice-trig-2">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">Work weaves <strong>twenty-four gentle joint-clearing movements</strong>, soft lower-belly <strong>vessel breath retention</strong>, structured <strong>vocal resonance</strong>, and <strong>warm spiced-oil herbal compresses</strong> for deep nervous-system decompression. The forms are taught in plain, accessible language while honoring their roots in traditional Tibetan healing yoga (<em>Né-Jang</em>, <em>Bumpachen</em>, and <em>Hor-mé</em>) in the lineage of Dr. Nida Chenagtsang.</p>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. V Five elements resonance balance plate">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <circle cx="90" cy="48" r="32" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.8" stroke-dasharray="2 3"/>
+                    <circle cx="90" cy="48" r="14" stroke="var(--el-space)" stroke-opacity="0.55" stroke-width="0.85"/>
+                    <circle class="phi-eye" cx="90" cy="48" r="2.5" fill="var(--el-space)"/>
+                    <circle cx="90" cy="16" r="2.4" fill="var(--el-wind)"/>
+                    <circle cx="122" cy="48" r="2.4" fill="var(--el-fire)"/>
+                    <circle cx="90" cy="80" r="2.4" fill="var(--el-earth)"/>
+                    <circle cx="58" cy="48" r="2.4" fill="var(--el-water)"/>
+                    <line x1="90" y1="19" x2="90" y2="77" stroke="currentColor" stroke-opacity="0.18" stroke-width="0.75"/>
+                    <line x1="61" y1="48" x2="119" y2="48" stroke="currentColor" stroke-opacity="0.18" stroke-width="0.75"/>
+                  </svg>
+                  <span class="plate-caption">Fig. V · Five-element balance diagram</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="archive" role="listitem">
+          <button type="button" class="ledger-trigger" id="practice-trig-3" aria-expanded="false" aria-controls="practice-panel-3">
+            <span class="ledger-idx">03</span>
+            <span class="ledger-title">Setting &amp; Care</span>
+            <span class="ledger-domain">Online Room &amp; In-Person Studio</span>
+            <span class="ledger-year">24h Grace</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="practice-panel-3" role="region" aria-labelledby="practice-trig-3">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">Sessions are held both in person (with warm herbal oil compresses prepared for you) and online in a private video room (where you are guided step-by-step in preparing and applying a simple warm nutmeg/cumin oil compress at home alongside live breath and vocal pacing). Questions beforehand are always welcome at <a class="text-link" href="mailto:hello@meniscus.space">hello@meniscus.space</a>.</p>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="#booking" data-dialog="booking">Open 1:1 booking calendar <span aria-hidden="true">→</span></a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. VI Warm compress locus plate">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <g class="iso-outer">
+                      <circle cx="94" cy="48" r="30" stroke="var(--el-earth)" stroke-opacity="0.34" stroke-width="0.8"/>
+                    </g>
+                    <g class="iso-mid">
+                      <circle cx="94" cy="48" r="18" stroke="var(--el-fire)" stroke-opacity="0.55" stroke-width="0.85"/>
+                    </g>
+                    <g class="iso-inner">
+                      <circle cx="94" cy="48" r="7" stroke="var(--el-fire)" stroke-width="1"/>
+                      <circle cx="94" cy="48" r="2.2" fill="var(--el-fire)"/>
+                    </g>
+                    <path d="M36 48 H 58 M 130 48 H 152" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.8"/>
+                  </svg>
+                  <span class="plate-caption">Fig. VI · Warm compress focal ring</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer stage-footer-split">
+        <span class="lineage-whisper">Forms adapted into plain language from traditional Tibetan healing yoga (Dr. Nida Chenagtsang lineage).</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <!-- 03 · Booking Stage View -->
+    <section id="booking-view" class="stage-view" aria-labelledby="booking-title" hidden>
+      <div class="stage-header">
+        <h2 id="booking-title" class="stage-kicker" tabindex="-1">03 / Booking</h2>
+        <h3 class="stage-statement" id="booking-stage-heading">Reserve a quiet hour.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <!-- Optional Magic-Link Self-Serve Manage Item -->
+        <article class="ledger-item" id="manage-ledger-item" role="listitem" hidden>
+          <button type="button" class="ledger-trigger" id="manage-trig" aria-expanded="true" aria-controls="manage-panel">
+            <span class="ledger-idx">00</span>
+            <span class="ledger-title">Your Reservation</span>
+            <span class="ledger-domain" id="manage-row-domain">Session Details &amp; Self-Serve Rescheduling</span>
+            <span class="ledger-year" id="manage-row-ref">MN</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="manage-panel" role="region" aria-labelledby="manage-trig">
+            <div class="ledger-drawer-inner">
+              <div class="booking-flow" id="manage-flow-body">
+                <p class="ledger-desc" id="manage-loading-msg">Loading reservation details...</p>
+                <div id="manage-details-wrap" hidden>
+                  <div class="receipt-ledger" id="manage-summary-grid"></div>
+                  <div class="ledger-footer-bar receipt-actions">
+                    <div class="brief-actions">
+                      <a class="note-action note-release" id="manage-ics-link" href="#booking">Download .ics calendar invite</a>
+                      <span class="action-sep" id="manage-resched-sep" aria-hidden="true">·</span>
+                      <button type="button" class="note-action" id="manage-open-resched-btn">Choose a new time</button>
+                      <span class="action-sep" id="manage-print-sep" aria-hidden="true" hidden>·</span>
+                      <button type="button" class="note-action" id="manage-print-rx-btn" hidden>Print notes</button>
+                    </div>
+                    <span class="form-status" id="manage-status" role="status" aria-live="polite"></span>
+                  </div>
+
+                  <div class="reschedule-bench" id="manage-reschedule-bench" hidden>
+                    <p class="step-caption">Select a new date and opening (24h+ notice):</p>
+                    <div class="calendar-split">
+                      <div class="cal-sheet">
+                        <div class="cal-header">
+                          <button type="button" class="cal-nav-btn" id="manage-cal-prev" aria-label="Previous month">←</button>
+                          <span class="cal-month-label" id="manage-cal-month">Month</span>
+                          <button type="button" class="cal-nav-btn" id="manage-cal-next" aria-label="Next month">→</button>
+                        </div>
+                        <div class="cal-weekdays" aria-hidden="true">
+                          <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+                        </div>
+                        <div class="cal-days" id="manage-cal-days" role="grid" aria-label="Available reschedule dates"></div>
+                      </div>
+                      <div class="slot-sheet">
+                        <p class="slot-date-heading" id="manage-slot-heading">Select a highlighted date</p>
+                        <div class="slot-list" id="manage-slot-list" role="listbox" aria-label="Available reschedule times"></div>
+                      </div>
+                    </div>
+                    <div class="ledger-footer-bar">
+                      <div class="brief-actions">
+                        <button type="button" class="note-action note-release" id="manage-confirm-resched-btn" disabled>Confirm new time</button>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <button type="button" class="note-action" id="manage-cancel-resched-btn">Keep current time</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Optional 1:1 Matrix UI Wrapper (only surfaced when Matrix bridge is live) -->
+                  <div class="matrix-sanctuary-shell" id="manage-matrix-wrapper" hidden>
+                    <div class="matrix-shell-header">
+                      <span class="matrix-badge" id="manage-matrix-badge">Practice Thread · Bridged</span>
+                      <div class="brief-actions">
+                        <a class="note-action note-release" id="manage-audio-room-link" href="https://meet.jit.si/meniscus-private-sanctuary#config.startWithVideoMuted=true&amp;config.startAudioOnly=true" target="_blank" rel="noopener">Audio Room ↗</a>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <a class="note-action" id="manage-video-room-link" href="https://meet.jit.si/meniscus-private-sanctuary" target="_blank" rel="noopener">Video Room ↗</a>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <button type="button" class="note-action" id="manage-refresh-thread-btn">Sync</button>
+                      </div>
+                    </div>
+
+                    <div class="matrix-rx-section" id="manage-rx-section" hidden>
+                      <div class="matrix-subkicker">Pinned Practice Notes &amp; Preparation</div>
+                      <div class="matrix-rx-grid" id="manage-rx-grid"></div>
+                    </div>
+
+                    <div class="matrix-feed-section">
+                      <div class="matrix-subkicker">Direct Notes</div>
+                      <div class="matrix-message-feed" id="manage-matrix-feed" role="log" aria-live="polite"></div>
+
+                      <form class="matrix-compose-form" id="manage-matrix-form" novalidate>
+                        <input type="text" id="manage-matrix-input" class="matrix-compose-input" placeholder="Write a note or reflection to your practitioner..." required>
+                        <button type="submit" class="note-action note-release">Send</button>
+                      </form>
+                    </div>
+
+                    <div class="matrix-id-bar">
+                      <span class="matrix-id-status" id="manage-matrix-id-status">Optional: connect your Element ID</span>
+                      <div class="matrix-id-form">
+                        <input type="text" id="manage-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
+                        <button type="button" class="note-action" id="manage-connect-matrix-btn">Connect</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 01 · Integrated Booking, Calendar & Request-to-Book Flow -->
+        <article class="ledger-item is-expanded" id="booking-ledger-item" role="listitem">
+          <button type="button" class="ledger-trigger" id="booking-trig-1" aria-expanded="true" aria-controls="booking-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Request a Session</span>
+            <span class="ledger-domain" id="booking-row-summary">Breath &amp; Movement · Online (75 min)</span>
+            <span class="ledger-year" id="booking-row-price"><number-flow id="booking-price-flow">$165 CAD</number-flow></span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="booking-panel-1" role="region" aria-labelledby="booking-trig-1">
+            <div class="ledger-drawer-inner">
+              <div class="booking-flow" id="booking-flow">
+                <!-- Hairline Step Breadcrumb -->
+                <ol class="booking-steps" id="booking-stepper" aria-label="Booking progress">
+                  <li class="is-current" data-step-item="1">
+                    <button type="button" class="step-btn" data-goto-step="1">
+                      <span class="step-num">I</span><span>Session</span>
+                    </button>
+                  </li>
+                  <li data-step-item="2">
+                    <button type="button" class="step-btn" data-goto-step="2" disabled>
+                      <span class="step-num">II</span><span>Time</span>
+                    </button>
+                  </li>
+                  <li data-step-item="3">
+                    <button type="button" class="step-btn" data-goto-step="3" disabled>
+                      <span class="step-num">III</span><span>Intake</span>
+                    </button>
+                  </li>
+                  <li data-step-item="4">
+                    <button type="button" class="step-btn" data-goto-step="4" disabled>
+                      <span class="step-num">IV</span><span id="step-4-label">Confirm</span>
+                    </button>
+                  </li>
+                </ol>
+
+                <!-- Step I: Session & Setting -->
+                <div class="booking-step-pane" id="bstep-1">
+                  <div class="mode-selector" role="radiogroup" aria-label="Session setting">
+                    <button type="button" class="mode-option is-selected" role="radio" aria-checked="true" data-select-mode="online">
+                      <span class="mode-name">Online</span>
+                      <span class="mode-meta">Private room · Breath, vocal tone &amp; guided compress</span>
+                    </button>
+                    <button type="button" class="mode-option" role="radio" aria-checked="false" data-select-mode="in_person">
+                      <span class="mode-name">In-person</span>
+                      <span class="mode-meta">Quiet studio · Direct session &amp; warm herbal compress</span>
+                    </button>
+                  </div>
+                  <p class="privacy-whisper" id="mode-privacy-note">Standing private room link (plus simple instructions if preparing a warm herbal compress at home) is shared upon confirmation.</p>
+
+                  <div class="session-choice-list" id="session-choice-list" role="radiogroup" aria-label="Session offering">
+                    <button type="button" class="session-choice is-selected" role="radio" aria-checked="true" data-select-session="ongoing">
+                      <span class="choice-idx">01</span>
+                      <span class="choice-title">Breath &amp; Movement</span>
+                      <span class="choice-duration">75 min</span>
+                      <span class="choice-price">$165 CAD</span>
+                    </button>
+                    <button type="button" class="session-choice" role="radio" aria-checked="false" data-select-session="initial">
+                      <span class="choice-idx">02</span>
+                      <span class="choice-title">Vocal Resonance &amp; Settling</span>
+                      <span class="choice-duration">60 min</span>
+                      <span class="choice-price">$140 CAD</span>
+                    </button>
+                    <button type="button" class="session-choice" role="radio" aria-checked="false" data-select-session="immersion">
+                      <span class="choice-idx">03</span>
+                      <span class="choice-title">Warm Compress &amp; Deep Restoration</span>
+                      <span class="choice-duration">90 min</span>
+                      <span class="choice-price">$195 CAD</span>
+                    </button>
+                  </div>
+
+                  <div class="ledger-footer-bar">
+                    <button type="button" class="note-action note-release" id="to-step-2-btn">Choose date &amp; time <span aria-hidden="true">→</span></button>
+                    <span class="step-meta-hint"><number-flow id="booking-duration-flow">75m</number-flow> · 30m integration buffer</span>
+                  </div>
+                </div>
+
+                <!-- Step II: Custom Meniscus Hairline Calendar & Time Picker -->
+                <div class="booking-step-pane" id="bstep-2" hidden>
+                  <div class="calendar-split">
+                    <div class="cal-sheet">
+                      <div class="cal-header">
+                        <button type="button" class="cal-nav-btn" id="cal-prev-btn" aria-label="Previous month">←</button>
+                        <span class="cal-month-label" id="cal-month-label">Loading...</span>
+                        <button type="button" class="cal-nav-btn" id="cal-next-btn" aria-label="Next month">→</button>
+                      </div>
+                      <div class="cal-weekdays" aria-hidden="true">
+                        <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
+                      </div>
+                      <div class="cal-days" id="cal-days-grid" role="grid" aria-label="Available dates"></div>
+                    </div>
+
+                    <div class="slot-sheet">
+                      <p class="slot-date-heading" id="slot-date-heading">Select an open date</p>
+                      <div class="slot-list" id="slot-list" role="listbox" aria-label="Available start times"></div>
+                      <p class="tz-caption" id="tz-caption"></p>
+                    </div>
+                  </div>
+
+                  <div class="ledger-footer-bar">
+                    <div class="brief-actions">
+                      <button type="button" class="note-action" data-goto-step="1">← Session</button>
+                      <span class="action-sep" aria-hidden="true">·</span>
+                      <button type="button" class="note-action note-release" id="to-step-3-btn" disabled>Continue to intake <span aria-hidden="true">→</span></button>
+                    </div>
+                    <span class="form-status" id="step2-status" role="status" aria-live="polite"></span>
+                  </div>
+                </div>
+
+                <!-- Step III: Distilled Cotton-Paper Intake -->
+                <div class="booking-step-pane" id="bstep-3" hidden>
+                  <p class="selection-ribbon" id="intake-selection-ribbon"></p>
+
+                  <form class="intake-form" id="intake-form" novalidate>
+                    <div class="field-trio">
+                      <label class="cotton-field">
+                        <span class="field-label">Your name</span>
+                        <input type="text" id="intake-name" name="name" autocomplete="name" required placeholder="Full or preferred name">
+                      </label>
+                      <label class="cotton-field">
+                        <span class="field-label">Email address</span>
+                        <input type="email" id="intake-email" name="email" autocomplete="email" required placeholder="For confirmation &amp; .ics">
+                      </label>
+                      <label class="cotton-field">
+                        <span class="field-label">Phone / Signal <span class="optional-tag">(opt)</span></span>
+                        <input type="tel" id="intake-phone" name="phone" autocomplete="tel" placeholder="+1 ...">
+                      </label>
+                    </div>
+
+                    <div class="cotton-field">
+                      <span class="field-label">
+                        <span>Somatic Focus</span>
+                        <span class="optional-tag">(optional)</span>
+                      </span>
+                      <div class="nejang-element-bar" id="intake-humor-bar" role="group" aria-label="Somatic focus">
+                        <button type="button" class="nejang-pill" data-nejang-element="wind" data-intake-tag="Air / Nervous System (sleep, restlessness, racing mind)">Air · Restlessness &amp; Sleep</button>
+                        <button type="button" class="nejang-pill" data-nejang-element="fire" data-intake-tag="Heat / Tension (inflammation, intensity, upper-body heat)">Heat · Intensity &amp; Tension</button>
+                        <button type="button" class="nejang-pill" data-nejang-element="water" data-intake-tag="Heaviness / Cold (sluggish circulation, fatigue, stagnation)">Cold · Heaviness &amp; Fatigue</button>
+                        <button type="button" class="nejang-pill" data-nejang-element="space" data-intake-tag="Recovery / Grounding (burnout, grief, shock, life transition)">Recovery · Burnout &amp; Grief</button>
+                      </div>
+                    </div>
+
+                    <label class="cotton-field">
+                      <span class="field-label">Intention &amp; Care Notes <span class="optional-tag">(include any warm-oil / spice sensitivities)</span></span>
+                      <textarea id="intake-intention" rows="2" required placeholder="Share what is asking for care in your body or breath, plus any sensitivities (nutmeg, cumin, sesame) or pacing notes..."></textarea>
+                    </label>
+
+                    <label class="policy-check">
+                      <input type="checkbox" id="intake-policy" required>
+                      <span class="check-mark" aria-hidden="true"></span>
+                      <span class="policy-copy">I understand breathwork, vocal resonance &amp; warm-compress sessions are integrative complementary care and agree to the 24-hour rescheduling boundary.</span>
+                    </label>
+
+                    <div class="ledger-footer-bar">
+                      <div class="brief-actions">
+                        <button type="button" class="note-action" data-goto-step="2">← Date &amp; time</button>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <button type="submit" class="note-action note-release" id="submit-intake-btn">Hold time &amp; review request <span aria-hidden="true">→</span></button>
+                      </div>
+                      <span class="form-status" id="intake-status" role="status" aria-live="polite"></span>
+                    </div>
+                  </form>
+                </div>
+
+                <!-- Step IV: Request-to-Book Confirmation or Inline Stripe Payment Element -->
+                <div class="booking-step-pane" id="bstep-4" hidden>
+                  <div id="payment-checkout-wrap">
+                    <p class="selection-ribbon" id="payment-selection-ribbon"></p>
+
+                    <div id="payment-method-bar" class="nejang-element-bar" role="radiogroup" aria-label="Payment method" style="margin-bottom:var(--space-md);" hidden>
+                      <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" data-pay-method="stripe" data-nejang-element="water">Card / Apple Pay</button>
+                      <button type="button" class="nejang-pill" role="radio" aria-checked="false" data-pay-method="interac" data-nejang-element="earth">Request &amp; pay via e-Transfer</button>
+                    </div>
+
+                    <div id="stripe-element-shell" class="payment-shell" hidden>
+                      <div id="stripe-payment-element"></div>
+                    </div>
+
+                    <div id="sandbox-payment-shell" class="sandbox-notice" hidden>
+                      <p class="sandbox-kicker">Time Slot Held · Request to Book</p>
+                      <p class="sandbox-desc">Your chosen window is temporarily held on the calendar. Submit below to request this session and download a tentative <code>.ics</code> calendar invite. You’ll receive a brief personal confirmation from <strong>hello@meniscus.space</strong> with your private room link or studio address and simple payment details (Interac e-Transfer or card link).</p>
+                    </div>
+
+                    <div class="ledger-footer-bar">
+                      <div class="brief-actions">
+                        <button type="button" class="note-action" data-goto-step="3" id="back-to-intake-btn">← Intake</button>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <button type="button" class="note-action note-release" id="confirm-payment-btn">Request this time</button>
+                      </div>
+                      <span class="form-status" id="payment-status" role="status" aria-live="polite"></span>
+                    </div>
+                  </div>
+
+                  <!-- Confirmed Request / Receipt -->
+                  <div id="booking-confirmed-wrap" hidden>
+                    <p class="confirmed-kicker" id="confirmed-kicker">Time Requested</p>
+                    <h4 class="confirmed-heading" id="confirmed-heading">Your requested time is held.</h4>
+                    <div class="receipt-ledger" id="confirmed-receipt-grid"></div>
+                    <div class="ledger-footer-bar receipt-actions">
+                      <div class="brief-actions">
+                        <a class="note-action note-release" id="confirmed-manage-link" href="#booking">View or reschedule reservation →</a>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <a class="note-action" id="confirmed-ics-link" href="#booking">Download .ics calendar invite</a>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <button type="button" class="note-action" id="book-another-btn">New request</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 02 · Questions & Correspondence -->
+        <article class="ledger-item" id="correspondence-ledger-item" role="listitem">
+          <button type="button" class="ledger-trigger" id="booking-trig-2" aria-expanded="false" aria-controls="booking-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Questions &amp; Correspondence</span>
+            <span class="ledger-domain">Direct Note to hello@meniscus.space</span>
+            <span class="ledger-year">Email</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="booking-panel-2" role="region" aria-labelledby="booking-trig-2">
+            <div class="ledger-drawer-inner">
+              <form class="brief-form" id="brief-form" novalidate>
+                <div class="field-pair brief-meta-pair">
+                  <label class="cotton-field">
+                    <span class="field-label">Name <span class="optional-tag">(optional)</span></span>
+                    <input type="text" id="brief-name" autocomplete="name" placeholder="Your name">
+                  </label>
+                  <label class="cotton-field">
+                    <span class="field-label">Reply email <span class="optional-tag">(optional)</span></span>
+                    <input type="email" id="brief-email" autocomplete="email" placeholder="Where to write back">
+                  </label>
+                </div>
+                <label class="brief-field">
+                  <span class="sr-only">Write a question, greeting, or note</span>
+                  <textarea id="brief-note" rows="2" placeholder="Ask a question about sessions, accessibility, or timing..."></textarea>
+                </label>
+                <div class="ledger-footer-bar">
+                  <div class="brief-actions">
+                    <button type="submit" class="note-action note-release" id="release-note-btn">Send note</button>
+                    <span class="action-sep" id="clear-note-sep" aria-hidden="true" hidden>·</span>
+                    <button type="button" class="note-action note-clear" id="clear-note-btn" hidden>Clear</button>
+                  </div>
+                  <span class="form-status" id="brief-status" role="status" aria-live="polite"></span>
+                </div>
+              </form>
+
+              <!-- Optional Matrix Correspondence Thread (only surfaced when Matrix bridge is live) -->
+              <div class="matrix-sanctuary-shell" id="inquiry-matrix-wrapper" hidden>
+                <div class="matrix-shell-header">
+                  <span class="matrix-badge" id="inquiry-matrix-badge">Correspondence · Active Thread</span>
+                  <button type="button" class="note-action" id="inquiry-refresh-thread-btn">Sync replies</button>
+                </div>
+
+                <div class="matrix-rx-section" id="inquiry-rx-section" hidden>
+                  <div class="matrix-subkicker">Pinned Practitioner Notes</div>
+                  <div class="matrix-rx-grid" id="inquiry-rx-grid"></div>
+                </div>
+
+                <div class="matrix-feed-section">
+                  <div class="matrix-message-feed" id="inquiry-matrix-feed" role="log" aria-live="polite"></div>
+                  <form class="matrix-compose-form" id="inquiry-matrix-form" novalidate>
+                    <input type="text" id="inquiry-matrix-input" class="matrix-compose-input" placeholder="Reply to this thread..." required>
+                    <button type="submit" class="note-action note-release">Send reply</button>
+                  </form>
+                </div>
+
+                <div class="matrix-id-bar">
+                  <span class="matrix-id-status" id="inquiry-matrix-id-status">Optional: connect your Element ID</span>
+                  <div class="matrix-id-form">
+                    <input type="text" id="inquiry-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
+                    <button type="button" class="note-action" id="inquiry-connect-matrix-btn">Connect</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer stage-footer-split">
+        <span class="lineage-whisper">Or write directly anytime to <a class="text-link" href="mailto:hello@meniscus.space">hello@meniscus.space</a>.</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+
+    <!-- 04 · Practice Room Stage View (Self-Guided Resource & Group Circle Waitlist) -->
+    <section id="sanctuary-view" class="stage-view" aria-labelledby="sanctuary-title" hidden>
+      <div class="stage-header">
+        <h2 id="sanctuary-title" class="stage-kicker" tabindex="-1">04 / Practice Room</h2>
+        <h3 class="stage-statement">Twenty-four movements of clear breath.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <!-- 01 · Self-Guided Room & Group Circle Waitlist -->
+        <article class="ledger-item is-expanded" role="listitem">
+          <button type="button" class="ledger-trigger" id="sanctuary-trig-1" aria-expanded="true" aria-controls="sanctuary-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Self-Guided Practice &amp; Circle Waitlist</span>
+            <span class="ledger-domain">Home Reference · Notify When Group Circles Open</span>
+            <span class="ledger-year">Open</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="sanctuary-panel-1" role="region" aria-labelledby="sanctuary-trig-1">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  This room is an open self-guided reference for home practice — the 30-minute warm-up timer, the twenty-four gentle joint-clearing movements (<em>Né-Jang</em>), and today’s 30-day cycle focus below are always here whenever you need a quiet reset. Live group circles open seasonally; leave your email below to receive a single quiet note when the next gathering is scheduled.
+                </p>
+
+                <form class="sanctuary-attune-box" id="circle-waitlist-form" novalidate>
+                  <div class="field-pair brief-meta-pair">
+                    <label class="cotton-field">
+                      <span class="field-label">Name <span class="optional-tag">(optional)</span></span>
+                      <input type="text" id="waitlist-name" autocomplete="name" placeholder="Your name">
+                    </label>
+                    <label class="cotton-field">
+                      <span class="field-label">Email <span class="optional-tag">(required)</span></span>
+                      <input type="email" id="waitlist-email" autocomplete="email" required placeholder="you@domain.com">
+                    </label>
+                  </div>
+
+                  <div class="nejang-element-bar" id="waitlist-mode-bar" role="radiogroup" aria-label="Preferred group format">
+                    <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" data-waitlist-mode="Either (Online or In-person)" data-nejang-element="space">Either</button>
+                    <button type="button" class="nejang-pill" role="radio" aria-checked="false" data-waitlist-mode="Online circle" data-nejang-element="water">Online circle</button>
+                    <button type="button" class="nejang-pill" role="radio" aria-checked="false" data-waitlist-mode="In-person studio" data-nejang-element="earth">In-person studio</button>
+                  </div>
+
+                  <div class="ledger-footer-bar" style="margin-top:var(--space-xs); padding-bottom:var(--space-xs);">
+                    <div class="brief-actions">
+                      <button type="submit" class="note-action note-release" id="waitlist-submit-btn">Notify me when group circles open</button>
+                      <span class="action-sep" aria-hidden="true">·</span>
+                      <a class="note-action" href="#booking" data-dialog="booking">Or request a 1:1 session →</a>
+                    </div>
+                    <span class="form-status" id="waitlist-status" role="status" aria-live="polite"></span>
+                  </div>
+                </form>
+
+                <!-- Optional Matrix Sanctuary Wrapper (only surfaced when Matrix bridge is live) -->
+                <div class="matrix-sanctuary-shell" id="nejang-matrix-wrapper" hidden>
+                  <div class="matrix-rx-section" id="nejang-rx-section">
+                    <div class="matrix-rx-grid" id="nejang-rx-grid"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 02 · The Three Keys & 30-Minute Joint Warm-Up -->
+        <article class="ledger-item" role="listitem">
+          <button type="button" class="ledger-trigger" id="sanctuary-trig-2" aria-expanded="false" aria-controls="sanctuary-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Joint Mobilization &amp; Preliminaries</span>
+            <span class="ledger-domain">Three Keys · Self-Massage (Ku Nye) · 30m Timer</span>
+            <span class="ledger-year" id="nejang-timer-readout"><number-flow id="nejang-timer-min-flow">30</number-flow>:<number-flow id="nejang-timer-sec-flow">00</number-flow></span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="sanctuary-panel-2" role="region" aria-labelledby="sanctuary-trig-2">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  Before entering the twenty-four movements, spend twenty to thirty unhurried minutes warming the joints and circulation through <strong>gentle self-massage (<em>Ku Nye</em>) and joint mobilization</strong>, clearing stale tension with the <strong>Nine-Round Clearing Breath</strong>, and finding the soft lower-belly <strong>Vessel Hold (<em>Bumpachen</em>)</strong>.
+                </p>
+
+                <div class="nejang-keys-grid">
+                  <div class="nejang-key-cell" data-element="space">
+                    <span class="nejang-cell-kicker">Key I · Alignment</span>
+                    <strong>The Quiet Spine</strong>
+                    <p>Sit cross-legged on a cushion or upright in a chair. Stack the spine naturally, soften the back of the neck, and let the tongue rest gently behind the upper teeth.</p>
+                  </div>
+                  <div class="nejang-key-cell" data-element="fire">
+                    <span class="nejang-cell-kicker">Key II · Vessel Breath (Bumpachen)</span>
+                    <strong>The Soft Hold</strong>
+                    <p>Inhale smoothly down below the navel as if filling a warm clay vessel. Hold softly without strain while moving through each form, then exhale smoothly through the nose.</p>
+                  </div>
+                  <div class="nejang-key-cell" data-element="earth">
+                    <span class="nejang-cell-kicker">Key III · Somatic Listening</span>
+                    <strong>Head, Jaw &amp; Senses</strong>
+                    <p>Gentle attention across the eyes, ears, jaw, nose, and throat unwinds cranial bracing and drops the breath down into the ribs and belly.</p>
+                  </div>
+                </div>
+
+                <div class="ledger-footer-bar" style="padding-top:var(--space-md); padding-bottom:var(--space-md);">
+                  <div class="brief-actions">
+                    <button type="button" class="note-action note-release" id="nejang-timer-start">Start 30m warm-up timer</button>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action" id="nejang-timer-reset">Reset</button>
+                  </div>
+                  <span class="form-status" id="nejang-timer-status">30:00 remaining</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 03 · The Twenty-Four Movements (Né-Jang) -->
+        <article class="ledger-item" role="listitem">
+          <button type="button" class="ledger-trigger" id="sanctuary-trig-3" aria-expanded="false" aria-controls="sanctuary-panel-3">
+            <span class="ledger-idx">03</span>
+            <span class="ledger-title">The Twenty-Four Movements (Né-Jang)</span>
+            <span class="ledger-domain">Gentle Seated Sequence · Plain English &amp; Traditional Notes</span>
+            <span class="ledger-year"><number-flow id="nejang-abodes-count-flow">10 Movements</number-flow></span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="sanctuary-panel-3" role="region" aria-labelledby="sanctuary-trig-3">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <div class="nejang-filter-bar">
+                  <div class="nejang-element-bar" role="group" aria-label="Filter 24 movements">
+                    <button type="button" class="nejang-pill is-selected" data-nejang-group="head">Head, Neck &amp; Senses (1–9, 14)</button>
+                    <button type="button" class="nejang-pill" data-nejang-group="torso">Shoulders, Chest &amp; Core (10–16)</button>
+                    <button type="button" class="nejang-pill" data-nejang-group="lower">Hips, Legs &amp; Whole Body (17–24)</button>
+                    <button type="button" class="nejang-pill" data-nejang-group="all">All 24</button>
+                  </div>
+                  <button type="button" class="note-action" id="nejang-toggle-tibetan" style="font-size:var(--text-xs);">
+                    Show traditional root notes
+                  </button>
+                </div>
+
+                <div class="nejang-abodes-ledger" id="nejang-abodes-ledger"></div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 04 · Vessel Breath Core & Monthly Rhythm -->
+        <article class="ledger-item" role="listitem">
+          <button type="button" class="ledger-trigger" id="sanctuary-trig-4" aria-expanded="false" aria-controls="sanctuary-panel-4">
+            <span class="ledger-idx">04</span>
+            <span class="ledger-title">Vessel Breath (Bumpachen) &amp; 30-Day Rhythm</span>
+            <span class="ledger-domain" id="nejang-lha-header-summary">Lower-Belly Retention · Monthly Body Focus (La)</span>
+            <span class="ledger-year" id="nejang-lha-header-day"><number-flow id="nejang-lha-day-flow">Cycle Day</number-flow></span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="sanctuary-panel-4" role="region" aria-labelledby="sanctuary-trig-4">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  In slower solo or one-to-one practice, four-part <strong>vessel breath retention (<em>Bumpachen</em>)</strong> draws the upper breath gently down, engages soft pelvic-floor support, rests calm pressure below the navel, and builds steady internal warmth. Across the 30-day lunar rhythm (<em>La</em> vitality cycle), gentle touch, acoustic vocal tones, and warm herbal compresses (<em>Hor-mé</em>) follow the body from feet to crown and back.
+                </p>
+
+                <div class="nejang-keys-grid" style="margin-top:var(--space-sm);">
+                  <div class="nejang-key-cell" data-element="water">
+                    <span class="nejang-cell-kicker" id="nejang-lha-day-kicker">Today’s Body Focus</span>
+                    <strong id="nejang-lha-station-title">Calculating Cycle Focus...</strong>
+                    <p id="nejang-lha-station-note"></p>
+                  </div>
+                  <div class="nejang-key-cell" data-element="space">
+                    <span class="nejang-cell-kicker">Five Vocal Resonance Tones</span>
+                    <div class="el-seed-bar" role="group" aria-label="Playable vocal resonance tones">
+                      <button type="button" class="el-seed el-seed-space is-playable" data-tone-seed="space" aria-label="Sound E space tone (216 Hz)">E</button>
+                      <button type="button" class="el-seed el-seed-wind is-playable" data-tone-seed="wind" aria-label="Sound YAM wind tone (192 Hz)">YAM</button>
+                      <button type="button" class="el-seed el-seed-fire is-playable" data-tone-seed="fire" aria-label="Sound RAM fire tone (160 Hz)">RAM</button>
+                      <button type="button" class="el-seed el-seed-water is-playable" data-tone-seed="water" aria-label="Sound BAM water tone (144 Hz)">BAM</button>
+                      <button type="button" class="el-seed el-seed-earth is-playable" data-tone-seed="earth" aria-label="Sound LAM earth tone (128 Hz)">LAM</button>
+                    </div>
+                    <p>Five acoustic vowel-and-nasal tones felt across the chest, throat, diaphragm, lower belly, and bones — tap any tone to sound its harmonic reference and exhale along with it.</p>
+                  </div>
+                  <div class="nejang-key-cell" data-element="earth">
+                    <span class="nejang-cell-kicker">Personal Guidance</span>
+                    <strong>One-to-One Sessions</strong>
+                    <p>Want a tailored daily sequence, live vocal settling, or warm herbal compress care (<em>Hor-mé</em>)? <a class="text-link" href="#booking" data-dialog="booking">Request a 1:1 time →</a></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer stage-footer-split">
+        <span class="lineage-whisper">Forms adapted into plain language from traditional Tibetan healing yoga (Dr. Nida Chenagtsang lineage).</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="colophon grid">
+    <p class="copyright">© 2026 Meniscus · air.meniscus.space</p>
+    <div class="colophon-meta">
+      <a class="sibling-link" href="https://meniscus.space" rel="noopener">meniscus.space</a>
+      <a class="sibling-link" href="https://dev.meniscus.space" rel="noopener">dev.meniscus.space</a>
+      <p class="shortcut-hint" aria-hidden="true">
+        <span data-key="s">S</span> · <span data-key="p">P</span> · <span data-key="b">B</span> · <span data-key="n">N</span> · <span data-key="r">R</span> · <span data-key="escape">Esc</span>
+      </p>
+    </div>
+  </footer>
+</div>
+
+<!-- Frameless Somatic Breath Pacer Overlay (4s Inhale · 2s Vessel Hold · 6s Exhale) -->
+<aside id="breath-overlay" class="breath-overlay" role="region" aria-label="Guided 4-2-6 breath pacer" hidden>
+  <div class="breath-vessel" id="breath-vessel">
+    <svg class="breath-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
+      <circle class="breath-ring-outer" cx="110" cy="110" r="98" fill="none" stroke="currentColor" stroke-opacity="0.20" stroke-width="0.9" stroke-dasharray="2 4"/>
+      <circle class="breath-ring-live" id="breath-ring-live" cx="110" cy="110" r="64" fill="none" stroke="currentColor" stroke-width="1.05"/>
+    </svg>
+    <div class="breath-readout">
+      <span class="breath-phase" id="breath-phase-label">Inhale</span>
+      <span class="breath-count" id="breath-count-label">4</span>
+    </div>
+  </div>
+  <span class="breath-cycle" id="breath-cycle-label">Breath 1 · 4 · 2 · 6</span>
+  <div class="breath-controls">
+    <button type="button" class="note-action" id="breath-sound-btn" aria-pressed="false">Tone: off</button>
+    <span class="action-sep" aria-hidden="true">·</span>
+    <button type="button" class="note-action note-release" id="breath-close-btn">Return to page</button>
+  </div>
+</aside>
+</body>
+</html>

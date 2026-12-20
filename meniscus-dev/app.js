@@ -1,0 +1,1067 @@
+import { fragment } from './meniscus-shader.js';
+import { STUDIO_CONFIG } from './studio.config.js';
+
+const PHI = 1.618034;
+const INV_PHI = 0.618034;
+const INV_PHI2 = 0.381966;
+const CALM_SWELL = 0.96;
+const FOLDED_SWELL = 1.28;
+
+const STUDY_OPTICS = {
+  default: [1.0, 1.0],
+  refraction: [1.85, 1.05],
+  proportion: [1.05, 1.58],
+  archive: [0.68, 0.70]
+};
+
+const canvas = document.querySelector('#surface');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
+
+let raf = 0;
+let time = 12;
+let lastDraw = 0;
+let lost = false;
+let draw = null;
+
+const TRAIL_NODES = 6;
+const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
+let targetMouse = [1000, 1000];
+let trailEnergy = 0;
+let pointerActive = false;
+
+let currentSwell = PHI;
+let targetSwell = PHI;
+let currentOptics = [1.0, 1.0];
+let targetOptics = [1.0, 1.0];
+let currentDispersion = 1.0;
+let targetDispersion = 1.0;
+let rippleOrigin = [0, 0];
+let rippleRadius = 0;
+let rippleAmp = 0;
+let tensionHold = false;
+let holdTimer = 0;
+let downX = 0;
+let downY = 0;
+let datumPulseTimer = 0;
+let datumSpectrumTimer = 0;
+let markPulseTimer = 0;
+let archiveEchoTimer = 0;
+
+const SHADER_PRESETS = {
+  obsidian: { dispersion: 1.0,  optics: [1.0, 1.0],   swell: CALM_SWELL },
+  prism:    { dispersion: 1.65, optics: [1.95, 1.38], swell: 1.44 },
+  glass:    { dispersion: 0.42, optics: [0.65, 0.72], swell: 0.78 }
+};
+
+function uvSpan() {
+  return innerHeight * (1 - INV_PHI) + Math.min(innerWidth, innerHeight) * INV_PHI;
+}
+
+function toUV(clientX, clientY) {
+  const span = Math.max(1, uvSpan());
+  return [
+    (clientX - innerWidth / 2) / span,
+    (innerHeight / 2 - clientY) / span
+  ];
+}
+
+function resetTrail(x = 1000, y = 1000) {
+  for (let i = 0; i < TRAIL_NODES; i++) {
+    trail[i * 2] = x;
+    trail[i * 2 + 1] = y;
+  }
+}
+
+function triggerCapillaryDrop(clientX, clientY, strength = 0.55) {
+  if (reduced.matches || document.hidden) return;
+  clearTimeout(archiveEchoTimer);
+  const [ux, uy] = toUV(clientX, clientY);
+  rippleOrigin[0] = ux;
+  rippleOrigin[1] = uy;
+  rippleRadius = 0.012;
+  const prevPos = Math.max(0, rippleAmp);
+  rippleAmp = Math.min(0.95, Math.max(prevPos * 0.35 + strength, strength));
+}
+
+function dropFromElement(el, strength = 0.52) {
+  if (!el || reduced.matches) return;
+  const r = el.getBoundingClientRect();
+  triggerCapillaryDrop(r.left + r.width * INV_PHI2, r.top + r.height * 0.5, strength);
+}
+
+const gl = canvas?.getContext('webgl', {
+  alpha: false,
+  antialias: false,
+  depth: false,
+  stencil: false,
+  powerPreference: 'low-power'
+});
+
+function stop() {
+  cancelAnimationFrame(raf);
+  raf = lastDraw = 0;
+}
+
+function paintStaticIfReduced() {
+  if (reduced.matches && draw && !lost) draw();
+}
+
+function loop(now) {
+  if (reduced.matches || document.hidden || lost || !draw) return;
+  raf = requestAnimationFrame(loop);
+
+  const swellSettling = Math.abs(targetSwell - currentSwell) > 0.004;
+  const opticsSettling =
+    Math.abs(targetOptics[0] - currentOptics[0]) > 0.005 ||
+    Math.abs(targetOptics[1] - currentOptics[1]) > 0.005;
+  const dispSettling = Math.abs(targetDispersion - currentDispersion) > 0.004;
+  const activeFluid =
+    trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || swellSettling || opticsSettling || dispSettling;
+  const minInterval = activeFluid ? 33.3 : 66.6;
+  if (lastDraw && now - lastDraw < minInterval - 4) return;
+
+  const dt = lastDraw ? Math.min((now - lastDraw) / 1000, 0.1) : 1 / 30;
+  if (lastDraw) time = (time + dt) % 10240.0;
+  lastDraw = now;
+
+  if (pointerActive && targetMouse[0] < 900) {
+    const follow = 1 - Math.pow(1 - INV_PHI2, dt * 26);
+    if (trail[0] > 900) {
+      resetTrail(targetMouse[0], targetMouse[1]);
+    } else {
+      trail[0] += (targetMouse[0] - trail[0]) * follow;
+      trail[1] += (targetMouse[1] - trail[1]) * follow;
+    }
+    for (let i = 1; i < TRAIL_NODES; i++) {
+      const idx = i * 2;
+      const prevIdx = (i - 1) * 2;
+      trail[idx] += (trail[prevIdx] - trail[idx]) * follow;
+      trail[idx + 1] += (trail[prevIdx + 1] - trail[idx + 1]) * follow;
+    }
+  }
+
+  trailEnergy *= Math.exp(-dt / INV_PHI);
+  if (trailEnergy < 0.003) trailEnergy = 0;
+
+  if (tensionHold && targetMouse[0] < 900) {
+    rippleOrigin[0] = trail[0];
+    rippleOrigin[1] = trail[1];
+    rippleRadius = 0.022;
+    rippleAmp += (-0.52 - rippleAmp) * Math.min(1, dt * 7.0);
+  } else if (Math.abs(rippleAmp) > 0.002) {
+    rippleRadius += dt * 0.46;
+    rippleAmp *= Math.exp(-dt / 0.78);
+    if (Math.abs(rippleAmp) < 0.002) rippleAmp = 0;
+  }
+
+  if (swellSettling) {
+    currentSwell += (targetSwell - currentSwell) * Math.min(1, dt * 1.8);
+  } else {
+    currentSwell = targetSwell;
+  }
+
+  if (opticsSettling) {
+    const step = Math.min(1, dt * 2.6);
+    currentOptics[0] += (targetOptics[0] - currentOptics[0]) * step;
+    currentOptics[1] += (targetOptics[1] - currentOptics[1]) * step;
+  } else {
+    currentOptics[0] = targetOptics[0];
+    currentOptics[1] = targetOptics[1];
+  }
+
+  if (dispSettling) {
+    currentDispersion += (targetDispersion - currentDispersion) * Math.min(1, dt * 4.5);
+  } else {
+    currentDispersion = targetDispersion;
+  }
+
+  draw();
+}
+
+function start() {
+  stop();
+  if (!reduced.matches && !document.hidden && !lost && draw) {
+    raf = requestAnimationFrame(loop);
+  }
+}
+
+const ledgerBounds = new WeakMap();
+
+function resize(paint = true) {
+  if (!canvas) return;
+  const w = innerWidth;
+  const h = innerHeight;
+  const scale = Math.min(1, 680 / Math.max(w, h), Math.sqrt(240000 / Math.max(1, w * h)));
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const telemetryEl = document.querySelector('#shader-telemetry');
+  if (telemetryEl) {
+    const kpx = Math.round((canvas.width * canvas.height) / 1000);
+    telemetryEl.textContent = `${canvas.width}×${canvas.height} · ~${kpx}k px · 15–30fps`;
+  }
+  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
+  if (paint && draw && !lost) draw();
+  updateRailIndicators();
+}
+
+function setup() {
+  if (!gl) return;
+  function compile(type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      const error = gl.getShaderInfoLog(shader);
+      gl.deleteShader(shader);
+      throw Error(error);
+    }
+    return shader;
+  }
+  const vertex = compile(gl.VERTEX_SHADER, 'attribute vec2 aPos;void main(){gl_Position=vec4(aPos,0.0,1.0);}');
+  const pixel = compile(gl.FRAGMENT_SHADER, fragment);
+  const program = gl.createProgram();
+  gl.attachShader(program, vertex);
+  gl.attachShader(program, pixel);
+  gl.bindAttribLocation(program, 0, 'aPos');
+  gl.linkProgram(program);
+  gl.deleteShader(vertex);
+  gl.deleteShader(pixel);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+
+  const buffer = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+  const u = Object.fromEntries(
+    ['uRes', 'uTime', 'uTrail[0]', 'uTrailEnergy', 'uSwell', 'uRipple', 'uOptics', 'uDispersion'].map(n => [
+      n,
+      gl.getUniformLocation(program, n)
+    ])
+  );
+
+  draw = () => {
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(u.uRes, canvas.width, canvas.height);
+    gl.uniform1f(u.uTime, time);
+    gl.uniform2fv(u['uTrail[0]'], trail);
+    gl.uniform1f(u.uTrailEnergy, trailEnergy);
+    gl.uniform1f(u.uSwell, currentSwell);
+    gl.uniform4f(u.uRipple, rippleOrigin[0], rippleOrigin[1], rippleRadius, rippleAmp);
+    gl.uniform2f(u.uOptics, currentOptics[0], currentOptics[1]);
+    gl.uniform1f(u.uDispersion, currentDispersion);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  };
+}
+
+function releaseTensionHold(rebound = false) {
+  clearTimeout(holdTimer);
+  holdTimer = 0;
+  if (tensionHold) {
+    tensionHold = false;
+    document.body.classList.remove('is-tension-hold');
+    if (rebound && !reduced.matches) {
+      rippleRadius = 0.022;
+      rippleAmp = 0.84;
+    }
+  }
+}
+
+function sync() {
+  resetTrail(1000, 1000);
+  targetMouse = [1000, 1000];
+  trailEnergy = 0;
+  rippleAmp = 0;
+  releaseTensionHold(false);
+  pointerActive = false;
+  currentSwell = targetSwell;
+  currentOptics = [...targetOptics];
+  currentDispersion = targetDispersion;
+  if (draw && !lost) draw();
+  start();
+}
+
+canvas?.addEventListener('webglcontextlost', event => {
+  event.preventDefault();
+  lost = true;
+  stop();
+});
+canvas?.addEventListener('webglcontextrestored', () => {
+  lost = false;
+  try {
+    setup();
+    resize(false);
+    sync();
+  } catch {
+    canvas.hidden = true;
+  }
+});
+window.addEventListener('resize', () => resize(true));
+reduced.addEventListener('change', sync);
+
+function canInteract(event) {
+  return !reduced.matches && !document.hidden && !event.target.closest('input, textarea, .brief-form');
+}
+
+function feedTracer(clientX, clientY, boost = 0) {
+  const [nx, ny] = toUV(clientX, clientY);
+  if (!pointerActive || trail[0] > 900) {
+    resetTrail(nx, ny);
+  }
+  const dx = nx - targetMouse[0];
+  const dy = ny - targetMouse[1];
+  const speed = Math.hypot(dx, dy);
+  targetMouse[0] = nx;
+  targetMouse[1] = ny;
+  pointerActive = true;
+  trailEnergy = Math.min(1, Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost));
+
+  // Subtle thin-film spectral wavelength readout in masthead datum on fine pointer glide
+  const datumLabel = document.querySelector('#horizon-datum .datum-label');
+  if (datumLabel && finePointer.matches && !reduced.matches) {
+    const wave = 0.5 + 0.5 * Math.sin(nx * 2.4 - ny * 1.9 + time * 0.14);
+    const nm = Math.round(442 + wave * 214);
+    datumLabel.textContent = `dev.meniscus.space · λ ${nm}nm`;
+    clearTimeout(datumSpectrumTimer);
+    datumSpectrumTimer = setTimeout(() => {
+      datumLabel.textContent = 'dev.meniscus.space · φ 1.618';
+    }, 1600);
+  }
+}
+
+window.addEventListener(
+  'pointermove',
+  event => {
+    if (holdTimer && !tensionHold && Math.hypot(event.clientX - downX, event.clientY - downY) > 10) {
+      clearTimeout(holdTimer);
+      holdTimer = 0;
+    }
+    if (!canInteract(event)) return;
+    feedTracer(event.clientX, event.clientY);
+  },
+  { passive: true }
+);
+
+window.addEventListener(
+  'pointerdown',
+  event => {
+    if (!canInteract(event)) return;
+    downX = event.clientX;
+    downY = event.clientY;
+    feedTracer(event.clientX, event.clientY, INV_PHI2);
+
+    const onContent = event.target.closest('a, button, .stage-view, .surface-epigraph');
+    if (currentView === 'index' && !onContent && event.button === 0) {
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => {
+        tensionHold = true;
+        document.body.classList.add('is-tension-hold');
+      }, 150);
+    }
+  },
+  { passive: true }
+);
+
+window.addEventListener(
+  'pointerup',
+  event => {
+    releaseTensionHold(true);
+    if (event.pointerType === 'touch') {
+      pointerActive = false;
+      targetMouse = [1000, 1000];
+    }
+  },
+  { passive: true }
+);
+
+window.addEventListener('pointercancel', () => releaseTensionHold(false), { passive: true });
+document.documentElement.addEventListener('pointerleave', () => {
+  releaseTensionHold(false);
+  pointerActive = false;
+  targetMouse = [1000, 1000];
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stop();
+  else start();
+});
+
+// Lazy-cached prismatic hairline seam tracking
+document.querySelectorAll('.work-ledger').forEach(ledger => {
+  function refreshBounds() {
+    const rect = ledger.getBoundingClientRect();
+    const b = { left: rect.left, width: Math.max(1, rect.width) };
+    ledgerBounds.set(ledger, b);
+    return b;
+  }
+
+  ledger.addEventListener(
+    'pointerenter',
+    () => {
+      if (finePointer.matches) refreshBounds();
+    },
+    { passive: true }
+  );
+
+  ledger.addEventListener(
+    'pointermove',
+    event => {
+      if (!finePointer.matches) return;
+      const b = ledgerBounds.get(ledger) || refreshBounds();
+      const norm = Math.max(0, Math.min(1, (event.clientX - b.left) / b.width));
+      ledger.style.setProperty('--seam-x', `${(norm * 100).toFixed(1)}%`);
+      ledger.style.setProperty('--seam-u', (norm * 2 - 1).toFixed(3));
+    },
+    { passive: true }
+  );
+
+  ledger.addEventListener(
+    'pointerleave',
+    () => {
+      ledger.style.setProperty('--seam-u', '0');
+    },
+    { passive: true }
+  );
+});
+
+const titles = {
+  work: 'Work',
+  capabilities: 'Capabilities',
+  approach: 'Approach',
+  inquire: 'Inquire'
+};
+
+const stageViews = {
+  work: document.querySelector('#work-view'),
+  capabilities: document.querySelector('#capabilities-view'),
+  approach: document.querySelector('#approach-view'),
+  inquire: document.querySelector('#inquire-view')
+};
+
+let currentView = 'index';
+let committedView = 'index';
+let hoveredNavLink = null;
+let keyboardInstant = false;
+let hasBooted = false;
+let veilTimer = 0;
+let lastIndicatorKey = '';
+
+function syncStageTide() {
+  const activeStage = stageViews[currentView];
+  if (!activeStage) {
+    targetSwell = PHI;
+    targetOptics = [...STUDY_OPTICS.default];
+  } else {
+    const expanded = activeStage.querySelector('.ledger-item.is-expanded');
+    targetSwell = expanded ? CALM_SWELL : FOLDED_SWELL;
+    const key = expanded?.dataset.study;
+    targetOptics = [...(STUDY_OPTICS[key] || STUDY_OPTICS.default)];
+  }
+  if (reduced.matches) {
+    currentSwell = targetSwell;
+    currentOptics = [...targetOptics];
+    paintStaticIfReduced();
+  }
+}
+
+function updateRailIndicators(previewEl = hoveredNavLink) {
+  const indexNav = document.querySelector('.index-links');
+  const indicator = indexNav?.querySelector('.rail-indicator');
+  if (!indicator || !indexNav) return;
+
+  const activeBtn = indexNav.querySelector('[data-dialog].is-active');
+  const targetBtn = previewEl || activeBtn;
+
+  if (targetBtn && indexNav.contains(targetBtn)) {
+    const inset = innerWidth <= 600 ? 9 : 1;
+    const left = targetBtn.offsetLeft;
+    const top = targetBtn.offsetTop + targetBtn.offsetHeight - inset;
+    const width = targetBtn.offsetWidth;
+    const isPreview = Boolean(previewEl && previewEl !== activeBtn);
+    const key = `${left}:${top}:${width}`;
+
+    indicator.classList.toggle('is-preview', isPreview);
+    indicator.style.transform = `translate3d(${left}px, ${top}px, 0) scaleX(${width})`;
+    indicator.style.opacity = isPreview ? '0.52' : '1';
+
+    if (lastIndicatorKey && lastIndicatorKey !== key && !reduced.matches && indicator.animate) {
+      indicator.animate(
+        [{ height: '1.25px' }, { height: '2.2px', offset: 0.42 }, { height: '1.25px' }],
+        { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+      );
+    }
+    lastIndicatorKey = key;
+  } else {
+    lastIndicatorKey = '';
+    indicator.classList.remove('is-preview');
+    indicator.style.opacity = '0';
+  }
+}
+
+document.querySelectorAll('.index-links [data-dialog]').forEach(link => {
+  link.addEventListener(
+    'pointerenter',
+    () => {
+      if (!finePointer.matches) return;
+      hoveredNavLink = link;
+      updateRailIndicators(link);
+    },
+    { passive: true }
+  );
+  link.addEventListener(
+    'pointerleave',
+    () => {
+      if (hoveredNavLink === link) hoveredNavLink = null;
+      updateRailIndicators(null);
+    },
+    { passive: true }
+  );
+  link.addEventListener('focusin', () => {
+    hoveredNavLink = link;
+    updateRailIndicators(link);
+  });
+  link.addEventListener('focusout', () => {
+    if (hoveredNavLink === link) hoveredNavLink = null;
+    updateRailIndicators(null);
+  });
+});
+
+document.fonts?.ready?.then(() => updateRailIndicators());
+
+function openStage(id, viaKeyboard = false) {
+  if (!titles[id]) return;
+  if (currentView === id) {
+    closeStage(viaKeyboard);
+    return;
+  }
+  keyboardInstant = viaKeyboard;
+  const fromSurface = currentView === 'index';
+  history.pushState({ meniscusDev: true, fromSurface }, '', `#${id}`);
+  syncHash();
+}
+
+function closeStage(viaKeyboard = false) {
+  if (currentView === 'index') return;
+  keyboardInstant = viaKeyboard;
+  if (history.state?.fromSurface === true) {
+    history.back();
+  } else {
+    history.pushState(null, '', location.pathname + location.search);
+    syncHash();
+  }
+}
+
+// Draft persistence & auto-grow for Project Brief textarea
+const inquiryForm = document.querySelector('#inquiry-form');
+const noteField = document.querySelector('#inq-message');
+const clearBtn = document.querySelector('#inq-clear-btn');
+const clearSep = document.querySelector('#inq-clear-sep');
+const statusEl = document.querySelector('#inq-status');
+const submitBtn = document.querySelector('#inq-submit-btn');
+const selectedScopes = new Set();
+
+function syncNoteControls() {
+  if (!noteField) return;
+  const hasText = noteField.value.trim().length > 0;
+  if (clearBtn) clearBtn.hidden = !hasText;
+  if (clearSep) clearSep.hidden = !hasText;
+  if (noteField.offsetParent !== null) {
+    noteField.style.height = 'auto';
+    const sh = noteField.scrollHeight;
+    noteField.style.height = `${Math.min(sh, 220)}px`;
+    noteField.style.overflowY = sh > 220 ? 'auto' : 'hidden';
+  }
+}
+
+function selectScopePill(scopeId, forceOn = false) {
+  const pill = document.querySelector(`#scope-pill-bar [data-scope="${scopeId}"]`);
+  if (!pill) return;
+  const next = forceOn ? true : !selectedScopes.has(scopeId);
+  if (next) selectedScopes.add(scopeId);
+  else selectedScopes.delete(scopeId);
+  pill.classList.toggle('is-selected', next);
+  pill.setAttribute('aria-pressed', next ? 'true' : 'false');
+}
+
+try {
+  const savedDraft = sessionStorage.getItem('meniscus.dev.brief');
+  if (savedDraft && noteField) {
+    noteField.value = savedDraft;
+    syncNoteControls();
+  }
+} catch {}
+
+noteField?.addEventListener('input', () => {
+  syncNoteControls();
+  if (statusEl?.textContent) {
+    statusEl.textContent = '';
+    statusEl.classList.remove('is-error');
+  }
+  try {
+    sessionStorage.setItem('meniscus.dev.brief', noteField.value);
+  } catch {}
+});
+
+noteField?.addEventListener('keydown', event => {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+    event.preventDefault();
+    inquiryForm?.requestSubmit();
+  }
+});
+
+function applyViewCommit(id) {
+  const didChange = committedView !== id;
+  veilTimer = 0;
+  committedView = id;
+  const isStage = Boolean(stageViews[id]);
+  const epigraph = document.querySelector('#surface-epigraph');
+  if (epigraph) epigraph.inert = isStage;
+
+  document.body.classList.toggle('is-instant', keyboardInstant);
+  if (keyboardInstant) {
+    requestAnimationFrame(() => {
+      document.body.classList.remove('is-instant');
+      keyboardInstant = false;
+    });
+  }
+
+  document.querySelectorAll('.is-veiling').forEach(el => el.classList.remove('is-veiling'));
+  Object.entries(stageViews).forEach(([key, section]) => {
+    if (section) section.hidden = key !== id;
+  });
+  document.body.classList.toggle('has-stage', isStage);
+  if (id === 'inquire') syncNoteControls();
+
+  if (didChange && hasBooted) {
+    const target = isStage ? stageViews[id]?.querySelector('h2') : document.querySelector('.masthead a');
+    target?.focus({ preventScroll: true });
+  }
+}
+
+function renderView(id) {
+  if (hasBooted && id === currentView && (committedView === id || veilTimer)) return;
+  currentView = id;
+  releaseTensionHold(false);
+  clearTimeout(veilTimer);
+  veilTimer = 0;
+
+  syncStageTide();
+
+  document.title =
+    id === 'index'
+      ? 'Meniscus / Dev · Full-spectrum web engineering & interactive systems'
+      : `${titles[id]} · Meniscus / Dev`;
+
+  document.querySelectorAll('.index-links [data-dialog]').forEach(link => {
+    const active = link.dataset.dialog === id;
+    link.classList.toggle('is-active', active);
+    if (active) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  updateRailIndicators();
+
+  if (committedView !== id && hasBooted && !keyboardInstant && !reduced.matches) {
+    const outgoing = stageViews[committedView] || document.querySelector('#surface-epigraph');
+    if (outgoing && !outgoing.hidden) {
+      outgoing.classList.add('is-veiling');
+      veilTimer = setTimeout(() => applyViewCommit(id), 145);
+      return;
+    }
+  }
+  applyViewCommit(id);
+}
+
+function syncHash() {
+  const raw = location.hash.replace(/^#/, '').split('?')[0].toLowerCase();
+  const alias = { contact: 'inquire', about: 'approach', services: 'capabilities', projects: 'work' }[raw] || raw;
+  renderView(titles[alias] ? alias : 'index');
+}
+
+window.addEventListener('hashchange', syncHash);
+window.addEventListener('popstate', syncHash);
+
+document.addEventListener('click', async event => {
+  const skipLink = event.target.closest('.skip-link');
+  if (skipLink) {
+    event.preventDefault();
+    const target = stageViews[committedView]?.querySelector('h2') || document.querySelector('#stage-main');
+    target?.focus({ preventScroll: true });
+    return;
+  }
+
+  const datumBtn = event.target.closest('#horizon-datum');
+  if (datumBtn) {
+    event.preventDefault();
+    triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    datumBtn.classList.add('is-pulsed');
+    clearTimeout(datumPulseTimer);
+    datumPulseTimer = setTimeout(() => datumBtn.classList.remove('is-pulsed'), 620);
+    return;
+  }
+
+  const plateBtn = event.target.closest('.specimen-plate');
+  if (plateBtn) {
+    event.preventDefault();
+    const study = plateBtn.closest('.ledger-item')?.dataset.study;
+    const svg = plateBtn.querySelector('svg');
+    const r = (svg || plateBtn).getBoundingClientRect();
+    plateBtn.classList.remove('is-sounding');
+    void plateBtn.offsetWidth;
+    plateBtn.classList.add('is-sounding');
+    setTimeout(() => plateBtn.classList.remove('is-sounding'), 650);
+    if (reduced.matches) return;
+
+    if (study === 'refraction') {
+      currentOptics = [2.95, 1.15];
+      triggerCapillaryDrop(r.left + r.width * 0.5, r.top + r.height * 0.51, 0.72);
+    } else if (study === 'proportion') {
+      currentOptics = [1.18, 2.55];
+      triggerCapillaryDrop(r.left + r.width * 0.57, r.top + r.height * 0.594, 0.72);
+    } else if (study === 'archive') {
+      currentOptics = [0.4, 0.42];
+      clearTimeout(archiveEchoTimer);
+      const [ux, uy] = toUV(r.left + r.width * 0.567, r.top + r.height * 0.5);
+      rippleOrigin[0] = ux;
+      rippleOrigin[1] = uy;
+      rippleRadius = 0.018;
+      rippleAmp = -0.54;
+      archiveEchoTimer = setTimeout(() => {
+        if (!tensionHold && !reduced.matches) {
+          rippleRadius = 0.02;
+          rippleAmp = 0.74;
+        }
+      }, 160);
+    }
+    return;
+  }
+
+  const scopeLink = event.target.closest('[data-inquire-scope]');
+  if (scopeLink) {
+    event.preventDefault();
+    const scopeId = scopeLink.dataset.inquireScope;
+    if (scopeId) selectScopePill(scopeId, true);
+    triggerCapillaryDrop(event.clientX || innerWidth * 0.4, event.clientY || innerHeight * 0.5, 0.58);
+    if (currentView !== 'inquire') openStage('inquire', false);
+    const briefItem = document.querySelector('#inquire-view .ledger-item');
+    if (briefItem && !briefItem.classList.contains('is-expanded')) {
+      briefItem.classList.add('is-expanded');
+      briefItem.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'true');
+    }
+    return;
+  }
+
+  const scopePill = event.target.closest('#scope-pill-bar [data-scope]');
+  if (scopePill) {
+    event.preventDefault();
+    selectScopePill(scopePill.dataset.scope, false);
+    dropFromElement(scopePill, 0.34);
+    return;
+  }
+
+  const budgetPill = event.target.closest('#budget-pill-bar [data-budget]');
+  if (budgetPill) {
+    event.preventDefault();
+    const wasSelected = budgetPill.classList.contains('is-selected');
+    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach(p => {
+      const active = !wasSelected && p === budgetPill;
+      p.classList.toggle('is-selected', active);
+      p.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+    dropFromElement(budgetPill, 0.34);
+    return;
+  }
+
+  const copyBtn = event.target.closest('#copy-email-btn');
+  if (copyBtn) {
+    event.preventDefault();
+    try {
+      await navigator.clipboard.writeText(STUDIO_CONFIG.defaultContactEmail);
+      copyBtn.textContent = 'Copied';
+      dropFromElement(copyBtn, 0.45);
+      setTimeout(() => {
+        copyBtn.textContent = 'Copy';
+      }, 1800);
+    } catch {
+      copyBtn.textContent = STUDIO_CONFIG.defaultContactEmail;
+    }
+    return;
+  }
+
+  const homeMark = event.target.closest('[data-surface-home]');
+  if (homeMark) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    triggerCapillaryDrop(event.clientX || innerWidth * 0.12, event.clientY || 64, currentView !== 'index' ? 0.62 : 0.52);
+    homeMark.classList.add('is-pulsed');
+    clearTimeout(markPulseTimer);
+    markPulseTimer = setTimeout(() => homeMark.classList.remove('is-pulsed'), 520);
+    if (currentView !== 'index') closeStage(false);
+    return;
+  }
+
+  const presetBtn = event.target.closest('[data-shader-preset]');
+  if (presetBtn) {
+    event.preventDefault();
+    const key = presetBtn.dataset.shaderPreset;
+    const preset = SHADER_PRESETS[key];
+    if (preset) {
+      targetDispersion = preset.dispersion;
+      targetOptics = [...preset.optics];
+      targetSwell = preset.swell;
+      const slider = document.querySelector('#dispersion-slider');
+      const readout = document.querySelector('#dispersion-readout');
+      if (slider) slider.value = preset.dispersion.toFixed(2);
+      if (readout) readout.textContent = `${preset.dispersion.toFixed(2)}×`;
+      document.querySelectorAll('[data-shader-preset]').forEach(b => {
+        const active = b === presetBtn;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      if (reduced.matches) {
+        currentDispersion = targetDispersion;
+        currentOptics = [...targetOptics];
+        currentSwell = targetSwell;
+        paintStaticIfReduced();
+      }
+      dropFromElement(presetBtn, 0.54);
+    }
+    return;
+  }
+
+  const trigger = event.target.closest('[data-dialog]');
+  if (trigger) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    triggerCapillaryDrop(event.clientX || innerWidth * 0.2, event.clientY || innerHeight * INV_PHI2, 0.56);
+    if (trigger.closest('.index-links') && currentView === trigger.dataset.dialog) {
+      closeStage(false);
+    } else {
+      openStage(trigger.dataset.dialog, false);
+    }
+    return;
+  }
+
+  const ledgerTrigger = event.target.closest('.ledger-trigger');
+  if (ledgerTrigger) {
+    event.preventDefault();
+    const item = ledgerTrigger.closest('.ledger-item');
+    const ledger = item?.closest('.work-ledger');
+    if (item) {
+      const expanding = !item.classList.contains('is-expanded');
+      if (expanding && ledger) {
+        ledger.querySelectorAll('.ledger-item.is-expanded').forEach(sib => {
+          if (sib !== item) {
+            sib.classList.remove('is-expanded');
+            sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+      item.classList.toggle('is-expanded', expanding);
+      ledgerTrigger.setAttribute('aria-expanded', expanding ? 'true' : 'false');
+      syncStageTide();
+      triggerCapillaryDrop(event.clientX || innerWidth * 0.5, event.clientY || innerHeight * 0.45, expanding ? 0.42 : 0.26);
+    }
+    return;
+  }
+
+  if (event.target.closest('#inq-clear-btn') && noteField) {
+    event.preventDefault();
+    noteField.value = '';
+    try {
+      sessionStorage.removeItem('meniscus.dev.brief');
+    } catch {}
+    syncNoteControls();
+    if (statusEl) {
+      statusEl.textContent = '';
+      statusEl.classList.remove('is-error');
+    }
+    noteField.focus();
+  }
+});
+
+// Project brief submission -> POST /api/inquire (Cloudflare Email Service)
+inquiryForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const nameEl = inquiryForm.querySelector('#inq-name');
+  const emailEl = inquiryForm.querySelector('#inq-email');
+  const timelineEl = inquiryForm.querySelector('#inq-timeline');
+  const refUrlEl = inquiryForm.querySelector('#inq-ref-url');
+  const websiteEl = inquiryForm.querySelector('#inq-website');
+  const selectedBudget =
+    document.querySelector('#budget-pill-bar [data-budget].is-selected')?.dataset.budget || '';
+
+  const email = emailEl?.value.trim() || '';
+  const message = noteField?.value.trim() || '';
+
+  const setStatus = (text, isError = false) => {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.classList.toggle('is-error', isError);
+  };
+
+  dropFromElement(submitBtn || inquiryForm, 0.78);
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setStatus('Enter a valid email address so I can reply.', true);
+    emailEl?.focus();
+    return;
+  }
+
+  if (message.length < 8) {
+    setStatus('Share a brief sentence or two about your project.', true);
+    noteField?.focus();
+    return;
+  }
+
+  if (submitBtn) submitBtn.disabled = true;
+  setStatus('Dispatching brief...');
+
+  try {
+    const res = await fetch('/api/inquire', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: nameEl?.value.trim() || '',
+        email,
+        scopes: [...selectedScopes],
+        timeline: timelineEl?.value.trim() || '',
+        budget: selectedBudget,
+        referenceUrl: refUrlEl?.value.trim() || '',
+        message,
+        website: websiteEl?.value || ''
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setStatus(data.error || 'Could not send brief right now.', true);
+      return;
+    }
+
+    if (noteField) noteField.value = '';
+    if (timelineEl) timelineEl.value = '';
+    if (refUrlEl) refUrlEl.value = '';
+    selectedScopes.clear();
+    document.querySelectorAll('#scope-pill-bar [data-scope]').forEach(p => {
+      p.classList.remove('is-selected');
+      p.setAttribute('aria-pressed', 'false');
+    });
+    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach(p => {
+      p.classList.remove('is-selected');
+      p.setAttribute('aria-checked', 'false');
+    });
+    try {
+      sessionStorage.removeItem('meniscus.dev.brief');
+    } catch {}
+    syncNoteControls();
+
+    const ref = data.reference ? ` (${data.reference})` : '';
+    const suffix = data.provider === 'sandbox_log' ? ' · local sandbox log' : ' · replies in 1–2 days';
+    setStatus(`Received${ref}${suffix}`, false);
+  } catch {
+    setStatus(`Network paused. Write directly to ${STUDIO_CONFIG.defaultContactEmail}.`, true);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+  }
+});
+
+function flashShortcutKey(keyName) {
+  const el = document.querySelector(`.shortcut-hint [data-key="${keyName}"]`);
+  if (!el) return;
+  el.classList.add('is-pressed');
+  setTimeout(() => el.classList.remove('is-pressed'), 300);
+}
+
+window.addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+
+  const navItem = event.target?.closest('.ledger-trigger, .index-links [data-dialog]');
+  if (navItem) {
+    const group = navItem.closest('.work-ledger, .index-links');
+    const items = group
+      ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')]
+      : [];
+    const idx = items.indexOf(navItem);
+    if (idx !== -1 && items.length > 1) {
+      const isHoriz = group.classList.contains('index-links') && innerWidth <= 600;
+      let next = -1;
+      if (event.key === 'ArrowDown' || (isHoriz && event.key === 'ArrowRight')) next = (idx + 1) % items.length;
+      else if (event.key === 'ArrowUp' || (isHoriz && event.key === 'ArrowLeft'))
+        next = (idx - 1 + items.length) % items.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = items.length - 1;
+      if (next !== -1) {
+        event.preventDefault();
+        items[next].focus();
+        return;
+      }
+    }
+  }
+
+  if (event.key === 'Escape') {
+    if (currentView !== 'index') {
+      event.preventDefault();
+      flashShortcutKey('escape');
+      dropFromElement(document.querySelector('.masthead-mark'), 0.48);
+      closeStage(true);
+    }
+    return;
+  }
+
+  if (event.target?.closest('input, textarea, [contenteditable="true"]')) return;
+  const key = event.key.toLowerCase();
+  const shortcutMap = { w: 'work', c: 'capabilities', a: 'approach', i: 'inquire' };
+  if (shortcutMap[key]) {
+    const targetId = shortcutMap[key];
+    event.preventDefault();
+    flashShortcutKey(key);
+    dropFromElement(document.querySelector(`.index-links [data-dialog="${targetId}"]`), 0.48);
+    openStage(targetId, true);
+  }
+});
+
+// Live Dispersion Slider inside Work 06 Surface Bench
+const dispersionSlider = document.querySelector('#dispersion-slider');
+const dispersionReadout = document.querySelector('#dispersion-readout');
+dispersionSlider?.addEventListener('input', () => {
+  const val = Math.max(0.35, Math.min(1.8, parseFloat(dispersionSlider.value) || 1.0));
+  targetDispersion = val;
+  if (dispersionReadout) dispersionReadout.textContent = `${val.toFixed(2)}×`;
+  document.querySelectorAll('[data-shader-preset]').forEach(b => {
+    b.classList.remove('is-selected');
+    b.setAttribute('aria-pressed', 'false');
+  });
+  if (reduced.matches) {
+    currentDispersion = val;
+    paintStaticIfReduced();
+  }
+});
+
+// Live Eastern Time readout in left rail
+function updateEasternClock() {
+  const el = document.querySelector('#rail-clock');
+  if (!el) return;
+  try {
+    const nowStr = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Toronto',
+      hour: 'numeric',
+      minute: '2-digit'
+    }).format(new Date());
+    el.textContent = `ET · ${nowStr} · Remote`;
+  } catch {}
+}
+updateEasternClock();
+setInterval(updateEasternClock, 30000);
+
+// Boot WebGL optical surface & sync route
+try {
+  setup();
+  resize(false);
+  sync();
+} catch {
+  if (canvas) canvas.hidden = true;
+}
+
+syncHash();
+hasBooted = true;

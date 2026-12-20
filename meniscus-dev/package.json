@@ -1,0 +1,19 @@
+{
+  "name": "meniscus-dev",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "build": "cf build",
+    "deploy": "cf deploy --prebuilt --mode production",
+    "deploy:secrets": "cf deploy --prebuilt --mode production --secrets-file .dev.vars",
+    "check": "node --check app.js && node --check studio.config.js && node --check server.mjs && node --check src/router.js && node --check src/email.js && node --check src/og.js"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.0-beta.v.17",
+    "cf": "0.15.0",
+    "vite": "^8.3.8"
+  }
+}

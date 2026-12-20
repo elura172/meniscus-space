@@ -1,0 +1,12 @@
+# Copy to .dev.vars for local overrides (never committed) or upload with:
+# npm run deploy:secrets
+
+# Email delivery (Cloudflare Email Sending binding is used automatically in production)
+# EMAIL_PROVIDER: auto | cloudflare | resend
+EMAIL_PROVIDER=auto
+EMAIL_FROM=studio@meniscus.space
+CONTACT_EMAIL=elura172@proton.me
+PUBLIC_SITE_URL=https://dev.meniscus.space
+
+# Optional Resend HTTP fallback if not using Cloudflare Email Sending
+RESEND_API_KEY=

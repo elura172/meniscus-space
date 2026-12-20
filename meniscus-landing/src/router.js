@@ -1,0 +1,1209 @@
+import { PRACTICE_CONFIG, getSessionById, getModeById } from '../practice.config.js';
+import { isValidTimeZone, zonedDateTimeToUtcMs } from './time.js';
+import { fetchProtonBusyWindows } from './ics.js';
+import { fetchDbBusyIntervals, computeMonthSlots, verifyCandidateSlot } from './availability.js';
+import {
+  generateSecureToken,
+  generateReferenceCode,
+  sha256Hex,
+  timingSafeEqualStrings,
+  verifyStripeWebhookSignature
+} from './crypto.js';
+import {
+  isStripeConfigured,
+  createBookingPaymentIntent,
+  retrieveStripePaymentIntent
+} from './stripe.js';
+import {
+  resolvePrivateSettingDetails,
+  buildBookingCalendarArtifact,
+  sendBookingNotifications,
+  sendInquiryNotification
+} from './email.js';
+import {
+  ensureMatrixTables,
+  getMatrixConfig,
+  ensureSanctuaryThread,
+  ensureBookingMatrixThread,
+  createInquiryMatrixThread,
+  postMessageToMatrixThread,
+  connectClientMatrixId,
+  loadSerializedThreadState,
+  syncControlRoomCommands,
+  proxyMatrixMedia,
+  generateNgaksoDemoWav
+} from './matrix.js';
+import { handleOgImageRequest } from './og.js';
+
+const MAX_JSON_BYTES = 64 * 1024;
+
+function jsonResponse(body, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      ...extraHeaders
+    }
+  });
+}
+
+async function readBoundedBodyText(request, maxBytes = MAX_JSON_BYTES) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let total = 0;
+  let out = '';
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel('Payload too large');
+      const err = new Error('Request body too large.');
+      err.status = 413;
+      throw err;
+    }
+    out += decoder.decode(value, { stream: true });
+  }
+  out += decoder.decode();
+  return out;
+}
+
+async function readJsonBody(request) {
+  const raw = await readBoundedBodyText(request, MAX_JSON_BYTES);
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    const err = new Error('Malformed JSON payload.');
+    err.status = 400;
+    throw err;
+  }
+}
+
+function getSiteOrigin(request, env) {
+  const configured = String(env?.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const u = new URL(request.url);
+  return `${u.protocol}//${u.host}`;
+}
+
+function isValidEmail(email) {
+  const s = String(email || '').trim();
+  return s.length >= 5 && s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+}
+
+function scheduleBackground(ctx, promise) {
+  const guarded = Promise.resolve(promise).catch(err => {
+    console.error(JSON.stringify({ event: 'background_task_error', message: err?.message || String(err) }));
+  });
+  if (ctx && typeof ctx.waitUntil === 'function') {
+    ctx.waitUntil(guarded);
+    return null;
+  }
+  return guarded;
+}
+
+function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = null) {
+  const setting = resolvePrivateSettingDetails(env, booking.mode);
+  const manageUrl = rawManageToken
+    ? `${siteOrigin}/#manage?token=${encodeURIComponent(rawManageToken)}`
+    : null;
+  const icsDownloadPath = rawManageToken
+    ? `/api/bookings/ics?token=${encodeURIComponent(rawManageToken)}`
+    : null;
+
+  const rescheduleCutoffMs =
+    Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+
+  return {
+    id: booking.id,
+    referenceCode: booking.reference_code,
+    status: booking.status,
+    sessionId: booking.session_id,
+    sessionTitle: booking.session_title,
+    mode: booking.mode,
+    durationMinutes: booking.duration_minutes,
+    amountCents: booking.amount_cents,
+    currency: booking.currency,
+    priceFormatted: `$${(booking.amount_cents / 100).toFixed(0)} ${booking.currency}`,
+    startUtc: booking.start_utc,
+    endUtc: booking.end_utc,
+    clientTimezone: booking.client_timezone,
+    practiceTimezone: PRACTICE_CONFIG.timezone,
+    clientName: booking.client_name,
+    clientEmail: booking.client_email,
+    setting: booking.status === 'confirmed' ? setting : null,
+    canReschedule: booking.status === 'confirmed' && Date.now() <= rescheduleCutoffMs,
+    rescheduleWindowHours: PRACTICE_CONFIG.schedule.rescheduleWindowHours,
+    manageUrl,
+    icsDownloadPath
+  };
+}
+
+async function finalizeBookingConfirmation({
+  db,
+  env,
+  ctx,
+  booking,
+  siteOrigin,
+  rawManageToken,
+  diagnosisSummary = null
+}) {
+  const nowIso = new Date().toISOString();
+  const updateRes = await db
+    .prepare(
+      `UPDATE bookings
+       SET status = 'confirmed',
+           hold_expires_at = NULL,
+           updated_at = ?1
+       WHERE id = ?2 AND status = 'pending_payment'`
+    )
+    .bind(nowIso, booking.id)
+    .run();
+
+  const wonTransition = Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
+  const freshBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+
+  if (freshBooking) {
+    await ensureBookingMatrixThread({
+      db,
+      env,
+      booking: freshBooking,
+      rawManageToken,
+      diagnosisSummary
+    });
+  }
+
+  if (wonTransition && freshBooking) {
+    const emailTask = sendBookingNotifications({
+      env,
+      booking: freshBooking,
+      siteOrigin,
+      rawManageToken,
+      eventKind: 'confirmed'
+    }).then(async outcome => {
+      await db
+        .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+        .bind(outcome.status, new Date().toISOString(), freshBooking.id)
+        .run();
+    });
+
+    const awaited = scheduleBackground(ctx, emailTask);
+    if (awaited) await awaited;
+  }
+
+  return freshBooking;
+}
+
+async function checkSlotOverlapInDb(db, bookingId, startUtc, endUtc, bufferMinutes, nowIso) {
+  const startMs = Date.parse(startUtc);
+  const endMs = Date.parse(endUtc);
+  const bufMs = Math.max(0, bufferMinutes) * 60_000;
+  const expandedStartIso = new Date(startMs - bufMs).toISOString();
+  const expandedEndIso = new Date(endMs + bufMs).toISOString();
+
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS cnt
+       FROM bookings
+       WHERE id != ?1
+         AND start_utc < ?2
+         AND end_utc > ?3
+         AND (
+           status = 'confirmed'
+           OR (status = 'pending_payment' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?4)
+         )`
+    )
+    .bind(bookingId, expandedEndIso, expandedStartIso, nowIso)
+    .first();
+
+  return Number(row?.cnt || 0) > 0;
+}
+
+async function authenticatePractitioner(request, env) {
+  const secret = String(env?.PRACTITIONER_SECRET || '').trim();
+  if (!secret) {
+    return { ok: false, status: 503, error: 'PRACTITIONER_SECRET is not configured on this Worker.' };
+  }
+  const auth = request.headers.get('Authorization') || '';
+  const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
+  if (!match) {
+    return { ok: false, status: 401, error: 'Missing Bearer authorization token.' };
+  }
+  const valid = await timingSafeEqualStrings(match[1].trim(), secret);
+  if (!valid) {
+    return { ok: false, status: 403, error: 'Invalid practitioner token.' };
+  }
+  return { ok: true };
+}
+
+export async function handleApiRequest(request, env, ctx = null) {
+  const url = new URL(request.url);
+  const pathname = url.pathname.replace(/\/+$/, '') || '/';
+  const method = request.method.toUpperCase();
+  const db = env?.DB;
+
+  try {
+    // 0. GET /api/og (Dynamic Satori Swiss Monograph OpenGraph SVG Card)
+    if ((pathname === '/api/og' || pathname === '/api/og.svg') && method === 'GET') {
+      return await handleOgImageRequest(request, env);
+    }
+
+    // 1. GET /api/config
+    if (pathname === '/api/config' && method === 'GET') {
+      const stripeReady = isStripeConfigured(env);
+      const protonSynced = Boolean(String(env?.PROTON_ICS_URL || '').trim());
+      const matrixCfg = getMatrixConfig(env);
+      return jsonResponse({
+        practiceName: PRACTICE_CONFIG.practiceName,
+        subtitle: PRACTICE_CONFIG.subtitle,
+        currency: PRACTICE_CONFIG.currency,
+        timezone: PRACTICE_CONFIG.timezone,
+        publicLocationLabel: PRACTICE_CONFIG.publicLocationLabel,
+        policySummary: PRACTICE_CONFIG.policySummary,
+        schedule: {
+          bufferMinutes: PRACTICE_CONFIG.schedule.bufferMinutes,
+          minNoticeHours: PRACTICE_CONFIG.schedule.minNoticeHours,
+          rescheduleWindowHours: PRACTICE_CONFIG.schedule.rescheduleWindowHours,
+          holdDurationMinutes: PRACTICE_CONFIG.schedule.holdDurationMinutes,
+          horizonDays: PRACTICE_CONFIG.schedule.horizonDays
+        },
+        modes: Object.values(PRACTICE_CONFIG.modes),
+        sessions: PRACTICE_CONFIG.sessions,
+        payment: {
+          mode: stripeReady ? 'stripe' : 'request',
+          stripePublishableKey: stripeReady ? String(env.STRIPE_PUBLISHABLE_KEY).trim() : null
+        },
+        calendar: {
+          protonFeedConfigured: protonSynced
+        },
+        matrix: {
+          enabled: true,
+          mode: matrixCfg.isLive ? 'matrix_live' : 'edge_sandbox',
+          homeserver: matrixCfg.homeserver,
+          requiresSanctuaryPasscode: Boolean(matrixCfg.sanctuaryPasscode)
+        }
+      });
+    }
+
+    // Synthesized Tibetan Singing-Bowl & Ngakso Harmonic WAV Audio Reference
+    if (pathname === '/api/matrix/demo-audio.wav' && method === 'GET') {
+      const wavBytes = generateNgaksoDemoWav();
+      return new Response(wavBytes, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/wav',
+          'Cache-Control': 'public, max-age=86400',
+          'X-Content-Type-Options': 'nosniff'
+        }
+      });
+    }
+
+    // Matrix Media (mxc://) Secure Worker Proxy
+    if (pathname === '/api/matrix/media' && method === 'GET') {
+      const mxcUri = url.searchParams.get('mxc') || '';
+      return proxyMatrixMedia(env, mxcUri);
+    }
+
+    if (!db) {
+      return jsonResponse({ error: 'Booking database binding (DB) is unavailable.' }, 503);
+    }
+
+    await ensureMatrixTables(db);
+
+    // 2. GET /api/availability?session=initial&mode=online&month=YYYY-MM
+    if (pathname === '/api/availability' && method === 'GET') {
+      await syncControlRoomCommands(db, env);
+      const sessionId = url.searchParams.get('session') || 'initial';
+      const mode = url.searchParams.get('mode') || 'online';
+      const nowMs = Date.now();
+
+      const defaultMonth = new Intl.DateTimeFormat('en-CA', {
+        timeZone: PRACTICE_CONFIG.timezone,
+        year: 'numeric',
+        month: '2-digit'
+      }).format(new Date(nowMs));
+      const monthStr = url.searchParams.get('month') || defaultMonth;
+
+      if (!getSessionById(sessionId) || !getModeById(mode)) {
+        return jsonResponse({ error: 'Invalid session or setting parameter.' }, 400);
+      }
+      const mMatch = /^(\d{4})-(\d{2})$/.exec(monthStr);
+      if (!mMatch) {
+        return jsonResponse({ error: 'Month parameter must be YYYY-MM.' }, 400);
+      }
+
+      let excludeBookingId = null;
+      const excludeToken = url.searchParams.get('manageToken');
+      if (excludeToken) {
+        const tokenHash = await sha256Hex(excludeToken);
+        const existing = await db
+          .prepare(`SELECT id FROM bookings WHERE manage_token_hash = ?1 AND status = 'confirmed'`)
+          .bind(tokenHash)
+          .first();
+        if (existing?.id) excludeBookingId = existing.id;
+      }
+
+      const year = Number(mMatch[1]);
+      const month = Number(mMatch[2]);
+      const rangeStartMs = zonedDateTimeToUtcMs(year, month, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) - 86_400_000;
+      const rangeEndMs = zonedDateTimeToUtcMs(year, month + 1, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) + 86_400_000;
+
+      const [protonResult, dbBusy] = await Promise.all([
+        fetchProtonBusyWindows(env?.PROTON_ICS_URL, rangeStartMs, rangeEndMs, PRACTICE_CONFIG.timezone),
+        fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs, excludeBookingId)
+      ]);
+
+      const availability = computeMonthSlots({
+        sessionId,
+        mode,
+        monthStr,
+        nowMs,
+        protonBusy: protonResult.busy,
+        dbBusy
+      });
+
+      return jsonResponse({
+        ...availability,
+        calendarSource: protonResult.source
+      });
+    }
+
+    // 3. POST /api/bookings/intent
+    if (pathname === '/api/bookings/intent' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const session = getSessionById(body.sessionId);
+      const modeCfg = getModeById(body.mode);
+      if (!session || !modeCfg) {
+        return jsonResponse({ error: 'Please select a valid session and setting.' }, 400);
+      }
+
+      const startUtc = String(body.startUtc || '').trim();
+      const startMs = Date.parse(startUtc);
+      if (!Number.isFinite(startMs)) {
+        return jsonResponse({ error: 'Please select a valid session date and time.' }, 400);
+      }
+
+      const clientName = String(body.clientName || '').trim().slice(0, 120);
+      const clientEmail = String(body.clientEmail || '').trim().toLowerCase().slice(0, 254);
+      const clientPhone = String(body.clientPhone || '').trim().slice(0, 60);
+      const intakeIntention = String(body.intakeIntention || '').trim().slice(0, 4000);
+      const intakeCareNotes = String(body.intakeCareNotes || '').trim().slice(0, 4000);
+      const clientTimezone = isValidTimeZone(body.clientTimezone)
+        ? body.clientTimezone
+        : PRACTICE_CONFIG.timezone;
+
+      if (clientName.length < 2) {
+        return jsonResponse({ error: 'Please share your name.' }, 400);
+      }
+      if (!isValidEmail(clientEmail)) {
+        return jsonResponse({ error: 'Please enter a valid email address for your confirmation and calendar invite.' }, 400);
+      }
+      if (intakeIntention.length < 4) {
+        return jsonResponse({ error: 'Please share a few words about what is bringing you in.' }, 400);
+      }
+      if (body.agreedPolicy !== true) {
+        return jsonResponse({ error: 'Please confirm the practice agreement and 24-hour rescheduling boundary.' }, 400);
+      }
+
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+
+      // Clean up stale expired holds lazily
+      await db
+        .prepare(
+          `UPDATE bookings
+           SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
+           WHERE status = 'pending_payment' AND hold_expires_at IS NOT NULL AND hold_expires_at <= ?1`
+        )
+        .bind(nowIso)
+        .run();
+
+      const rangeStartMs = startMs - 48 * 3_600_000;
+      const rangeEndMs = startMs + 48 * 3_600_000;
+      const [protonResult, dbBusy] = await Promise.all([
+        fetchProtonBusyWindows(env?.PROTON_ICS_URL, rangeStartMs, rangeEndMs, PRACTICE_CONFIG.timezone),
+        fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs)
+      ]);
+
+      const check = verifyCandidateSlot({
+        sessionId: session.id,
+        mode: modeCfg.id,
+        startUtc,
+        nowMs,
+        protonBusy: protonResult.busy,
+        dbBusy
+      });
+      if (!check.ok) {
+        return jsonResponse({ error: check.reason }, 409);
+      }
+
+      const bookingId = crypto.randomUUID();
+      const referenceCode = generateReferenceCode();
+      const icsUid = `${bookingId}@meniscus.space`;
+      const rawManageToken = generateSecureToken(24);
+      const manageTokenHash = await sha256Hex(rawManageToken);
+      const holdExpiresAt = new Date(
+        nowMs + PRACTICE_CONFIG.schedule.holdDurationMinutes * 60_000
+      ).toISOString();
+
+      const draftBooking = {
+        id: bookingId,
+        referenceCode,
+        clientEmail,
+        mode: modeCfg.id,
+        startUtc: check.slot.startUtc,
+        endUtc: check.slot.endUtc,
+        rawManageToken
+      };
+
+      await db
+        .prepare(
+          `INSERT INTO bookings (
+            id, reference_code, ics_uid, ics_sequence,
+            session_id, session_title, mode, duration_minutes, buffer_minutes,
+            amount_cents, currency, start_utc, end_utc, client_timezone,
+            client_name, client_email, client_phone, intake_intention, intake_care_notes,
+            agreed_policy_at, status, hold_expires_at, payment_provider, payment_intent_id,
+            manage_token_hash, email_delivery_status, created_at, updated_at
+          ) VALUES (
+            ?1, ?2, ?3, 0,
+            ?4, ?5, ?6, ?7, ?8,
+            ?9, ?10, ?11, ?12, ?13,
+            ?14, ?15, ?16, ?17, ?18,
+            ?19, 'pending_payment', ?20, ?21, NULL,
+            ?22, 'pending', ?19, ?19
+          )`
+        )
+        .bind(
+          bookingId,
+          referenceCode,
+          icsUid,
+          session.id,
+          session.title,
+          modeCfg.id,
+          session.durationMinutes,
+          PRACTICE_CONFIG.schedule.bufferMinutes,
+          session.amountCents,
+          PRACTICE_CONFIG.currency,
+          check.slot.startUtc,
+          check.slot.endUtc,
+          clientTimezone,
+          clientName,
+          clientEmail,
+          clientPhone,
+          intakeIntention,
+          intakeCareNotes,
+          nowIso,
+          holdExpiresAt,
+          isStripeConfigured(env) ? 'stripe' : 'request',
+          manageTokenHash
+        )
+        .run();
+
+      // Post-insert race check so two simultaneous requests can never double-hold the same window
+      const raced = await checkSlotOverlapInDb(
+        db,
+        bookingId,
+        check.slot.startUtc,
+        check.slot.endUtc,
+        PRACTICE_CONFIG.schedule.bufferMinutes,
+        nowIso
+      );
+      if (raced) {
+        await db.prepare(`DELETE FROM bookings WHERE id = ?1`).bind(bookingId).run();
+        return jsonResponse({ error: 'That time was just claimed moments ago. Please choose another opening.' }, 409);
+      }
+
+      let paymentIntent;
+      try {
+        paymentIntent = await createBookingPaymentIntent({
+          env,
+          booking: draftBooking,
+          session
+        });
+      } catch (stripeErr) {
+        await db.prepare(`DELETE FROM bookings WHERE id = ?1`).bind(bookingId).run();
+        throw stripeErr;
+      }
+
+      await db
+        .prepare(
+          `UPDATE bookings
+           SET payment_provider = ?1, payment_intent_id = ?2, updated_at = ?3
+           WHERE id = ?4`
+        )
+        .bind(paymentIntent.provider, paymentIntent.paymentIntentId, new Date().toISOString(), bookingId)
+        .run();
+
+      return jsonResponse({
+        bookingId,
+        referenceCode,
+        holdExpiresAt,
+        amountCents: session.amountCents,
+        priceFormatted: session.priceFormatted,
+        currency: PRACTICE_CONFIG.currency,
+        paymentMode: paymentIntent.provider,
+        paymentIntentId: paymentIntent.paymentIntentId,
+        clientSecret: paymentIntent.clientSecret,
+        manageToken: rawManageToken
+      }, 201);
+    }
+
+    // 4. POST /api/bookings/confirm
+    if (pathname === '/api/bookings/confirm' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const bookingId = String(body.bookingId || '').trim();
+      const paymentIntentId = String(body.paymentIntentId || '').trim();
+      const rawManageToken = String(body.manageToken || '').trim();
+
+      if (!bookingId || !rawManageToken) {
+        return jsonResponse({ error: 'Missing booking confirmation credentials.' }, 400);
+      }
+
+      const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(bookingId).first();
+      if (!booking) {
+        return jsonResponse({ error: 'Booking record not found.' }, 404);
+      }
+
+      const providedHash = await sha256Hex(rawManageToken);
+      const validToken = await timingSafeEqualStrings(providedHash, booking.manage_token_hash || '');
+      if (!validToken) {
+        return jsonResponse({ error: 'Invalid booking confirmation token.' }, 403);
+      }
+
+      const siteOrigin = getSiteOrigin(request, env);
+
+      if (booking.status === 'confirmed') {
+        return jsonResponse({
+          booking: serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken)
+        });
+      }
+      if (booking.status === 'cancelled') {
+        return jsonResponse({ error: 'This reservation hold expired before payment completed. Please select a new time.' }, 409);
+      }
+
+      const requestedMethod = String(body.paymentMethod || '').trim().toLowerCase();
+
+      if (booking.payment_provider === 'stripe' && requestedMethod !== 'interac' && requestedMethod !== 'request') {
+        const piToVerify = paymentIntentId || booking.payment_intent_id;
+        if (!piToVerify || piToVerify !== booking.payment_intent_id) {
+          return jsonResponse({ error: 'PaymentIntent mismatch.' }, 400);
+        }
+        const stripePi = await retrieveStripePaymentIntent(env, piToVerify);
+        if (stripePi.status !== 'succeeded') {
+          return jsonResponse(
+            { error: `Payment has not settled yet (status: ${stripePi.status}).` },
+            402
+          );
+        }
+      } else {
+        // Request-to-Book / Interac e-Transfer mode: ensure hold has not expired
+        if (booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now()) {
+          await db
+            .prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`)
+            .bind(booking.id)
+            .run();
+          return jsonResponse({ error: 'Reservation hold expired. Please select a fresh time.' }, 409);
+        }
+        const nextProvider = requestedMethod === 'interac' ? 'interac' : 'request';
+        if (booking.payment_provider !== nextProvider) {
+          await db
+            .prepare(`UPDATE bookings SET payment_provider = ?1, updated_at = ?2 WHERE id = ?3`)
+            .bind(nextProvider, new Date().toISOString(), booking.id)
+            .run();
+          booking.payment_provider = nextProvider;
+        }
+      }
+
+      const confirmed = await finalizeBookingConfirmation({
+        db,
+        env,
+        ctx,
+        booking,
+        siteOrigin,
+        rawManageToken,
+        diagnosisSummary: body.diagnosisSummary || null
+      });
+
+      const thread = await ensureBookingMatrixThread({
+        db,
+        env,
+        booking: confirmed,
+        rawManageToken,
+        diagnosisSummary: body.diagnosisSummary || null
+      });
+      const matrixState = await loadSerializedThreadState(db, env, thread, rawManageToken);
+
+      return jsonResponse({
+        booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken),
+        matrix: matrixState
+      });
+    }
+
+    // 5. POST /api/webhooks/stripe
+    if (pathname === '/api/webhooks/stripe' && method === 'POST') {
+      const webhookSecret = String(env?.STRIPE_WEBHOOK_SECRET || '').trim();
+      if (!webhookSecret) {
+        return jsonResponse({ error: 'Webhook secret not configured.' }, 503);
+      }
+      const rawBody = await readBoundedBodyText(request, 256 * 1024);
+      const sigHeader = request.headers.get('Stripe-Signature') || '';
+      const validSig = await verifyStripeWebhookSignature(rawBody, sigHeader, webhookSecret);
+      if (!validSig) {
+        return jsonResponse({ error: 'Invalid Stripe webhook signature.' }, 400);
+      }
+
+      const event = JSON.parse(rawBody);
+      const pi = event?.data?.object;
+      const bookingId = pi?.metadata?.booking_id;
+
+      if (event?.type === 'payment_intent.succeeded' && bookingId) {
+        const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(bookingId).first();
+        if (booking && booking.status === 'pending_payment') {
+          await finalizeBookingConfirmation({
+            db,
+            env,
+            ctx,
+            booking,
+            siteOrigin: getSiteOrigin(request, env),
+            rawManageToken: pi?.metadata?.manage_token || null
+          });
+        }
+      } else if (
+        (event?.type === 'payment_intent.canceled' || event?.type === 'payment_intent.payment_failed') &&
+        bookingId
+      ) {
+        await db
+          .prepare(
+            `UPDATE bookings
+             SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
+             WHERE id = ?2 AND status = 'pending_payment'`
+          )
+          .bind(new Date().toISOString(), bookingId)
+          .run();
+      }
+
+      return jsonResponse({ received: true });
+    }
+
+    // 6. GET /api/bookings/ics?token=...
+    if (pathname === '/api/bookings/ics' && method === 'GET') {
+      const rawToken = String(url.searchParams.get('token') || '').trim();
+      if (!rawToken) {
+        return jsonResponse({ error: 'Missing calendar token.' }, 400);
+      }
+      const tokenHash = await sha256Hex(rawToken);
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1`)
+        .bind(tokenHash)
+        .first();
+      if (!booking || booking.status === 'pending_payment') {
+        return jsonResponse({ error: 'Calendar invite not found.' }, 404);
+      }
+
+      const methodType = booking.status === 'cancelled' ? 'CANCEL' : 'REQUEST';
+      const artifact = buildBookingCalendarArtifact({
+        booking,
+        env,
+        siteOrigin: getSiteOrigin(request, env),
+        rawManageToken: rawToken,
+        method: methodType
+      });
+
+      return new Response(artifact.icsContent, {
+        status: 200,
+        headers: {
+          'Content-Type': `text/calendar; method=${methodType}; charset=utf-8`,
+          'Content-Disposition': `attachment; filename="meniscus-${booking.reference_code.toLowerCase()}.ics"`,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff'
+        }
+      });
+    }
+
+    // 7. GET /api/bookings/manage?token=...
+    if (pathname === '/api/bookings/manage' && method === 'GET') {
+      const rawToken = String(url.searchParams.get('token') || '').trim();
+      if (!rawToken) {
+        return jsonResponse({ error: 'Missing manage token.' }, 400);
+      }
+      const tokenHash = await sha256Hex(rawToken);
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+        .bind(tokenHash)
+        .first();
+      if (!booking) {
+        return jsonResponse({ error: 'Reservation link not recognized or no longer active.' }, 404);
+      }
+
+      const siteOrigin = getSiteOrigin(request, env);
+      const thread = await ensureBookingMatrixThread({
+        db,
+        env,
+        booking,
+        rawManageToken: rawToken
+      });
+      const matrixState = await loadSerializedThreadState(db, env, thread, rawToken);
+
+      return jsonResponse({
+        booking: serializeConfirmedBooking(booking, env, siteOrigin, rawToken),
+        matrix: matrixState
+      });
+    }
+
+    // 8. POST /api/bookings/reschedule
+    if (pathname === '/api/bookings/reschedule' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const rawToken = String(body.token || '').trim();
+      const newStartUtc = String(body.newStartUtc || '').trim();
+      if (!rawToken || !newStartUtc) {
+        return jsonResponse({ error: 'Missing reschedule token or target time.' }, 400);
+      }
+
+      const newStartMs = Date.parse(newStartUtc);
+      if (!Number.isFinite(newStartMs)) {
+        return jsonResponse({ error: 'Invalid target date and time.' }, 400);
+      }
+
+      const tokenHash = await sha256Hex(rawToken);
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1`)
+        .bind(tokenHash)
+        .first();
+      if (!booking || booking.status !== 'confirmed') {
+        return jsonResponse({ error: 'Only active confirmed sessions can be rescheduled.' }, 404);
+      }
+
+      const nowMs = Date.now();
+      const cutoffMs =
+        Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+      if (nowMs > cutoffMs) {
+        return jsonResponse(
+          {
+            error: `Self-serve rescheduling closes ${PRACTICE_CONFIG.schedule.rescheduleWindowHours} hours before a session begins. Please reach out directly if something urgent arose.`
+          },
+          409
+        );
+      }
+
+      if (new Date(newStartMs).toISOString() === booking.start_utc) {
+        return jsonResponse({ error: 'Please select a different time from your current reservation.' }, 400);
+      }
+
+      const rangeStartMs = newStartMs - 48 * 3_600_000;
+      const rangeEndMs = newStartMs + 48 * 3_600_000;
+      const [protonResult, dbBusy] = await Promise.all([
+        fetchProtonBusyWindows(env?.PROTON_ICS_URL, rangeStartMs, rangeEndMs, PRACTICE_CONFIG.timezone),
+        fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs, booking.id)
+      ]);
+
+      const check = verifyCandidateSlot({
+        sessionId: booking.session_id,
+        mode: booking.mode,
+        startUtc: newStartUtc,
+        nowMs,
+        protonBusy: protonResult.busy,
+        dbBusy
+      });
+      if (!check.ok) {
+        return jsonResponse({ error: check.reason }, 409);
+      }
+
+      const nowIso = new Date(nowMs).toISOString();
+      const nextSeq = Number(booking.ics_sequence || 0) + 1;
+      const clientTz = isValidTimeZone(body.clientTimezone)
+        ? body.clientTimezone
+        : booking.client_timezone;
+
+      await db
+        .prepare(
+          `UPDATE bookings
+           SET start_utc = ?1,
+               end_utc = ?2,
+               ics_sequence = ?3,
+               client_timezone = ?4,
+               updated_at = ?5
+           WHERE id = ?6 AND status = 'confirmed'`
+        )
+        .bind(check.slot.startUtc, check.slot.endUtc, nextSeq, clientTz, nowIso, booking.id)
+        .run();
+
+      const updatedBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const siteOrigin = getSiteOrigin(request, env);
+
+      const emailTask = sendBookingNotifications({
+        env,
+        booking: updatedBooking,
+        siteOrigin,
+        rawManageToken: rawToken,
+        eventKind: 'rescheduled'
+      }).then(async outcome => {
+        await db
+          .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+          .bind(outcome.status, new Date().toISOString(), updatedBooking.id)
+          .run();
+      });
+
+      const awaited = scheduleBackground(ctx, emailTask);
+      if (awaited) await awaited;
+
+      return jsonResponse({
+        booking: serializeConfirmedBooking(updatedBooking, env, siteOrigin, rawToken)
+      });
+    }
+
+    // 9. POST /api/inquiries (Row 02 Correspondence inside 03 Booking)
+    if (pathname === '/api/inquiries' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const senderName = String(body.name || '').trim().slice(0, 120);
+      const senderEmail = String(body.email || '').trim().toLowerCase().slice(0, 254);
+      const message = String(body.message || '').trim().slice(0, 4000);
+
+      if (message.length < 3) {
+        return jsonResponse({ error: 'Write a few words first.' }, 400);
+      }
+      if (senderEmail && !isValidEmail(senderEmail)) {
+        return jsonResponse({ error: 'Please check your reply email address.' }, 400);
+      }
+
+      const id = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+      await db
+        .prepare(
+          `INSERT INTO inquiries (id, sender_name, sender_email, message, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5)`
+        )
+        .bind(id, senderName, senderEmail, message, createdAt)
+        .run();
+
+      const { thread, rawToken } = await createInquiryMatrixThread({
+        db,
+        env,
+        inquiryId: id,
+        senderName,
+        senderEmail,
+        message
+      });
+      const matrixState = await loadSerializedThreadState(db, env, thread, rawToken);
+
+      const mailTask = sendInquiryNotification({
+        env,
+        senderName,
+        senderEmail,
+        message
+      });
+      const awaited = scheduleBackground(ctx, mailTask);
+      if (awaited) await awaited;
+
+      const siteOrigin = getSiteOrigin(request, env);
+      return jsonResponse({
+        ok: true,
+        id,
+        createdAt,
+        inquiryToken: rawToken,
+        inquiryUrl: `${siteOrigin}/#inquiry?token=${encodeURIComponent(rawToken)}`,
+        matrix: matrixState
+      }, 201);
+    }
+
+    // 9b. Matrix UI Wrapper Endpoints:
+    // GET /api/matrix/sanctuary -> Live 04 Sanctuary / Specimen 05 Nejang Circle Feed, Audio & Prescriptions
+    if (pathname === '/api/matrix/sanctuary' && method === 'GET') {
+      const thread = await ensureSanctuaryThread(db, env);
+      const state = await loadSerializedThreadState(db, env, thread, '');
+      return jsonResponse(state);
+    }
+
+    // POST /api/matrix/sanctuary/attune -> Seal Nature Codex Name & Post Check-in/Reflection into Matrix Sanctuary
+    if (pathname === '/api/matrix/sanctuary/attune' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const codexName = String(body.codexName || 'Quiet Moss').trim().slice(0, 80);
+      const elementKey = String(body.element || 'earth').trim().slice(0, 24);
+      const message = String(body.message || body.intention || '').trim().slice(0, 2000);
+      const passcode = String(body.passcode || '').trim();
+
+      const cfg = getMatrixConfig(env);
+      if (cfg.sanctuaryPasscode && passcode !== cfg.sanctuaryPasscode) {
+        return jsonResponse({ error: 'Please enter the Sanctuary passcode to post into the circle.' }, 403);
+      }
+
+      const thread = await ensureSanctuaryThread(db, env);
+      const formattedBody = message
+        ? `[${elementKey.toUpperCase()}] ${message}`
+        : `Attuned to the circle as ${codexName} (${elementKey}).`;
+
+      await postMessageToMatrixThread({
+        db,
+        env,
+        thread,
+        senderRole: 'member',
+        senderName: codexName,
+        body: formattedBody
+      });
+
+      const state = await loadSerializedThreadState(db, env, thread, '');
+      return jsonResponse(state, 201);
+    }
+
+    // GET /api/matrix/thread?channel=booking|inquiry&token=...
+    if (pathname === '/api/matrix/thread' && method === 'GET') {
+      const rawToken = String(url.searchParams.get('token') || '').trim();
+      const channel = String(url.searchParams.get('channel') || 'booking').trim();
+      if (!rawToken) {
+        return jsonResponse({ error: 'Missing Matrix thread token.' }, 400);
+      }
+      const tokenHash = await sha256Hex(rawToken);
+      let thread = await db
+        .prepare(`SELECT * FROM matrix_threads WHERE token_hash = ?1`)
+        .bind(tokenHash)
+        .first();
+
+      if (!thread && channel === 'booking') {
+        const booking = await db
+          .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+          .bind(tokenHash)
+          .first();
+        if (booking) {
+          thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken: rawToken });
+        }
+      }
+
+      if (!thread) {
+        return jsonResponse({ error: 'Sanctuary thread not found.' }, 404);
+      }
+
+      const state = await loadSerializedThreadState(db, env, thread, rawToken);
+      return jsonResponse(state);
+    }
+
+    // POST /api/matrix/thread/message -> Send a message from 1:1 Client Sanctuary (#manage) or 02 Correspondence
+    if (pathname === '/api/matrix/thread/message' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const rawToken = String(body.token || '').trim();
+      const message = String(body.message || '').trim().slice(0, 4000);
+      const senderName = String(body.senderName || '').trim().slice(0, 120);
+
+      if (!rawToken) {
+        return jsonResponse({ error: 'Missing thread token.' }, 400);
+      }
+      if (message.length < 1) {
+        return jsonResponse({ error: 'Please write a message first.' }, 400);
+      }
+
+      const tokenHash = await sha256Hex(rawToken);
+      let thread = await db
+        .prepare(`SELECT * FROM matrix_threads WHERE token_hash = ?1`)
+        .bind(tokenHash)
+        .first();
+
+      if (!thread) {
+        const booking = await db
+          .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+          .bind(tokenHash)
+          .first();
+        if (booking) {
+          thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken: rawToken });
+        }
+      }
+
+      if (!thread) {
+        return jsonResponse({ error: 'Sanctuary thread not found.' }, 404);
+      }
+
+      await postMessageToMatrixThread({
+        db,
+        env,
+        thread,
+        senderRole: 'client',
+        senderName: senderName || thread.participant_name || 'Client',
+        body: message
+      });
+
+      const state = await loadSerializedThreadState(db, env, thread, rawToken);
+      return jsonResponse(state, 201);
+    }
+
+    // POST /api/matrix/connect-id -> Optional: Connect personal @user:matrix.org ID for direct Element room invite
+    if (pathname === '/api/matrix/connect-id' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const matrixUserId = String(body.matrixUserId || '').trim();
+      const channel = String(body.channel || 'sanctuary').trim();
+      const rawToken = String(body.token || '').trim();
+
+      let thread = null;
+      if (channel === 'sanctuary') {
+        thread = await ensureSanctuaryThread(db, env);
+      } else if (rawToken) {
+        const tokenHash = await sha256Hex(rawToken);
+        thread = await db
+          .prepare(`SELECT * FROM matrix_threads WHERE token_hash = ?1`)
+          .bind(tokenHash)
+          .first();
+      }
+
+      if (!thread) {
+        return jsonResponse({ error: 'Could not locate Sanctuary thread to connect Matrix ID.' }, 404);
+      }
+
+      const connected = await connectClientMatrixId({
+        db,
+        env,
+        thread,
+        matrixUserId
+      });
+      const state = await loadSerializedThreadState(db, env, connected.thread, rawToken);
+
+      return jsonResponse({
+        ok: true,
+        matrixUserId: connected.matrixUserId,
+        dedicatedRoomId: connected.dedicatedRoomId,
+        inviteMode: connected.inviteMode,
+        matrix: state
+      });
+    }
+
+    // POST /api/matrix/simulate-element -> Practitioner Element reply simulator (!rx, audio drops, !block YYYY-MM-DD)
+    if (pathname === '/api/matrix/simulate-element' && method === 'POST') {
+      const isLocalHost = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+      if (!isLocalHost) {
+        const auth = await authenticatePractitioner(request, env);
+        if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+      }
+
+      const body = await readJsonBody(request);
+      const rawToken = String(body.token || '').trim();
+      const channel = String(body.channel || (rawToken ? 'token' : 'sanctuary')).trim();
+      const message = String(body.message || '').trim();
+      const includeAudio = Boolean(body.includeAudio);
+
+      let thread = null;
+      if (rawToken) {
+        const tokenHash = await sha256Hex(rawToken);
+        thread = await db
+          .prepare(`SELECT * FROM matrix_threads WHERE token_hash = ?1`)
+          .bind(tokenHash)
+          .first();
+      }
+      if (!thread || channel === 'sanctuary') {
+        thread = await ensureSanctuaryThread(db, env);
+      }
+
+      const outcome = await postMessageToMatrixThread({
+        db,
+        env,
+        thread,
+        senderRole: 'practitioner',
+        senderName: PRACTICE_CONFIG.practitionerName,
+        body: message,
+        mediaUrl: includeAudio ? '/api/matrix/demo-audio.wav' : '',
+        mediaMime: includeAudio ? 'audio/wav' : '',
+        mediaDurationMs: includeAudio ? 4000 : 0
+      });
+
+      const state = await loadSerializedThreadState(db, env, thread, rawToken);
+      return jsonResponse({
+        ok: true,
+        commandResult: outcome.commandResult || null,
+        matrix: state
+      });
+    }
+
+    // 10. Practitioner Secret-Token Endpoints: GET /api/practitioner/bookings & POST /api/practitioner/bookings/cancel
+    if (pathname === '/api/practitioner/bookings' && method === 'GET') {
+      const auth = await authenticatePractitioner(request, env);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+
+      const statusFilter = url.searchParams.get('status') || 'confirmed';
+      const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+
+      const rows = await db
+        .prepare(
+          `SELECT
+             id, reference_code, session_id, session_title, mode,
+             duration_minutes, amount_cents, currency, start_utc, end_utc,
+             client_timezone, client_name, client_email, client_phone,
+             intake_intention, intake_care_notes, status, payment_provider,
+             email_delivery_status, created_at, updated_at
+           FROM bookings
+           WHERE (?1 = 'all' OR status = ?1)
+           ORDER BY start_utc ASC
+           LIMIT ?2`
+        )
+        .bind(statusFilter, limit)
+        .all();
+
+      const inquiries = await db
+        .prepare(`SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 30`)
+        .all();
+
+      return jsonResponse({
+        practiceTimezone: PRACTICE_CONFIG.timezone,
+        bookings: rows?.results || [],
+        inquiries: inquiries?.results || []
+      });
+    }
+
+    if (pathname === '/api/practitioner/bookings/cancel' && method === 'POST') {
+      const auth = await authenticatePractitioner(request, env);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+
+      const body = await readJsonBody(request);
+      const referenceOrId = String(body.bookingId || body.referenceCode || '').trim();
+      if (!referenceOrId) {
+        return jsonResponse({ error: 'Provide bookingId or referenceCode.' }, 400);
+      }
+
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1 OR reference_code = ?1`)
+        .bind(referenceOrId)
+        .first();
+      if (!booking) {
+        return jsonResponse({ error: 'Booking not found.' }, 404);
+      }
+
+      const nextSeq = Number(booking.ics_sequence || 0) + 1;
+      await db
+        .prepare(
+          `UPDATE bookings
+           SET status = 'cancelled', ics_sequence = ?1, hold_expires_at = NULL, updated_at = ?2
+           WHERE id = ?3`
+        )
+        .bind(nextSeq, new Date().toISOString(), booking.id)
+        .run();
+
+      const cancelled = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const cancelTask = sendBookingNotifications({
+        env,
+        booking: cancelled,
+        siteOrigin: getSiteOrigin(request, env),
+        rawManageToken: null,
+        eventKind: 'cancelled'
+      });
+      const awaited = scheduleBackground(ctx, cancelTask);
+      if (awaited) await awaited;
+
+      return jsonResponse({ ok: true, referenceCode: cancelled.reference_code, status: cancelled.status });
+    }
+
+    return jsonResponse({ error: 'API route not found.' }, 404);
+  } catch (err) {
+    const status = err?.status || 500;
+    console.error(
+      JSON.stringify({
+        event: 'api_error',
+        path: pathname,
+        method,
+        status,
+        message: err?.message || String(err)
+      })
+    );
+    return jsonResponse(
+      { error: status < 500 ? err.message : err?.message || 'Internal booking service error.' },
+      status
+    );
+  }
+}

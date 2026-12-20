@@ -1,0 +1,24 @@
+{
+  "name": "meniscus-landing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs",
+    "build": "cf build",
+    "deploy": "cf deploy --prebuilt --mode production",
+    "deploy:secrets": "cf deploy --prebuilt --mode production --secrets-file .dev.vars",
+    "matrix:bootstrap": "node scripts/matrix-bootstrap.mjs",
+    "check": "node --check app.js && node --check server.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0-beta.v.17",
+    "cf": "^0.15.0",
+    "vite": "^8.3.8"
+  },
+  "dependencies": {
+    "number-flow": "^0.6.2",
+    "satori": "^0.63.2"
+  }
+}

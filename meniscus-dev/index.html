@@ -1,0 +1,782 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1019">
+<meta name="description" content="Meniscus Dev — Full-spectrum web engineering, custom WebGL shaders, sovereign edge infrastructure, and bespoke sites for studios, artists, and practitioners.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Meniscus Dev">
+<meta property="og:title" content="Meniscus / Dev · Full-spectrum web engineering & interactive systems">
+<meta property="og:description" content="Software built with quiet precision. Edge web apps, bespoke artist & practitioner sites, real-time GLSL shaders, and sovereign software architecture.">
+<meta property="og:url" content="https://dev.meniscus.space">
+<meta property="og:image" content="https://dev.meniscus.space/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Meniscus / Dev · Full-spectrum web engineering & interactive systems">
+<meta name="twitter:description" content="Software built with quiet precision. Edge web apps, bespoke artist & practitioner sites, real-time GLSL shaders, and sovereign software architecture.">
+<meta name="twitter:image" content="https://dev.meniscus.space/og.png">
+<link rel="canonical" href="https://dev.meniscus.space/">
+<title>Meniscus / Dev · Full-spectrum web engineering &amp; interactive systems</title>
+<link rel="icon" href="surface.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"ProfessionalService","name":"Meniscus / dev","url":"https://dev.meniscus.space/","description":"Independent full-spectrum web engineering studio spanning custom WebGL shaders, Swiss-grid editorial websites, Cloudflare edge applications, Rust & TypeScript backends, and sovereign AI tools.","email":"mailto:hello@meniscus.space","sameAs":["https://github.com/elura172","https://meniscus.space/"]}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500&family=Martian+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="modulepreload" href="meniscus-shader.js">
+<link rel="modulepreload" href="studio.config.js">
+<link rel="stylesheet" href="style.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<a class="skip-link" href="#stage-main">Skip to main content</a>
+<div class="surface-frame" aria-hidden="true"><canvas id="surface"></canvas></div>
+
+<div class="page">
+  <header class="masthead grid">
+    <h1>
+      <a class="masthead-mark" href="/" data-surface-home aria-label="Meniscus Dev, return to surface">
+        <img src="masthead-mark.svg" width="89" height="89" alt="" decoding="async">
+      </a>
+    </h1>
+    <div class="masthead-meta">
+      <div class="practice-block">
+        <p class="practice">Meniscus <span class="practice-slash">/ dev</span></p>
+        <p class="practice-sub">Full-spectrum web engineering, interactive shaders &amp; sovereign systems</p>
+      </div>
+      <div class="masthead-right">
+        <button type="button" id="horizon-datum" class="horizon-datum" aria-label="Pulse optical surface">
+          <span class="datum-rule" aria-hidden="true"></span>
+          <span class="datum-label">dev.meniscus.space · φ 1.618</span>
+        </button>
+        <a class="sibling-link" href="https://meniscus.space" rel="noopener">Index ↗</a>
+        <a class="sibling-link" href="https://air.meniscus.space" rel="noopener">Air ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="stage-main" class="directory grid" tabindex="-1">
+    <div class="directory-label">
+      <nav class="index-links" aria-label="Main navigation">
+        <span class="rail-indicator" aria-hidden="true"></span>
+        <a href="#work" data-dialog="work">
+          <span class="nav-idx">01</span>
+          <span class="nav-text">Work</span>
+        </a>
+        <a href="#capabilities" data-dialog="capabilities">
+          <span class="nav-idx">02</span>
+          <span class="nav-text">Capabilities</span>
+        </a>
+        <a href="#approach" data-dialog="approach">
+          <span class="nav-idx">03</span>
+          <span class="nav-text">Approach</span>
+        </a>
+        <a href="#inquire" data-dialog="inquire">
+          <span class="nav-idx">04</span>
+          <span class="nav-text">Inquire</span>
+        </a>
+      </nav>
+
+      <aside class="rail-status" aria-label="Studio availability">
+        <span class="status-pill"><span class="status-dot" aria-hidden="true"></span>Open for select projects</span>
+        <span class="rail-meta" id="rail-clock">ET · Remote worldwide</span>
+      </aside>
+    </div>
+
+    <!-- 00 · Open Optical Surface Epigraph -->
+    <section id="surface-epigraph" class="surface-epigraph" aria-label="Studio overview">
+      <p class="epigraph-kicker">00 / Full-Spectrum Web &amp; Systems Craft</p>
+      <h2 class="epigraph-statement">Software built with quiet precision.</h2>
+      <p class="epigraph-sub">
+        Independent engineering practice spanning custom WebGL shaders, Swiss-grid editorial websites, Cloudflare edge platforms, Rust &amp; TypeScript backends, and sovereign AI tools. Built end to end by one pair of hands in Eastern Time, collaborating quietly with founders, artists, and small studios worldwide.
+      </p>
+      <div class="epigraph-footline">
+        <a class="epigraph-enter" href="#work" data-dialog="work">
+          <span class="epigraph-enter-idx">01</span>
+          <span>Selected work</span>
+          <span class="epigraph-arrow" aria-hidden="true">→</span>
+        </a>
+        <span class="action-sep" aria-hidden="true">·</span>
+        <a class="epigraph-enter" href="#capabilities" data-dialog="capabilities">
+          <span class="epigraph-enter-idx">02</span>
+          <span>Capabilities</span>
+          <span class="epigraph-arrow" aria-hidden="true">→</span>
+        </a>
+        <span class="action-sep" aria-hidden="true">·</span>
+        <a class="epigraph-enter" href="#inquire" data-dialog="inquire">
+          <span class="epigraph-enter-idx">04</span>
+          <span>Start a project</span>
+          <span class="epigraph-arrow" aria-hidden="true">→</span>
+        </a>
+      </div>
+    </section>
+
+    <!-- 01 · Work Stage View -->
+    <section id="work-view" class="stage-view" aria-labelledby="work-title" hidden>
+      <div class="stage-header">
+        <h2 id="work-title" class="stage-kicker" tabindex="-1">01 / Work</h2>
+        <h3 class="stage-statement">Systems built to hold.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <!-- 01 · Meniscus Air -->
+        <article class="ledger-item is-expanded" data-study="refraction" role="listitem">
+          <button type="button" class="ledger-trigger" id="work-trig-1" aria-expanded="true" aria-controls="work-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Meniscus / air</span>
+            <span class="ledger-domain">Sovereign Booking Engine, GLSL Surface &amp; Self-Guided Room</span>
+            <span class="ledger-year">Live</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="work-panel-1" role="region" aria-labelledby="work-trig-1">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">
+                    A complete, zero-SaaS practitioner platform running on a single Cloudflare Worker: D1 SQLite availability ledger, request-to-book &amp; Stripe PaymentIntent checkout, Proton Calendar ICS busy-window sync, Cloudflare Email Service with RFC 5545 calendar invites, a self-guided interactive practice room, and a custom golden-ratio WebGL water shader.
+                  </p>
+                  <ul class="spec-tags" aria-label="Technologies">
+                    <li>Cloudflare Workers</li>
+                    <li>D1 SQLite</li>
+                    <li>Stripe</li>
+                    <li>WebGL / GLSL</li>
+                    <li>RFC 5545 ICS</li>
+                    <li>Cloudflare Email</li>
+                  </ul>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="https://air.meniscus.space" target="_blank" rel="noopener">Visit air.meniscus.space ↗</a>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <a class="text-link" href="#inquire" data-inquire-scope="fullstack">Build a sovereign system →</a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. I Edge refraction and Worker topology">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <line x1="8" y1="48" x2="172" y2="48" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.85" stroke-dasharray="2 3"/>
+                    <path class="meniscus-curve" d="M22 30 C 66 56, 114 56, 158 30" stroke="currentColor" stroke-width="0.95"/>
+                    <path d="M22 66 C 66 52, 114 52, 158 66" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.8"/>
+                    <line class="ray-in" x1="46" y1="14" x2="90" y2="49" stroke="var(--sig-edge)" stroke-width="1"/>
+                    <line class="ray-out" x1="90" y1="49" x2="142" y2="82" stroke="var(--sig-ui)" stroke-opacity="0.9" stroke-width="1"/>
+                    <circle cx="90" cy="49" r="2.4" fill="var(--sig-edge)"/>
+                    <line x1="90" y1="20" x2="90" y2="78" stroke="currentColor" stroke-opacity="0.18" stroke-width="0.8"/>
+                  </svg>
+                  <span class="plate-caption">Fig. I · Edge refraction topology</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 02 · Vibrant.U Wellness -->
+        <article class="ledger-item" data-study="archive" role="listitem">
+          <button type="button" class="ledger-trigger" id="work-trig-2" aria-expanded="false" aria-controls="work-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Vibrant.U Wellness</span>
+            <span class="ledger-domain">Holistic Studio Site, Client Portal &amp; Stripe Commerce</span>
+            <span class="ledger-year">Live</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="work-panel-2" role="region" aria-labelledby="work-trig-2">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">
+                    Full-stack studio website and private client/practitioner portal for holistic facial &amp; somatic care practitioner Lily Yan, built on <strong>Next.js 15</strong>, <strong>Neon Postgres</strong>, and <strong>Drizzle ORM</strong>. Includes passwordless magic-link portal auth, Stripe checkout &amp; webhooks for deposits, gift cards, packages, and shop orders, shared session notes &amp; home-care protocols, and custom breath-paced ambient canvas atmospheres.
+                  </p>
+                  <ul class="spec-tags" aria-label="Technologies">
+                    <li>Next.js 15 / React 19</li>
+                    <li>Neon Postgres</li>
+                    <li>Drizzle ORM</li>
+                    <li>Stripe Checkout</li>
+                    <li>Magic-Link Portal</li>
+                    <li>Tailwind v4</li>
+                  </ul>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="https://vibrantuwellness.com/" target="_blank" rel="noopener">Visit vibrantuwellness.com ↗</a>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <a class="text-link" href="#inquire" data-inquire-scope="website">Commission a studio platform →</a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. II Rising horizon and breath arc plate">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <line x1="18" y1="68" x2="162" y2="68" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.85"/>
+                    <g class="iso-outer">
+                      <path d="M 38 68 A 52 52 0 0 1 142 68" stroke="currentColor" stroke-opacity="0.28" stroke-width="0.8"/>
+                    </g>
+                    <g class="iso-mid">
+                      <path d="M 54 68 A 36 36 0 0 1 126 68" stroke="var(--sig-ai)" stroke-opacity="0.68" stroke-width="0.88"/>
+                    </g>
+                    <g class="iso-inner">
+                      <path d="M 70 68 A 20 20 0 0 1 110 68" stroke="var(--sig-rust)" stroke-width="0.98"/>
+                      <circle cx="90" cy="68" r="2.4" fill="var(--sig-rust)"/>
+                    </g>
+                  </svg>
+                  <span class="plate-caption">Fig. II · Rising horizon &amp; breath arc</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 03 · Heliophase -->
+        <article class="ledger-item" data-study="proportion" role="listitem">
+          <button type="button" class="ledger-trigger" id="work-trig-3" aria-expanded="false" aria-controls="work-panel-3">
+            <span class="ledger-idx">03</span>
+            <span class="ledger-title">Heliophase</span>
+            <span class="ledger-domain">Calendar-Native Biological Protocol Runtime &amp; Triage</span>
+            <span class="ledger-year">In dev</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="work-panel-3" role="region" aria-labelledby="work-trig-3">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">
+                    Deterministic protocol runtime and practitioner clinic triage console written in <strong>Rust</strong> (<code>axum</code> + <code>sqlx</code>) with a React/Vite interface. Features Git-style protocol forking, live RFC 5545 <code>.ics</code> subscription feeds, drift-aware schedule shifting, append-only adherence and apothecary supply ledgers, and Telegram webhook control loops.
+                  </p>
+                  <ul class="spec-tags" aria-label="Technologies">
+                    <li>Rust (Axum / SQLx)</li>
+                    <li>SQLite</li>
+                    <li>React / Vite</li>
+                    <li>RFC 5545 ICS</li>
+                    <li>Telegram Webhooks</li>
+                  </ul>
+                  <div class="specimen-cta">
+                    <span class="lineage-whisper">Private build · in development</span>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <a class="text-link" href="#inquire" data-inquire-scope="fullstack">Discuss backend &amp; protocol architecture →</a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. III Deterministic protocol phase spiral">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <rect x="26" y="10" width="124" height="76" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/>
+                    <line x1="102.6" y1="10" x2="102.6" y2="86" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
+                    <line x1="102.6" y1="57" x2="150" y2="57" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.8"/>
+                    <line x1="120.7" y1="57" x2="120.7" y2="86" stroke="currentColor" stroke-opacity="0.20" stroke-width="0.8"/>
+                    <path class="phi-spiral" pathLength="1" d="M26 86 A 76.6 76.6 0 0 1 102.6 10 A 47.4 47.4 0 0 1 150 57 A 29 29 0 0 1 120.7 86 A 18.1 18.1 0 0 1 102.6 67.9" stroke="var(--sig-rust)" stroke-width="1"/>
+                    <circle class="phi-eye" cx="102.6" cy="57" r="2.3" fill="var(--sig-rust)"/>
+                  </svg>
+                  <span class="plate-caption">Fig. III · Deterministic phase partition</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 04 · Troy Benoit Art -->
+        <article class="ledger-item" data-study="archive" role="listitem">
+          <button type="button" class="ledger-trigger" id="work-trig-4" aria-expanded="false" aria-controls="work-panel-4">
+            <span class="ledger-idx">04</span>
+            <span class="ledger-title">Troy Benoit Art</span>
+            <span class="ledger-domain">Artist Monograph, Collector Archive &amp; Optical Loupe</span>
+            <span class="ledger-year">Preview</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="work-panel-4" role="region" aria-labelledby="work-trig-4">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">
+                    Tactile digital monograph and living gallery built in <strong>Next.js</strong> and <strong>Sanity CMS</strong> for visual artist Troy Benoit. Engineered multi-level linework zoom (<code>1× / 1.35× / 1.75×</code>) for inspecting brushwork and screenprints, extracted natural palette swatches per artwork, permanent collector slugs, and private drop-club registration.
+                  </p>
+                  <ul class="spec-tags" aria-label="Technologies">
+                    <li>Next.js App Router</li>
+                    <li>Sanity CMS</li>
+                    <li>TypeScript</li>
+                    <li>Optical Zoom UI</li>
+                    <li>Editorial Typography</li>
+                  </ul>
+                  <div class="specimen-cta">
+                    <span class="lineage-whisper">Private client preview</span>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <a class="text-link" href="#inquire" data-inquire-scope="website">Commission an artist or studio site →</a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. IV Concentric optical loupe contour">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <g class="iso-outer">
+                      <ellipse cx="96" cy="48" rx="64" ry="32" transform="rotate(-9 96 48)" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
+                    </g>
+                    <g class="iso-mid">
+                      <ellipse cx="99" cy="48" rx="42" ry="20.5" transform="rotate(-9 99 48)" stroke="var(--sig-ui)" stroke-opacity="0.62" stroke-width="0.85"/>
+                    </g>
+                    <g class="iso-inner">
+                      <ellipse cx="102" cy="48" rx="21" ry="10.5" transform="rotate(-9 102 48)" stroke="var(--sig-edge)" stroke-width="0.95"/>
+                      <line x1="94" y1="48" x2="110" y2="48" stroke="var(--sig-edge)" stroke-width="0.8"/>
+                      <line x1="102" y1="40" x2="102" y2="56" stroke="var(--sig-edge)" stroke-width="0.8"/>
+                    </g>
+                  </svg>
+                  <span class="plate-caption">Fig. IV · Multi-stage optical loupe</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 05 · AgeWell Brief -->
+        <article class="ledger-item" data-study="proportion" role="listitem">
+          <button type="button" class="ledger-trigger" id="work-trig-5" aria-expanded="false" aria-controls="work-panel-5">
+            <span class="ledger-idx">05</span>
+            <span class="ledger-title">AgeWell Brief</span>
+            <span class="ledger-domain">Editorial Intelligence &amp; Healthspan Publication</span>
+            <span class="ledger-year">Live</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="work-panel-5" role="region" aria-labelledby="work-trig-5">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">
+                    High-signal daily longevity and biophysical publication built in <strong>Astro</strong>. Designed for instant first paint, clear primary-source attribution, high-contrast accessible typography, and crisp structural separation between editorial reporting and commercial material.
+                  </p>
+                  <ul class="spec-tags" aria-label="Technologies">
+                    <li>Astro</li>
+                    <li>Content Collections</li>
+                    <li>Accessible Editorial UI</li>
+                    <li>Zero-JS Default</li>
+                  </ul>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="https://agewellbrief.com/" target="_blank" rel="noopener">Visit agewellbrief.com ↗</a>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <a class="text-link" href="#inquire" data-inquire-scope="website">Discuss an editorial or content platform →</a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. V Modular editorial column matrix">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <rect x="40" y="12" width="100" height="72" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/>
+                    <line x1="73.3" y1="12" x2="73.3" y2="84" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
+                    <line x1="106.6" y1="12" x2="106.6" y2="84" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
+                    <line x1="40" y1="36" x2="140" y2="36" stroke="var(--sig-edge)" stroke-opacity="0.55" stroke-width="0.85"/>
+                    <line x1="40" y1="60" x2="140" y2="60" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
+                    <circle class="phi-eye" cx="73.3" cy="36" r="2.5" fill="var(--sig-edge)"/>
+                    <circle cx="106.6" cy="60" r="2.1" fill="var(--sig-ai)"/>
+                  </svg>
+                  <span class="plate-caption">Fig. V · Modular edition grid</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 06 · Shaders, Spatial UI & Sovereign AI -->
+        <article class="ledger-item" data-study="refraction" role="listitem">
+          <button type="button" class="ledger-trigger" id="work-trig-6" aria-expanded="false" aria-controls="work-panel-6">
+            <span class="ledger-idx">06</span>
+            <span class="ledger-title">Shaders, Spatial UI &amp; AI Systems</span>
+            <span class="ledger-domain">WebGL/GLSL, Three.js, Local-First &amp; Agentic Tools</span>
+            <span class="ledger-year">R&amp;D</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="work-panel-6" role="region" aria-labelledby="work-trig-6">
+            <div class="ledger-drawer-inner">
+              <div class="specimen-body">
+                <div class="specimen-copy">
+                  <p class="ledger-desc">
+                    Ongoing research and production work across real-time GLSL fragment shaders (pixel-budgeted for quiet 15–30fps thermal poise), Three.js celestial &amp; audio-reactive interfaces (<em>Archive of Echoes</em>, <em>Sapphire Node</em>), MCP server integrations, local/edge LLM routing, and sovereign domain engines.
+                  </p>
+                  <ul class="spec-tags" aria-label="Technologies">
+                    <li>WebGL / GLSL</li>
+                    <li>Three.js</li>
+                    <li>MCP &amp; Agent Loops</li>
+                    <li>Python / FastAPI</li>
+                    <li>Web Audio / DSP</li>
+                  </ul>
+                  <div class="shader-bench" id="shader-bench" aria-label="Live WebGL optical bench">
+                    <div class="shader-bench-head">
+                      <span class="shader-bench-kicker">Live Surface Bench</span>
+                      <span class="shader-bench-telemetry" id="shader-telemetry">WebGL · 15–30fps thermal poise</span>
+                    </div>
+                    <div class="shader-bench-controls">
+                      <div class="shader-presets" role="group" aria-label="Optical surface presets">
+                        <button type="button" class="bench-pill is-selected" data-shader-preset="obsidian" aria-pressed="true">Obsidian Oil</button>
+                        <button type="button" class="bench-pill" data-shader-preset="prism" aria-pressed="false">Prismatic Shear</button>
+                        <button type="button" class="bench-pill" data-shader-preset="glass" aria-pressed="false">Still Glass</button>
+                      </div>
+                      <label class="bench-slider-wrap">
+                        <span class="bench-slider-label">Dispersion <span id="dispersion-readout">1.00×</span></span>
+                        <input type="range" id="dispersion-slider" class="bench-slider" min="0.35" max="1.80" step="0.05" value="1.00">
+                      </label>
+                    </div>
+                  </div>
+                  <div class="specimen-cta">
+                    <a class="text-link" href="#inquire" data-inquire-scope="shader">Explore shaders or custom tooling →</a>
+                  </div>
+                </div>
+                <button type="button" class="specimen-plate" aria-label="Fig. VI Harmonic wave interference lattice">
+                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <circle cx="90" cy="48" r="29" stroke="var(--sig-shader)" stroke-opacity="0.42" stroke-width="0.85"/>
+                    <circle cx="90" cy="48" r="18" stroke="var(--sig-edge)" stroke-opacity="0.60" stroke-width="0.85" stroke-dasharray="2 2"/>
+                    <path class="meniscus-curve" d="M36 48 C 64 28, 116 28, 144 48" stroke="var(--sig-ai)" stroke-width="0.95"/>
+                    <path class="meniscus-curve" d="M36 48 C 64 68, 116 68, 144 48" stroke="var(--sig-shader)" stroke-width="0.95"/>
+                    <circle class="phi-eye" cx="90" cy="48" r="2.5" fill="var(--sig-edge)"/>
+                  </svg>
+                  <span class="plate-caption">Fig. VI · Harmonic wave interference</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer">
+        <span class="lineage-whisper">Click any geometric plate to pulse the optical surface.</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface ↗</a>
+      </div>
+    </section>
+
+    <!-- 02 · Capabilities Stage View -->
+    <section id="capabilities-view" class="stage-view" aria-labelledby="capabilities-title" hidden>
+      <div class="stage-header">
+        <h2 id="capabilities-title" class="stage-kicker" tabindex="-1">02 / Capabilities</h2>
+        <h3 class="stage-statement">From shader glass to edge database.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <article class="ledger-item is-expanded" data-study="refraction" role="listitem">
+          <button type="button" class="ledger-trigger" id="cap-trig-1" aria-expanded="true" aria-controls="cap-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Full-Stack &amp; Edge Applications</span>
+            <span class="ledger-domain">Cloudflare Workers · Next.js · Rust · Python · SQL</span>
+            <span class="ledger-year">End-to-End</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="cap-panel-1" role="region" aria-labelledby="cap-trig-1">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  Production web applications engineered from schema to interface: Cloudflare Workers &amp; D1 edge APIs, Stripe checkout &amp; custom booking ledgers, transactional email &amp; <code>.ics</code> calendar pipelines, React/Next.js frontends, and Rust (<code>axum</code>) or Python (<code>FastAPI</code>) services where deterministic reliability matters.
+                </p>
+                <div class="specimen-cta">
+                  <a class="text-link" href="#inquire" data-inquire-scope="fullstack">Scope a web application →</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="proportion" role="listitem">
+          <button type="button" class="ledger-trigger" id="cap-trig-2" aria-expanded="false" aria-controls="cap-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Bespoke Studio, Artist &amp; Practitioner Sites</span>
+            <span class="ledger-domain">Editorial Grids · CMS · Sovereign Booking &amp; Commerce</span>
+            <span class="ledger-year">Websites</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="cap-panel-2" role="region" aria-labelledby="cap-trig-2">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  Distinctive, fast-loading websites for independent founders, visual artists, wellness sanctuaries, and research studios. Built without generic templates or fragile plugin stacks — pairing considered typography, accessible semantic markup, Sanity/Astro content workflows, and integrated intake or booking flows.
+                </p>
+                <div class="specimen-cta">
+                  <a class="text-link" href="#inquire" data-inquire-scope="website">Commission a bespoke website →</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="archive" role="listitem">
+          <button type="button" class="ledger-trigger" id="cap-trig-3" aria-expanded="false" aria-controls="cap-panel-3">
+            <span class="ledger-idx">03</span>
+            <span class="ledger-title">Shaders, Motion &amp; Design Engineering</span>
+            <span class="ledger-domain">WebGL · GLSL · Three.js · Tactile Micro-Interactions</span>
+            <span class="ledger-year">Craft</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="cap-panel-3" role="region" aria-labelledby="cap-trig-3">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  Living surfaces and fluid interaction choreography that stay lightweight on battery and respectful of <code>prefers-reduced-motion</code>. Custom GLSL shaders, Three.js canvases, SVG optical diagrams, dynamic OG card pipelines, and design-system hardening for teams who care how software feels under the hand.
+                </p>
+                <div class="specimen-cta">
+                  <a class="text-link" href="#inquire" data-inquire-scope="shader">Collaborate on UI &amp; shaders →</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="proportion" role="listitem">
+          <button type="button" class="ledger-trigger" id="cap-trig-4" aria-expanded="false" aria-controls="cap-panel-4">
+            <span class="ledger-idx">04</span>
+            <span class="ledger-title">AI Systems &amp; Sovereign Tooling</span>
+            <span class="ledger-domain">Agents · MCP Servers · Multi-Model Routing · Audits</span>
+            <span class="ledger-year">Systems</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="cap-panel-4" role="region" aria-labelledby="cap-trig-4">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  Practical AI integration beyond chat wrappers: custom MCP tools, durable multi-provider LLM pipelines, local-first / Apple Silicon MLX workflows, Matrix/Telegram bridges, and domain-specific interactive calculators that turn specialized knowledge into clear software.
+                </p>
+                <div class="specimen-cta">
+                  <a class="text-link" href="#inquire" data-inquire-scope="ai">Discuss AI or custom tools →</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer">
+        <span class="lineage-whisper">Stack-agnostic by default — the architecture follows the problem.</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface ↗</a>
+      </div>
+    </section>
+
+    <!-- 03 · Approach Stage View -->
+    <section id="approach-view" class="stage-view" aria-labelledby="approach-title" hidden>
+      <div class="stage-header">
+        <h2 id="approach-title" class="stage-kicker" tabindex="-1">03 / Approach</h2>
+        <h3 class="stage-statement">Direct craft, zero bloat.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <article class="ledger-item is-expanded" data-study="proportion" role="listitem">
+          <button type="button" class="ledger-trigger" id="app-trig-1" aria-expanded="true" aria-controls="app-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Single-Point Ownership</span>
+            <span class="ledger-domain">Design, Engineering &amp; Deployment in One Thread</span>
+            <span class="ledger-year">1 : 1</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="app-panel-1" role="region" aria-labelledby="app-trig-1">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  You speak directly with the engineer shaping the layout, writing the shader, modeling the SQL schema, and configuring DNS and Cloudflare Workers. Decisions stay crisp, feedback loops stay short, and nothing gets lost between a design deck and production code.
+                </p>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="archive" role="listitem">
+          <button type="button" class="ledger-trigger" id="app-trig-2" aria-expanded="false" aria-controls="app-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Sovereign &amp; Ownable Stack</span>
+            <span class="ledger-domain">Web Standards · Minimal Dependencies · Clean Handoff</span>
+            <span class="ledger-year">Longevity</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="app-panel-2" role="region" aria-labelledby="app-trig-2">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  Every dependency must earn its weight. Where a lightweight Cloudflare Worker, clean SQLite/D1 table, and native CSS/Web APIs replace three recurring SaaS subscriptions, we build the thing you own outright — documented cleanly so you or any future engineer can extend it without archaeology.
+                </p>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="ledger-item" data-study="refraction" role="listitem">
+          <button type="button" class="ledger-trigger" id="app-trig-3" aria-expanded="false" aria-controls="app-panel-3">
+            <span class="ledger-idx">03</span>
+            <span class="ledger-title">Engagement Shapes</span>
+            <span class="ledger-domain">Sprints · Full Builds · Technical Retainers</span>
+            <span class="ledger-year">Remote</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="app-panel-3" role="region" aria-labelledby="app-trig-3">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <p class="ledger-desc">
+                  Clear milestones, fixed-scope proposals or transparent retainers, and weekly working builds on live preview URLs so you experience the real artifact from week one.
+                </p>
+                <div class="keys-grid">
+                  <div class="key-cell" data-tone="ui">
+                    <span class="cell-kicker">Shape I · 2–4 Weeks</span>
+                    <strong>Site &amp; Surface Sprint</strong>
+                    <p>Bespoke studio, artist, or launch site with custom typography, shader or motion craft, CMS/inquiry pipeline, and edge deployment.</p>
+                  </div>
+                  <div class="key-cell" data-tone="edge">
+                    <span class="cell-kicker">Shape II · 4–10 Weeks</span>
+                    <strong>Full-Stack Product Build</strong>
+                    <p>End-to-end web application — schema, auth, Stripe/booking flows, APIs, interactive frontend, and production observability.</p>
+                  </div>
+                  <div class="key-cell" data-tone="rust">
+                    <span class="cell-kicker">Shape III · Monthly</span>
+                    <strong>Design-Engineering Retainer</strong>
+                    <p>Ongoing architectural leadership, UI polish, shader/perf tuning, or AI tooling alongside your existing team.</p>
+                  </div>
+                </div>
+                <div class="specimen-cta">
+                  <a class="text-link" href="#inquire" data-dialog="inquire">Share your brief →</a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer">
+        <span class="lineage-whisper">Based in Eastern Time (Canada) · Collaborating worldwide.</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface ↗</a>
+      </div>
+    </section>
+
+    <!-- 04 · Inquire Stage View -->
+    <section id="inquire-view" class="stage-view" aria-labelledby="inquire-title" hidden>
+      <div class="stage-header">
+        <h2 id="inquire-title" class="stage-kicker" tabindex="-1">04 / Inquire</h2>
+        <h3 class="stage-statement">Start a conversation.</h3>
+      </div>
+
+      <div class="work-ledger" role="list">
+        <!-- 01 · Project Brief (Cloudflare Email Service) -->
+        <article class="ledger-item is-expanded" data-study="refraction" role="listitem">
+          <button type="button" class="ledger-trigger" id="inquire-trig-1" aria-expanded="true" aria-controls="inquire-panel-1">
+            <span class="ledger-idx">01</span>
+            <span class="ledger-title">Project Brief</span>
+            <span class="ledger-domain">Direct to Inbox via Cloudflare Edge · Replies within 1–2 business days</span>
+            <span class="ledger-year">Form</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="inquire-panel-1" role="region" aria-labelledby="inquire-trig-1">
+            <div class="ledger-drawer-inner">
+              <form class="brief-form" id="inquiry-form" novalidate>
+                <!-- Silent bot trap -->
+                <label class="hp-field" aria-hidden="true">
+                  Website
+                  <input type="text" name="website" id="inq-website" tabindex="-1" autocomplete="off">
+                </label>
+
+                <div class="field-pair">
+                  <label class="cotton-field">
+                    <span class="field-label">Name</span>
+                    <input type="text" id="inq-name" name="name" autocomplete="name" placeholder="Your name or studio">
+                  </label>
+                  <label class="cotton-field">
+                    <span class="field-label">Email <span class="optional-tag">(required)</span></span>
+                    <input type="email" id="inq-email" name="email" autocomplete="email" required placeholder="you@domain.com">
+                  </label>
+                </div>
+
+                <div class="pill-group">
+                  <span class="field-label">Scope <span class="optional-tag">(select any)</span></span>
+                  <div class="pill-bar" id="scope-pill-bar" role="group" aria-label="Project scope">
+                    <button type="button" class="signal-pill" data-scope="fullstack" data-tone="edge" aria-pressed="false">Full-Stack &amp; Edge App</button>
+                    <button type="button" class="signal-pill" data-scope="website" data-tone="ui" aria-pressed="false">Bespoke Website</button>
+                    <button type="button" class="signal-pill" data-scope="shader" data-tone="shader" aria-pressed="false">WebGL / Shaders &amp; UI</button>
+                    <button type="button" class="signal-pill" data-scope="ai" data-tone="ai" aria-pressed="false">AI &amp; Sovereign Tools</button>
+                    <button type="button" class="signal-pill" data-scope="retainer" data-tone="rust" aria-pressed="false">Architecture / Retainer</button>
+                  </div>
+                </div>
+
+                <div class="pill-group">
+                  <span class="field-label">Estimated Range <span class="optional-tag">(optional)</span></span>
+                  <div class="pill-bar" id="budget-pill-bar" role="radiogroup" aria-label="Estimated budget range">
+                    <button type="button" class="signal-pill" data-budget="Under $3k" data-tone="ui" role="radio" aria-checked="false">Under $3k</button>
+                    <button type="button" class="signal-pill" data-budget="$3k–$8k" data-tone="edge" role="radio" aria-checked="false">$3k–$8k</button>
+                    <button type="button" class="signal-pill" data-budget="$8k–$20k" data-tone="ai" role="radio" aria-checked="false">$8k–$20k</button>
+                    <button type="button" class="signal-pill" data-budget="$20k+" data-tone="rust" role="radio" aria-checked="false">$20k+</button>
+                    <button type="button" class="signal-pill" data-budget="Exploratory" data-tone="shader" role="radio" aria-checked="false">Exploratory</button>
+                  </div>
+                </div>
+
+                <div class="field-pair">
+                  <label class="cotton-field">
+                    <span class="field-label">Timeline <span class="optional-tag">(optional)</span></span>
+                    <input type="text" id="inq-timeline" name="timeline" placeholder="e.g. Next month, Q2, flexible">
+                  </label>
+                  <label class="cotton-field">
+                    <span class="field-label">Reference URL <span class="optional-tag">(optional)</span></span>
+                    <input type="url" id="inq-ref-url" name="referenceUrl" placeholder="https://existing-site.com">
+                  </label>
+                </div>
+
+                <label class="cotton-field">
+                  <span class="field-label">
+                    <span>What are we building?</span>
+                    <span class="optional-tag">Cmd/Ctrl + Enter to send</span>
+                  </span>
+                  <textarea id="inq-message" name="message" rows="3" required placeholder="Share the shape of the project, what matters most, and any constraints or links..."></textarea>
+                </label>
+
+                <div class="ledger-footer-bar">
+                  <div class="brief-actions">
+                    <button type="submit" class="note-action note-release" id="inq-submit-btn">Send project brief</button>
+                    <span class="action-sep" id="inq-clear-sep" aria-hidden="true" hidden>·</span>
+                    <button type="button" class="note-action" id="inq-clear-btn" hidden>Clear draft</button>
+                  </div>
+                  <span class="form-status" id="inq-status" role="status" aria-live="polite"></span>
+                </div>
+              </form>
+            </div>
+          </div>
+        </article>
+
+        <!-- 02 · Direct Email & Sibling Coordinates -->
+        <article class="ledger-item" data-study="archive" role="listitem">
+          <button type="button" class="ledger-trigger" id="inquire-trig-2" aria-expanded="false" aria-controls="inquire-panel-2">
+            <span class="ledger-idx">02</span>
+            <span class="ledger-title">Direct Correspondence</span>
+            <span class="ledger-domain">Email, GitHub &amp; Sibling Practice</span>
+            <span class="ledger-year">Links</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="inquire-panel-2" role="region" aria-labelledby="inquire-trig-2">
+            <div class="ledger-drawer-inner">
+              <div class="drawer-stack">
+                <div class="direct-ledger">
+                  <div class="direct-row">
+                    <span class="direct-kicker">Email</span>
+                    <span class="direct-value">
+                      <a class="text-link" href="mailto:hello@meniscus.space?subject=Project%20Inquiry%20%C2%B7%20Meniscus%20Dev">hello@meniscus.space</a>
+                      <span class="action-sep" aria-hidden="true">·</span>
+                      <button type="button" class="note-action" id="copy-email-btn">Copy</button>
+                    </span>
+                  </div>
+                  <div class="direct-row">
+                    <span class="direct-kicker">Code</span>
+                    <span class="direct-value">
+                      <a class="text-link" href="https://github.com/elura172" target="_blank" rel="noopener">github.com/elura172 ↗</a>
+                    </span>
+                  </div>
+                  <div class="direct-row">
+                    <span class="direct-kicker">Sibling Domain</span>
+                    <span class="direct-value">
+                      <a class="text-link" href="https://air.meniscus.space" rel="noopener">air.meniscus.space ↗</a>
+                      <span class="lineage-whisper">Breathwork, Movement &amp; Vocal Resonance</span>
+                    </span>
+                  </div>
+                  <div class="direct-row">
+                    <span class="direct-kicker">Portal</span>
+                    <span class="direct-value">
+                      <a class="text-link" href="https://meniscus.space" rel="noopener">meniscus.space ↗</a>
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="stage-footer">
+        <span class="lineage-whisper">Or write directly anytime to <a class="text-link" href="mailto:hello@meniscus.space">hello@meniscus.space</a>.</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface ↗</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="colophon grid">
+    <p class="copyright">© 2026 Meniscus · dev.meniscus.space</p>
+    <div class="colophon-meta">
+      <a class="sibling-link" href="https://air.meniscus.space" rel="noopener">Breath &amp; Movement → air.meniscus.space</a>
+      <p class="shortcut-hint" aria-hidden="true">
+        <span data-key="w">W</span> · <span data-key="c">C</span> · <span data-key="a">A</span> · <span data-key="i">I</span> · <span data-key="escape">Esc</span>
+      </p>
+    </div>
+  </footer>
+</div>
+</body>
+</html>

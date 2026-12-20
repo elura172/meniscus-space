@@ -1,0 +1,36 @@
+# Copy to .dev.vars for local secrets (never committed) or upload with:
+# cf deploy --secrets-file .dev.vars
+
+# Stripe (leave blank locally to run in automatic Meniscus sandbox mode)
+STRIPE_PUBLISHABLE_KEY=
+STRIPE_SECRET_KEY=
+STRIPE_WEBHOOK_SECRET=
+
+# Proton Calendar secret ICS read-only feed URL (Settings -> Calendars -> Share via link)
+PROTON_ICS_URL=
+
+# Private session coordinates (revealed ONLY inside confirmed receipts & .ics invites)
+ONLINE_ROOM_URL=https://meet.jit.si/meniscus-private-sanctuary
+SANCTUARY_ADDRESS=Quiet Sanctuary · Exact street & buzzer details here
+
+# Email & .ics Invite Delivery
+# EMAIL_PROVIDER: auto | cloudflare | resend
+EMAIL_PROVIDER=auto
+EMAIL_FROM=bookings@meniscus.space
+PUBLIC_SITE_URL=https://meniscus.space
+PRACTITIONER_EMAIL=elura172@proton.me
+PRACTITIONER_NAME=Meniscus Practice
+RESEND_API_KEY=
+
+# Secret Bearer token for GET /api/practitioner/bookings
+PRACTITIONER_SECRET=change-me-to-a-long-secret-phrase
+
+# Matrix (Element) UI Wrapper & Two-Room Sanctuary Bridge
+# Leave MATRIX_ACCESS_TOKEN blank locally to run in automatic D1 Edge Sandbox Mode
+MATRIX_HOMESERVER=https://matrix.org
+MATRIX_ACCESS_TOKEN=
+MATRIX_CONTROL_ROOM_ID=!mUghMyBJNAOyYiPINc:matrix.org
+MATRIX_SANCTUARY_ROOM_ID=!mUghMyBJNAOyYiPINc:matrix.org
+MATRIX_PRACTITIONER_USER_ID=
+MATRIX_CALL_BASE_URL=https://meet.jit.si
+SANCTUARY_PASSCODE=
