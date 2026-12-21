@@ -491,3 +491,457 @@ test('ICS RRULE fast-forward, EXDATE, timezone cache, header sanitization & _hea
   assert.match(headersText, /\/assets\/\*/);
   assert.match(headersText, /immutable/i);
 });
+
+async function getOpenSlotForMode(env, mode = 'online', index = 0) {
+  const now = new Date();
+  let seen = 0;
+  for (let offset = 0; offset < 3; offset++) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+    const monthStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const res = await handleApiRequest(
+      new Request(`https://air.meniscus.space/api/availability?session=ongoing&mode=${mode}&month=${monthStr}`),
+      env
+    );
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    for (const ymd of Object.keys(data.days || {})) {
+      for (const slot of data.days[ymd] || []) {
+        if (seen === index) return slot.startUtc;
+        seen++;
+      }
+    }
+  }
+  throw new Error(`Expected open ${mode} availability slot at index ${index}`);
+}
+
+async function signStripeWebhook(rawBody, secret) {
+  const ts = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${ts}.${rawBody}`));
+  const hex = Array.from(new Uint8Array(mac))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+  return `t=${ts},v1=${hex}`;
+}
+
+test('Interac in-person booking: pending_approval gates SANCTUARY_ADDRESS across JSON, manage, ICS, and emails; idempotent retry does not resend', async () => {
+  const sentEmails = [];
+  const env = makeTestEnv({
+    EMAIL_PROVIDER: 'cloudflare',
+    EMAIL_FROM: 'bookings@meniscus.space',
+    EMAIL: {
+      async send(msg) {
+        sentEmails.push(msg);
+        return { messageId: `msg_${sentEmails.length}` };
+      }
+    }
+  });
+
+  try {
+    const startUtc = await getOpenSlotForMode(env, 'in_person', 0);
+
+    const intentRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'in_person',
+          startUtc,
+          clientName: 'Lin Cedar',
+          clientEmail: 'lin@example.com',
+          intakeIntention: 'Grounding breathwork and shoulder release.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentRes.status, 201);
+    const hold = await intentRes.json();
+
+    const confirmRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          paymentIntentId: hold.paymentIntentId,
+          manageToken: hold.manageToken,
+          paymentMethod: 'interac'
+        })
+      }),
+      env
+    );
+    assert.equal(confirmRes.status, 200);
+    const pendingData = await confirmRes.json();
+    assert.equal(pendingData.booking.status, 'pending_approval');
+    assert.equal(pendingData.booking.paymentProvider, 'interac');
+    assert.equal(pendingData.booking.setting, null);
+    assert.equal(JSON.stringify(pendingData).includes('42 Secret Cedar Lane'), false);
+    assert.equal(JSON.stringify(pendingData).includes('secret-room.example.test'), false);
+
+    // Client email & attached .ics must omit SANCTUARY_ADDRESS and ONLINE_ROOM_URL while pending_approval
+    const pendingClientEmail = sentEmails.find(m => m.to === 'lin@example.com');
+    assert.ok(pendingClientEmail, 'Expected tentative receipt email to client');
+    assert.equal(pendingClientEmail.text.includes('42 Secret Cedar Lane'), false);
+    assert.equal(pendingClientEmail.html.includes('42 Secret Cedar Lane'), false);
+    assert.equal(pendingClientEmail.text.includes('secret-room.example.test'), false);
+    assert.equal(pendingClientEmail.html.includes('secret-room.example.test'), false);
+    const pendingIcsDecoded = Buffer.from(pendingClientEmail.attachments[0].content, 'base64').toString('utf8');
+    assert.equal(pendingIcsDecoded.includes('42 Secret Cedar Lane'), false);
+
+    // Idempotent retry on pending_approval returns 200 with setting: null and does NOT re-send emails
+    const emailCountBeforeRetry = sentEmails.length;
+    const retryRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          paymentIntentId: hold.paymentIntentId,
+          manageToken: hold.manageToken,
+          paymentMethod: 'interac'
+        })
+      }),
+      env
+    );
+    assert.equal(retryRes.status, 200);
+    const retryData = await retryRes.json();
+    assert.equal(retryData.booking.status, 'pending_approval');
+    assert.equal(retryData.booking.setting, null);
+    assert.equal(sentEmails.length, emailCountBeforeRetry);
+
+    // GET /api/bookings/manage and GET /api/bookings/ics omit SANCTUARY_ADDRESS while pending_approval
+    const manageRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/manage', {
+        headers: { Authorization: `Bearer ${hold.manageToken}` }
+      }),
+      env
+    );
+    assert.equal(manageRes.status, 200);
+    const manageData = await manageRes.json();
+    assert.equal(manageData.booking.setting, null);
+    assert.equal(JSON.stringify(manageData).includes('42 Secret Cedar Lane'), false);
+
+    const icsRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/ics', {
+        headers: { Authorization: `Bearer ${hold.manageToken}` }
+      }),
+      env
+    );
+    assert.equal(icsRes.status, 200);
+    const icsBody = await icsRes.text();
+    assert.equal(icsBody.includes('42 Secret Cedar Lane'), false);
+
+    // Invalid practitioner Bearer token is rejected with 403 and booking stays pending_approval
+    const badAuthApprove = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/bookings/approve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer wrong-secret-token'
+        },
+        body: JSON.stringify({ bookingId: hold.bookingId })
+      }),
+      env
+    );
+    assert.equal(badAuthApprove.status, 403);
+
+    // Valid practitioner approval transitions to confirmed, clears hold_expires_at, and reveals SANCTUARY_ADDRESS
+    const okApprove = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/bookings/approve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`
+        },
+        body: JSON.stringify({ bookingId: hold.bookingId })
+      }),
+      env
+    );
+    assert.equal(okApprove.status, 200);
+    const approvedData = await okApprove.json();
+    assert.equal(approvedData.booking.status, 'confirmed');
+    assert.ok(approvedData.booking.setting.locationLine.includes('42 Secret Cedar Lane'));
+
+    const dbRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(hold.bookingId)
+      .first();
+    assert.equal(dbRow.status, 'confirmed');
+    assert.equal(dbRow.hold_expires_at, null);
+
+    const confirmedClientEmails = sentEmails.filter(m => m.to === 'lin@example.com');
+    assert.equal(confirmedClientEmails.length, 2);
+    assert.ok(confirmedClientEmails[1].text.includes('42 Secret Cedar Lane'));
+    const confirmedIcsDecoded = Buffer.from(confirmedClientEmails[1].attachments[0].content, 'base64').toString('utf8');
+    assert.ok(confirmedIcsDecoded.includes('42 Secret Cedar Lane'));
+  } finally {
+    env.DB.close();
+  }
+});
+
+test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, prevents unpaid downgrade auto-confirm, and confirms on succeeded', async () => {
+  const sentEmails = [];
+  const env = makeTestEnv({
+    STRIPE_SECRET_KEY: 'sk_test_fake_key',
+    STRIPE_PUBLISHABLE_KEY: 'pk_test_fake_key',
+    EMAIL_PROVIDER: 'cloudflare',
+    EMAIL_FROM: 'bookings@meniscus.space',
+    EMAIL: {
+      async send(msg) {
+        sentEmails.push(msg);
+        return { messageId: `msg_${sentEmails.length}` };
+      }
+    }
+  });
+
+  let piCounter = 0;
+  let mockRetrieveStatus = 'requires_payment_method';
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith('/v1/payment_intents') && opts?.method === 'POST') {
+      piCounter++;
+      return new Response(
+        JSON.stringify({ id: `pi_stripe_${piCounter}`, client_secret: `pi_stripe_${piCounter}_secret_xyz` }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (u.includes('/v1/payment_intents/') && opts?.method === 'GET') {
+      const piId = u.split('/v1/payment_intents/')[1];
+      return new Response(
+        JSON.stringify({ id: piId, status: mockRetrieveStatus }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected fetch URL in test: ${u}`);
+  };
+
+  try {
+    const slot1 = await getOpenSlotForMode(env, 'online', 0);
+    const intentRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: slot1,
+          clientName: 'Mira Lake',
+          clientEmail: 'mira@example.com',
+          intakeIntention: 'Evening nervous-system settling.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentRes.status, 201);
+    const hold = await intentRes.json();
+    assert.equal(hold.paymentMode, 'stripe');
+    assert.equal(hold.paymentIntentId, 'pi_stripe_1');
+
+    // 1. Mismatched PaymentIntent ID -> HTTP 400
+    const mismatchRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          paymentIntentId: 'pi_tampered_other',
+          manageToken: hold.manageToken,
+          paymentMethod: 'stripe'
+        })
+      }),
+      env
+    );
+    assert.equal(mismatchRes.status, 400);
+
+    // 2. Unsettled PaymentIntent -> HTTP 402, stays pending_payment, no email sent
+    mockRetrieveStatus = 'requires_payment_method';
+    const unsettledRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          paymentIntentId: hold.paymentIntentId,
+          manageToken: hold.manageToken,
+          paymentMethod: 'stripe'
+        })
+      }),
+      env
+    );
+    assert.equal(unsettledRes.status, 402);
+    assert.equal(sentEmails.length, 0);
+
+    // 3. Verified succeeded PaymentIntent -> HTTP 200, confirmed, private room URL disclosed
+    mockRetrieveStatus = 'succeeded';
+    const paidRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          paymentIntentId: hold.paymentIntentId,
+          manageToken: hold.manageToken,
+          paymentMethod: 'stripe'
+        })
+      }),
+      env
+    );
+    assert.equal(paidRes.status, 200);
+    const paidData = await paidRes.json();
+    assert.equal(paidData.booking.status, 'confirmed');
+    assert.ok(paidData.booking.setting.locationLine.includes('secret-room.example.test'));
+    const paidEmail = sentEmails.find(m => m.to === 'mira@example.com');
+    assert.ok(paidEmail && paidEmail.text.includes('secret-room.example.test'));
+
+    // 4. Attempting to downgrade a Stripe hold via paymentMethod: 'request' moves to pending_approval (never confirmed)
+    const slot2 = await getOpenSlotForMode(env, 'online', 4);
+    const intent2Res = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.51' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: slot2,
+          clientName: 'Juno Wind',
+          clientEmail: 'juno@example.com',
+          intakeIntention: 'Requesting breathwork slot without card settlement.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intent2Res.status, 201);
+    const hold2 = await intent2Res.json();
+    assert.equal(hold2.paymentMode, 'stripe');
+
+    const downgradeRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.51' },
+        body: JSON.stringify({
+          bookingId: hold2.bookingId,
+          paymentIntentId: hold2.paymentIntentId,
+          manageToken: hold2.manageToken,
+          paymentMethod: 'request'
+        })
+      }),
+      env
+    );
+    assert.equal(downgradeRes.status, 200);
+    const downgradeData = await downgradeRes.json();
+    assert.equal(downgradeData.booking.status, 'pending_approval');
+    assert.equal(downgradeData.booking.setting, null);
+    assert.equal(JSON.stringify(downgradeData).includes('secret-room.example.test'), false);
+    const junoEmail = sentEmails.find(m => m.to === 'juno@example.com');
+    assert.ok(junoEmail);
+    assert.equal(junoEmail.text.includes('secret-room.example.test'), false);
+    assert.equal(junoEmail.html.includes('secret-room.example.test'), false);
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
+});
+
+test('Stripe webhook payment_intent.succeeded confirms pending_payment booking and releases private coordinates', async () => {
+  const sentEmails = [];
+  const webhookSecret = 'whsec_test_signing_secret';
+  const env = makeTestEnv({
+    STRIPE_SECRET_KEY: 'sk_test_fake_key',
+    STRIPE_PUBLISHABLE_KEY: 'pk_test_fake_key',
+    STRIPE_WEBHOOK_SECRET: webhookSecret,
+    EMAIL_PROVIDER: 'cloudflare',
+    EMAIL_FROM: 'bookings@meniscus.space',
+    EMAIL: {
+      async send(msg) {
+        sentEmails.push(msg);
+        return { messageId: `msg_${sentEmails.length}` };
+      }
+    }
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).endsWith('/v1/payment_intents') && opts?.method === 'POST') {
+      return new Response(
+        JSON.stringify({ id: 'pi_webhook_1', client_secret: 'pi_webhook_1_secret_abc' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected fetch URL in webhook test: ${url}`);
+  };
+
+  try {
+    const startUtc = await getOpenSlotForMode(env, 'online', 0);
+    const intentRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.60' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc,
+          clientName: 'Tenzin River',
+          clientEmail: 'tenzin@example.com',
+          intakeIntention: 'Deep vocal resonance session.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentRes.status, 201);
+    const hold = await intentRes.json();
+
+    const payload = JSON.stringify({
+      type: 'payment_intent.succeeded',
+      data: {
+        object: {
+          id: hold.paymentIntentId,
+          status: 'succeeded',
+          metadata: { booking_id: hold.bookingId }
+        }
+      }
+    });
+    const sigHeader = await signStripeWebhook(payload, webhookSecret);
+
+    const webhookRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/webhooks/stripe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': sigHeader
+        },
+        body: payload
+      }),
+      env
+    );
+    assert.equal(webhookRes.status, 200);
+    assert.equal((await webhookRes.json()).received, true);
+
+    const dbRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(hold.bookingId)
+      .first();
+    assert.equal(dbRow.status, 'confirmed');
+    assert.equal(dbRow.hold_expires_at, null);
+
+    const clientEmail = sentEmails.find(m => m.to === 'tenzin@example.com');
+    assert.ok(clientEmail && clientEmail.text.includes('secret-room.example.test'));
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
+});
