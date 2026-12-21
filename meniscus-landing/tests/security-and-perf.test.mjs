@@ -220,6 +220,155 @@ test('Booking hold lifecycle: release, pending_approval privacy, Bearer auth, an
   }
 });
 
+test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation contract', async () => {
+  const env = makeTestEnv({
+    STRIPE_SECRET_KEY: 'sk_test_fake',
+    STRIPE_PUBLISHABLE_KEY: 'pk_test_fake'
+  });
+  const origFetch = globalThis.fetch;
+  let piCounter = 0;
+  globalThis.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith('/v1/payment_intents') && opts?.method === 'POST') {
+      const piId = `pi_test_3ds_${++piCounter}`;
+      return new Response(
+        JSON.stringify({ id: piId, client_secret: `${piId}_secret_xyz`, status: 'requires_payment_method' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    const piMatch = /\/v1\/payment_intents\/(pi_test_3ds_\d+)$/.exec(u);
+    if (piMatch) {
+      return new Response(
+        JSON.stringify({ id: piMatch[1], status: 'succeeded', amount: 16500, currency: 'cad' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    return origFetch(url, opts);
+  };
+  try {
+    const startUtc = await getFirstOpenSlot(env);
+
+    // Create a pending_payment hold
+    const intentRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc,
+          clientName: 'Lina',
+          clientEmail: 'lina@example.com',
+          intakeIntention: 'Grounding breathwork and shoulder release.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentRes.status, 201);
+    const hold = await intentRes.json();
+    assert.equal(hold.paymentMode, 'stripe');
+
+    // Wrong manageToken -> 403
+    const badRelease = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
+        body: JSON.stringify({ bookingId: hold.bookingId, manageToken: 'wrong-token' })
+      }),
+      env
+    );
+    assert.equal(badRelease.status, 403);
+
+    // First release -> 200, clears hold_expires_at and cancels pending_payment
+    const release1 = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
+        body: JSON.stringify({ bookingId: hold.bookingId, manageToken: hold.manageToken })
+      }),
+      env
+    );
+    assert.equal(release1.status, 200);
+    assert.equal((await release1.json()).released, true);
+
+    const rowAfterRelease = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(hold.bookingId)
+      .first();
+    assert.equal(rowAfterRelease.status, 'cancelled');
+    assert.equal(rowAfterRelease.hold_expires_at, null);
+
+    // Second release (idempotent) -> 200
+    const release2 = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
+        body: JSON.stringify({ bookingId: hold.bookingId, manageToken: hold.manageToken })
+      }),
+      env
+    );
+    assert.equal(release2.status, 200);
+    assert.equal((await release2.json()).released, true);
+
+    // Re-hold same freed slot and confirm via Stripe 3DS return
+    const intent2Res = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.78' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc,
+          clientName: 'Lina',
+          clientEmail: 'lina@example.com',
+          intakeIntention: 'Grounding breathwork and shoulder release.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intent2Res.status, 201);
+    const hold2 = await intent2Res.json();
+
+    const confirm3ds = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.78' },
+        body: JSON.stringify({
+          bookingId: hold2.bookingId,
+          paymentIntentId: hold2.paymentIntentId,
+          manageToken: hold2.manageToken,
+          paymentMethod: 'stripe'
+        })
+      }),
+      env
+    );
+    assert.equal(confirm3ds.status, 200);
+    const confirmed = await confirm3ds.json();
+    assert.equal(confirmed.booking.status, 'confirmed');
+    assert.equal(confirmed.booking.paymentProvider, 'stripe');
+
+    // Releasing an already-confirmed booking must NOT cancel it
+    const releaseConfirmed = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.78' },
+        body: JSON.stringify({ bookingId: hold2.bookingId, manageToken: hold2.manageToken })
+      }),
+      env
+    );
+    assert.equal(releaseConfirmed.status, 200);
+    const relConfData = await releaseConfirmed.json();
+    assert.equal(relConfData.released, false);
+    assert.equal(relConfData.status, 'confirmed');
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
+});
+
 test('Stripe createBookingPaymentIntent omits metadata[manage_token]', async () => {
   let capturedBody = '';
   const origFetch = globalThis.fetch;

@@ -1654,7 +1654,10 @@ function initBookingFlow(){
   const intakeRibbon = document.querySelector('#intake-selection-ribbon');
   const paymentRibbon = document.querySelector('#payment-selection-ribbon');
   const holdCountdownBar = document.querySelector('#hold-countdown-bar');
-  const holdCountdownText = document.querySelector('#hold-countdown-text');
+  const holdCountdownActive = document.querySelector('#hold-countdown-active');
+  const holdCountdownTimerEl = document.querySelector('#hold-countdown-timer');
+  const holdCountdownExpired = document.querySelector('#hold-countdown-expired');
+  const holdReleaseReselectBtn = document.querySelector('#hold-release-reselect-btn');
   const holdExpiredReselectBtn = document.querySelector('#hold-expired-reselect-btn');
   const intakeForm = document.querySelector('#intake-form');
   const intakeNameEl = document.querySelector('#intake-name');
@@ -1663,6 +1666,13 @@ function initBookingFlow(){
   const intakeIntentionLabel = document.querySelector('#intake-intention-label');
   const intakePolicyEl = document.querySelector('#intake-policy');
   const intakeStatus = document.querySelector('#intake-status');
+  const intakeErrorEls = new Map([
+    [intakeNameEl, document.querySelector('#intake-name-error')],
+    [intakeEmailEl, document.querySelector('#intake-email-error')],
+    [intakeIntentionEl, document.querySelector('#intake-intention-error')],
+    [intakePolicyEl, document.querySelector('#intake-policy-error')]
+  ]);
+  let isSubmittingIntake = false;
   const stripeShell = document.querySelector('#stripe-element-shell');
   const sandboxShell = document.querySelector('#sandbox-payment-shell');
   const paymentMethodBar = document.querySelector('#payment-method-bar');
@@ -1807,12 +1817,15 @@ function initBookingFlow(){
       holdCountdownBar.hidden = true;
       holdCountdownBar.classList.remove('is-expired');
     }
+    if(holdCountdownActive) holdCountdownActive.hidden = false;
+    if(holdCountdownExpired) holdCountdownExpired.hidden = true;
+    if(holdReleaseReselectBtn) holdReleaseReselectBtn.hidden = false;
     if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = true;
   }
 
   function startHoldCountdown(expiresAtIso){
     stopHoldCountdown();
-    if(!expiresAtIso || !holdCountdownBar || !holdCountdownText) return;
+    if(!expiresAtIso || !holdCountdownBar || !holdCountdownTimerEl) return;
     const expiresMs = Date.parse(expiresAtIso);
     if(Number.isNaN(expiresMs)) return;
     holdCountdownBar.hidden = false;
@@ -1823,7 +1836,9 @@ function initBookingFlow(){
         clearInterval(holdCountdownTimer);
         holdCountdownTimer = 0;
         holdCountdownBar.classList.add('is-expired');
-        holdCountdownText.textContent = 'This temporary hold expired — please choose a fresh time.';
+        if(holdCountdownActive) holdCountdownActive.hidden = true;
+        if(holdCountdownExpired) holdCountdownExpired.hidden = false;
+        if(holdReleaseReselectBtn) holdReleaseReselectBtn.hidden = true;
         if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = false;
         if(confirmPaymentBtn) confirmPaymentBtn.disabled = true;
         clearAvailabilityCache();
@@ -1831,7 +1846,7 @@ function initBookingFlow(){
       }
       const m = String(Math.floor(leftSec / 60)).padStart(2, '0');
       const s = String(leftSec % 60).padStart(2, '0');
-      holdCountdownText.textContent = `Time slot held · ${m}:${s} remaining`;
+      holdCountdownTimerEl.textContent = `${m}:${s}`;
     };
     tick();
     holdCountdownTimer = setInterval(tick, 1000);
@@ -1841,12 +1856,12 @@ function initBookingFlow(){
     stopHoldCountdown();
     if(!activeHold?.bookingId || !activeHold?.manageToken){
       activeHold = null;
-      return;
+      return Promise.resolve();
     }
     const { bookingId, manageToken } = activeHold;
     activeHold = null;
     clearAvailabilityCache();
-    fetch('/api/bookings/release', {
+    return fetch('/api/bookings/release', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bookingId, manageToken }),
@@ -1869,10 +1884,10 @@ function initBookingFlow(){
     });
   }
 
-  function goToStep(stepNum, { moveFocus = false } = {}){
+  async function goToStep(stepNum, { moveFocus = false } = {}){
     const leavingCheckout = currentStep === 4 && stepNum < 4 && checkoutWrap && !checkoutWrap.hidden && activeHold;
     if(leavingCheckout){
-      releaseActiveHold();
+      await releaseActiveHold();
     }
     currentStep = stepNum;
     [1, 2, 3, 4].forEach(n => {
@@ -1910,11 +1925,20 @@ function initBookingFlow(){
     }
   }
 
-  holdExpiredReselectBtn?.addEventListener('click', () => {
-    releaseActiveHold();
+  async function releaseHoldAndReselectTime(){
+    await releaseActiveHold();
     selectedSlotUtc = null;
     if(toStep3Btn) toStep3Btn.disabled = true;
-    goToStep(2, { moveFocus: true });
+    await goToStep(2, { moveFocus: true });
+  }
+
+  holdReleaseReselectBtn?.addEventListener('click', () => {
+    releaseHoldAndReselectTime();
+    dropFromElement(holdReleaseReselectBtn, 0.35);
+  });
+
+  holdExpiredReselectBtn?.addEventListener('click', () => {
+    releaseHoldAndReselectTime();
   });
 
   // Direct jump from 01 Sessions ("Request Breath & Movement ->")
@@ -2195,9 +2219,27 @@ function initBookingFlow(){
     });
   });
 
+  function setIntakeFieldError(el, msg){
+    const errEl = intakeErrorEls.get(el);
+    setFieldError(el, errEl ? errEl.id : 'intake-status');
+    if(errEl){
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    }
+  }
+
+  function clearIntakeFieldError(el){
+    clearFieldError(el);
+    const errEl = intakeErrorEls.get(el);
+    if(errEl){
+      errEl.textContent = '';
+      errEl.hidden = true;
+    }
+  }
+
   [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl].forEach(el => {
     el?.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
-      clearFieldError(el);
+      clearIntakeFieldError(el);
       if(intakeStatus){
         intakeStatus.textContent = '';
         intakeStatus.classList.remove('is-error');
@@ -2207,6 +2249,8 @@ function initBookingFlow(){
 
   intakeForm?.addEventListener('submit', async event => {
     event.preventDefault();
+    if(isSubmittingIntake) return;
+
     const clientName = intakeNameEl?.value.trim() || '';
     const clientEmail = intakeEmailEl?.value.trim() || '';
     const clientPhone = document.querySelector('#intake-phone')?.value.trim() || '';
@@ -2218,38 +2262,41 @@ function initBookingFlow(){
       : rawIntention;
     const agreedPolicy = Boolean(intakePolicyEl?.checked);
 
-    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl].forEach(el => clearFieldError(el));
+    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl].forEach(el => clearIntakeFieldError(el));
 
-    const failIntake = (el, msg) => {
-      setFieldError(el, 'intake-status');
-      if(intakeStatus){
-        intakeStatus.classList.add('is-error');
-        intakeStatus.textContent = msg;
-      }
-      el?.focus();
-    };
-
+    const errors = [];
     if(clientName.length < 2){
-      failIntake(intakeNameEl, 'Please share your name.');
-      return;
+      errors.push([intakeNameEl, 'Please share your name (at least 2 characters).']);
     }
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)){
-      failIntake(intakeEmailEl, 'Please enter a valid email address for your confirmation and calendar invite.');
-      return;
+      errors.push([intakeEmailEl, 'Please enter a valid email address for your confirmation and calendar invite.']);
     }
     if(rawIntention.length < 4){
-      failIntake(intakeIntentionEl, 'Please share at least a few words about what is bringing you in.');
-      return;
+      errors.push([intakeIntentionEl, 'Please share at least a few words about what is bringing you in (min 4 characters).']);
     }
     if(!agreedPolicy){
-      failIntake(intakePolicyEl, 'Please confirm the practice agreement and 24-hour rescheduling boundary.');
+      errors.push([intakePolicyEl, 'Please confirm the practice agreement and 24-hour rescheduling boundary.']);
+    }
+
+    if(errors.length > 0){
+      errors.forEach(([el, msg]) => setIntakeFieldError(el, msg));
+      if(intakeStatus){
+        intakeStatus.textContent = '';
+        intakeStatus.classList.remove('is-error');
+      }
+      errors[0][0]?.focus();
       return;
     }
 
-    if(submitIntakeBtn) submitIntakeBtn.disabled = true;
+    isSubmittingIntake = true;
+    const prevBtnHtml = submitIntakeBtn ? submitIntakeBtn.innerHTML : '';
+    if(submitIntakeBtn){
+      submitIntakeBtn.disabled = true;
+      submitIntakeBtn.textContent = 'Holding time...';
+    }
     if(intakeStatus){
       intakeStatus.classList.remove('is-error');
-      intakeStatus.textContent = 'Holding time...';
+      intakeStatus.textContent = '';
     }
 
     try {
@@ -2279,14 +2326,18 @@ function initBookingFlow(){
       activeHold = data;
       clearAvailabilityCache();
       if(intakeStatus) intakeStatus.textContent = '';
-      goToStep(4, { moveFocus: true });
+      await goToStep(4, { moveFocus: true });
     } catch {
       if(intakeStatus){
         intakeStatus.classList.add('is-error');
         intakeStatus.textContent = 'Could not reach booking service.';
       }
     } finally {
-      if(submitIntakeBtn) submitIntakeBtn.disabled = false;
+      isSubmittingIntake = false;
+      if(submitIntakeBtn){
+        submitIntakeBtn.disabled = false;
+        if(prevBtnHtml) submitIntakeBtn.innerHTML = prevBtnHtml;
+      }
     }
   });
 
@@ -2319,7 +2370,7 @@ function initBookingFlow(){
     activeHold = null;
 
     const b = data.booking;
-    const isConfirmed = b.status === 'confirmed';
+    const isConfirmed = b.status === 'confirmed' || b.paymentProvider === 'stripe';
     const rotated = Boolean(data.tokenRotatedByWebhook);
     confirmedManageToken = rotated ? '' : (manageToken || '');
     confirmedRefCode = b.referenceCode || '';
