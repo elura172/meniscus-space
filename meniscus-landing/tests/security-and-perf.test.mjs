@@ -12,6 +12,9 @@ import {
   getMatrixConfig,
   buildMatrixEventStatements,
   ensureSanctuaryThread,
+  createInquiryMatrixThread,
+  connectClientMatrixId,
+  syncControlRoomCommands,
   loadSerializedThreadState
 } from '../src/matrix.js';
 import { createBookingPaymentIntent } from '../src/stripe.js';
@@ -490,4 +493,410 @@ test('ICS RRULE fast-forward, EXDATE, timezone cache, header sanitization & _hea
   assert.match(headersText, /media-src 'self' blob:/i);
   assert.match(headersText, /\/assets\/\*/);
   assert.match(headersText, /immutable/i);
+});
+
+test('Sanctuary passcode enforcement on /api/matrix/connect-id & /attune and preservation of shared client_matrix_id', async () => {
+  const env = makeTestEnv({
+    MATRIX_ACCESS_TOKEN: 'mat_secret',
+    MATRIX_CONTROL_ROOM_ID: '!control:matrix.org',
+    MATRIX_SANCTUARY_ROOM_ID: '!sanctuary:matrix.org',
+    MATRIX_PRACTITIONER_USER_ID: '@practitioner:matrix.org',
+    SANCTUARY_PASSCODE: 'quiet-water-42'
+  });
+
+  const invitedCalls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.includes('/invite')) {
+      invitedCalls.push({ url: urlStr, body: JSON.parse(String(opts?.body || '{}')) });
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (urlStr.includes('/createRoom')) {
+      return new Response(JSON.stringify({ room_id: '!dedicated_1to1:matrix.org' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({ chunk: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+
+  try {
+    // 1. Missing passcode returns HTTP 403 and never leaks raw passcode
+    const missingPassRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
+        body: JSON.stringify({ channel: 'sanctuary', matrixUserId: '@member1:matrix.org' })
+      }),
+      env
+    );
+    assert.equal(missingPassRes.status, 403);
+    assert.equal((await missingPassRes.text()).includes('quiet-water-42'), false);
+    assert.equal(invitedCalls.length, 0);
+
+    // 2. Mismatched passcode returns HTTP 403 and never issues invite
+    const wrongPassRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.41' },
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          matrixUserId: '@member1:matrix.org',
+          passcode: 'wrong-passcode'
+        })
+      }),
+      env
+    );
+    assert.equal(wrongPassRes.status, 403);
+    assert.equal((await wrongPassRes.text()).includes('quiet-water-42'), false);
+    assert.equal(invitedCalls.length, 0);
+
+    // 3. Matching passcode succeeds (HTTP 200), invites to sanctuary room, and does NOT mutate shared client_matrix_id
+    const okPassRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.42' },
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          matrixUserId: '@member1:matrix.org',
+          passcode: 'quiet-water-42'
+        })
+      }),
+      env
+    );
+    assert.equal(okPassRes.status, 200);
+    const okPayload = await okPassRes.json();
+    assert.equal(okPayload.ok, true);
+    assert.equal(okPayload.matrixUserId, '@member1:matrix.org');
+    assert.equal(okPayload.dedicatedRoomId, '!sanctuary:matrix.org');
+    assert.equal(okPayload.inviteMode, 'live_invited');
+    assert.equal(invitedCalls.length, 1);
+    assert.ok(invitedCalls[0].url.includes(encodeURIComponent('!sanctuary:matrix.org')));
+    assert.equal(invitedCalls[0].body.user_id, '@member1:matrix.org');
+
+    const sanctuaryRow = await env.DB
+      .prepare(`SELECT client_matrix_id FROM matrix_threads WHERE channel_type = 'sanctuary' AND context_id = 'nejang-sanctuary'`)
+      .first();
+    assert.equal(sanctuaryRow.client_matrix_id, '');
+
+    // 4. POST /api/matrix/sanctuary/attune enforces constant-time SANCTUARY_PASSCODE
+    const badAttune = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/sanctuary/attune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.43' },
+        body: JSON.stringify({ codexName: 'Quiet Moss', element: 'water', message: 'Hello', passcode: 'nope' })
+      }),
+      env
+    );
+    assert.equal(badAttune.status, 403);
+
+    const okAttune = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/sanctuary/attune', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.44' },
+        body: JSON.stringify({ codexName: 'Quiet Moss', element: 'water', message: 'Hello', passcode: 'quiet-water-42' })
+      }),
+      env
+    );
+    assert.equal(okAttune.status, 201);
+
+    // 5. Token-authenticated 1:1 inquiry thread still updates client_matrix_id without needing SANCTUARY_PASSCODE
+    const { thread: inquiryThread, rawToken: inquiryToken } = await createInquiryMatrixThread({
+      db: env.DB,
+      env,
+      inquiryId: 'inq_test_1',
+      senderName: 'Mina',
+      senderEmail: 'mina@example.com',
+      message: 'Initial question about breath sessions.'
+    });
+    const inquiryConnectRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.45' },
+        body: JSON.stringify({
+          channel: 'inquiry',
+          token: inquiryToken,
+          matrixUserId: '@mina:matrix.org'
+        })
+      }),
+      env
+    );
+    assert.equal(inquiryConnectRes.status, 200);
+    const updatedInquiry = await env.DB
+      .prepare(`SELECT client_matrix_id, dedicated_matrix_room_id FROM matrix_threads WHERE id = ?1`)
+      .bind(inquiryThread.id)
+      .first();
+    assert.equal(updatedInquiry.client_matrix_id, '@mina:matrix.org');
+    assert.equal(updatedInquiry.dedicated_matrix_room_id, '!dedicated_1to1:matrix.org');
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
+});
+
+test('connectClientMatrixId refuses sanctuary invites when MATRIX_SANCTUARY_ROOM_ID is unset or matches MATRIX_CONTROL_ROOM_ID', async () => {
+  const unsetEnv = makeTestEnv({
+    MATRIX_ACCESS_TOKEN: 'mat_secret',
+    MATRIX_CONTROL_ROOM_ID: '!control:matrix.org',
+    MATRIX_SANCTUARY_ROOM_ID: ''
+  });
+  const sameRoomEnv = makeTestEnv({
+    MATRIX_ACCESS_TOKEN: 'mat_secret',
+    MATRIX_CONTROL_ROOM_ID: '!control:matrix.org',
+    MATRIX_SANCTUARY_ROOM_ID: '!control:matrix.org'
+  });
+
+  let inviteFetchCount = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    inviteFetchCount++;
+    return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  try {
+    assert.equal(getMatrixConfig(unsetEnv).sanctuaryRoomId, '');
+    assert.equal(getMatrixConfig(sameRoomEnv).sanctuaryRoomId, '');
+
+    const unsetThread = await ensureSanctuaryThread(unsetEnv.DB, unsetEnv);
+    await assert.rejects(
+      () => connectClientMatrixId({ db: unsetEnv.DB, env: unsetEnv, thread: unsetThread, matrixUserId: '@alice:matrix.org' }),
+      err => err?.status === 503
+    );
+
+    const sameThread = await ensureSanctuaryThread(sameRoomEnv.DB, sameRoomEnv);
+    await assert.rejects(
+      () => connectClientMatrixId({ db: sameRoomEnv.DB, env: sameRoomEnv, thread: sameThread, matrixUserId: '@alice:matrix.org' }),
+      err => err?.status === 503
+    );
+
+    assert.equal(inviteFetchCount, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+    unsetEnv.DB.close();
+    sameRoomEnv.DB.close();
+  }
+});
+
+test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MATRIX_PRACTITIONER_USER_ID allowlist', async () => {
+  const env = makeTestEnv({
+    MATRIX_ACCESS_TOKEN: 'mat_secret',
+    MATRIX_CONTROL_ROOM_ID: '!control:matrix.org',
+    MATRIX_SANCTUARY_ROOM_ID: '!sanctuary:matrix.org',
+    MATRIX_PRACTITIONER_USER_ID: '@practitioner:matrix.org'
+  });
+
+  const origFetch = globalThis.fetch;
+  try {
+    const sanctuaryThread = await ensureSanctuaryThread(env.DB, env);
+    // Simulate a thread row that has client_matrix_id populated to verify sender !== client_matrix_id cannot escalate
+    const threadWithClientId = { ...sanctuaryThread, client_matrix_id: '@other_client:matrix.org' };
+
+    // 1. Non-practitioner sender (even when differing from thread.client_matrix_id) cannot pin !rx or run !block
+    const forgedRxStmts = buildMatrixEventStatements(
+      env.DB,
+      { practitionerUserId: '@practitioner:matrix.org' },
+      threadWithClientId,
+      {
+        type: 'm.room.message',
+        event_id: '$ev_forged_rx',
+        sender: '@attacker:matrix.org',
+        origin_server_ts: Date.now(),
+        content: { body: '!rx #nejang Forged prescription', msgtype: 'm.text' }
+      },
+      sanctuaryThread.id
+    );
+    assert.equal(forgedRxStmts.length, 1);
+    await forgedRxStmts[0].run();
+    const forgedRxRow = await env.DB
+      .prepare(`SELECT sender_role, msg_type, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`)
+      .bind('$ev_forged_rx')
+      .first();
+    assert.equal(forgedRxRow.sender_role, 'member');
+    assert.equal(forgedRxRow.msg_type, 'text');
+    assert.equal(forgedRxRow.is_pinned, 0);
+
+    const forgedBlockStmts = buildMatrixEventStatements(
+      env.DB,
+      { practitionerUserId: '@practitioner:matrix.org' },
+      threadWithClientId,
+      {
+        type: 'm.room.message',
+        event_id: '$ev_forged_block',
+        sender: '@attacker:matrix.org',
+        origin_server_ts: Date.now(),
+        content: { body: '!block 2026-09-10 Spoofed closure', msgtype: 'm.text' }
+      },
+      sanctuaryThread.id
+    );
+    assert.equal(forgedBlockStmts.length, 1);
+    await forgedBlockStmts[0].run();
+    const spoofedOverride = await env.DB
+      .prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-09-10'`)
+      .first();
+    assert.equal(spoofedOverride, null);
+
+    // 2. When MATRIX_PRACTITIONER_USER_ID is unset, !block is treated as regular member text (never mutates schedule_overrides)
+    const unsetPractStmts = buildMatrixEventStatements(
+      env.DB,
+      { practitionerUserId: '' },
+      threadWithClientId,
+      {
+        type: 'm.room.message',
+        event_id: '$ev_unset_pract_block',
+        sender: '@practitioner:matrix.org',
+        origin_server_ts: Date.now(),
+        content: { body: '!block 2026-09-11 Should not apply', msgtype: 'm.text' }
+      },
+      sanctuaryThread.id
+    );
+    assert.equal(unsetPractStmts.length, 1);
+    await unsetPractStmts[0].run();
+    const unsetOverride = await env.DB
+      .prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-09-11'`)
+      .first();
+    assert.equal(unsetOverride, null);
+
+    // 3. Exact matching MATRIX_PRACTITIONER_USER_ID pins !rx as practitioner
+    const validRxStmts = buildMatrixEventStatements(
+      env.DB,
+      { practitionerUserId: '@practitioner:matrix.org' },
+      threadWithClientId,
+      {
+        type: 'm.room.message',
+        event_id: '$ev_valid_rx',
+        sender: '@practitioner:matrix.org',
+        origin_server_ts: Date.now(),
+        content: { body: '!rx #nejang Gentle breath cadence', msgtype: 'm.text' }
+      },
+      sanctuaryThread.id
+    );
+    assert.equal(validRxStmts.length, 1);
+    await validRxStmts[0].run();
+    const validRxRow = await env.DB
+      .prepare(`SELECT sender_role, msg_type, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`)
+      .bind('$ev_valid_rx')
+      .first();
+    assert.equal(validRxRow.sender_role, 'practitioner');
+    assert.equal(validRxRow.msg_type, 'prescription');
+    assert.equal(validRxRow.is_pinned, 1);
+
+    // 4. syncControlRoomCommands ignores !block, !unblock, !broadcast when MATRIX_PRACTITIONER_USER_ID is unset
+    let controlFetchCount = 0;
+    globalThis.fetch = async () => {
+      controlFetchCount++;
+      return new Response(
+        JSON.stringify({
+          chunk: [
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_unset_1',
+              sender: '@practitioner:matrix.org',
+              content: { body: '!block 2026-10-01 Unset practitioner', msgtype: 'm.text' }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+    await syncControlRoomCommands(env.DB, { ...env, MATRIX_PRACTITIONER_USER_ID: '' }, true);
+    assert.equal(controlFetchCount, 0);
+    assert.equal(
+      await env.DB.prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-10-01'`).first(),
+      null
+    );
+
+    // 5. syncControlRoomCommands ignores commands from non-practitioner senders and executes only exact practitioner commands
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          // Matrix dir=b returns newest-first; syncControlRoomCommands reverses chunk before applying
+          chunk: [
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_spoof_unblock',
+              sender: '@intruder:matrix.org',
+              content: { body: '!unblock 2026-10-05', msgtype: 'm.text' }
+            },
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_spoof_broadcast',
+              sender: '@intruder:matrix.org',
+              content: { body: '!broadcast Spoofed sanctuary announcement', msgtype: 'm.text' }
+            },
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_spoof_block',
+              sender: '@intruder:matrix.org',
+              content: { body: '!block 2026-10-06 Intruder block', msgtype: 'm.text' }
+            },
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_valid_broadcast',
+              sender: '@practitioner:matrix.org',
+              content: { body: '!broadcast Authentic midday practice notice', msgtype: 'm.text' }
+            },
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_valid_unblock',
+              sender: '@practitioner:matrix.org',
+              content: { body: '!unblock 2026-10-07', msgtype: 'm.text' }
+            },
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_valid_block_then_unblock',
+              sender: '@practitioner:matrix.org',
+              content: { body: '!block 2026-10-07 Retreat morning', msgtype: 'm.text' }
+            },
+            {
+              type: 'm.room.message',
+              event_id: '$ctrl_valid_block',
+              sender: '@practitioner:matrix.org',
+              content: { body: '!block 2026-10-05 Retreat day', msgtype: 'm.text' }
+            }
+          ]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+
+    await syncControlRoomCommands(env.DB, env, true);
+
+    // Authentic !block 2026-10-05 applied and NOT undone by intruder's !unblock 2026-10-05
+    const blockedDay = await env.DB
+      .prepare(`SELECT is_blocked, reason FROM schedule_overrides WHERE date_ymd = '2026-10-05'`)
+      .first();
+    assert.equal(blockedDay?.is_blocked, 1);
+    assert.equal(blockedDay?.reason, 'Retreat day');
+
+    // Intruder !block 2026-10-06 ignored
+    assert.equal(
+      await env.DB.prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-10-06'`).first(),
+      null
+    );
+
+    // Authentic !block then !unblock on 2026-10-07 removes the schedule_overrides row
+    const unblockedDay = await env.DB
+      .prepare(`SELECT is_blocked FROM schedule_overrides WHERE date_ymd = '2026-10-07'`)
+      .first();
+    assert.equal(unblockedDay, null);
+
+    // Authentic !broadcast saved; intruder !broadcast ignored
+    const validBroadcast = await env.DB
+      .prepare(`SELECT body, sender_role, msg_type FROM matrix_messages WHERE matrix_event_id = '$ctrl_valid_broadcast'`)
+      .first();
+    assert.equal(validBroadcast?.sender_role, 'practitioner');
+    assert.equal(validBroadcast?.msg_type, 'announcement');
+    assert.equal(validBroadcast?.body, 'Authentic midday practice notice');
+
+    const spoofBroadcast = await env.DB
+      .prepare(`SELECT * FROM matrix_messages WHERE matrix_event_id = '$ctrl_spoof_broadcast'`)
+      .first();
+    assert.equal(spoofBroadcast, null);
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
 });
