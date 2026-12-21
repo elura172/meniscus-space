@@ -974,14 +974,14 @@
 </div>
 
 <!-- Frameless Somatic Breath Pacer Overlay (4s Inhale · 2s Vessel Hold · 6s Exhale) -->
-<aside id="breath-overlay" class="breath-overlay" role="dialog" aria-modal="true" aria-label="Guided 4-2-6 breath pacer" tabindex="-1" hidden>
+<dialog id="breath-overlay" class="breath-overlay" aria-label="Guided 4-2-6 breath pacer">
   <div class="breath-vessel" id="breath-vessel">
     <svg class="breath-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
       <circle class="breath-ring-outer" cx="110" cy="110" r="98" fill="none" stroke="currentColor" stroke-opacity="0.20" stroke-width="0.9" stroke-dasharray="2 4"/>
       <circle class="breath-ring-live" id="breath-ring-live" cx="110" cy="110" r="64" fill="none" stroke="currentColor" stroke-width="1.05"/>
     </svg>
     <div class="breath-readout">
-      <span class="breath-phase" id="breath-phase-label" aria-live="polite" aria-atomic="true">Inhale</span>
+      <span class="breath-phase" id="breath-phase-label" role="status" aria-live="polite" aria-atomic="true">Inhale</span>
       <span class="breath-count" id="breath-count-label">4</span>
     </div>
   </div>
@@ -991,6 +991,6 @@
     <span class="action-sep" aria-hidden="true">·</span>
     <button type="button" class="note-action note-release" id="breath-close-btn">Return to page</button>
   </div>
-</aside>
+</dialog>
 </body>
 </html>

@@ -421,20 +421,33 @@ body.is-breathing .colophon {
   transition: opacity 320ms var(--ease-water), visibility 0s linear 320ms;
 }
 .breath-overlay {
+  display: none;
   position: fixed;
   inset: 0;
   z-index: 30;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--space-md);
+  border: 0;
+  color: inherit;
+  background: oklch(0.955 0.016 236 / 0.86);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  pointer-events: auto;
+}
+.breath-overlay[open] {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: var(--space-sm);
-  padding: var(--space-md);
-  background: oklch(0.955 0.016 236 / 0.86);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  pointer-events: auto;
   animation: breathReveal 420ms var(--ease-water);
+}
+.breath-overlay::backdrop {
+  background: transparent;
 }
 @keyframes breathReveal {
   from {
