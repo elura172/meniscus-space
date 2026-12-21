@@ -28,6 +28,12 @@ let lost = false;
 let draw = null;
 let syncViewport = null;
 let copyResetTimer = 0;
+let resizeRaf = 0;
+let resScale = 1.0;
+let slowFrames = 0;
+let fastFrames = 0;
+let lockedPolarity = null;
+let cachedLedgerRect = null;
 
 const TRAIL_NODES = 6;
 const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
@@ -91,6 +97,25 @@ function stop() {
   raf = lastDraw = 0;
 }
 
+function paintStaticIfReduced() {
+  if (reduced.matches && draw && !lost) draw();
+}
+
+function syncPolarityDom(isObsidian) {
+  if (isObsidian) {
+    if (document.documentElement.dataset.polarity !== 'dev') {
+      document.documentElement.dataset.polarity = 'dev';
+    }
+  } else if (document.documentElement.dataset.polarity) {
+    delete document.documentElement.dataset.polarity;
+  }
+  document.querySelectorAll('[data-polarity-set]').forEach(btn => {
+    const active = (btn.dataset.polaritySet === 'dev') === isObsidian;
+    btn.classList.toggle('is-selected', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
 function loop(now) {
   if (reduced.matches || document.hidden || lost || !draw) return;
   raf = requestAnimationFrame(loop);
@@ -100,12 +125,36 @@ function loop(now) {
     Math.abs(targetOptics[1] - currentOptics[1]) > 0.005;
   const eclipseSettling = Math.abs(targetEclipse - currentEclipse) > 0.004;
   const activeFluid = trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || opticsSettling || eclipseSettling;
-  const minInterval = activeFluid ? 33.3 : 66.6;
-  if (lastDraw && now - lastDraw < minInterval - 4) return;
+  const minInterval = activeFluid ? 0 : 66.6;
+  const elapsed = lastDraw ? now - lastDraw : 0;
+  if (lastDraw && minInterval > 0 && elapsed < minInterval - 4) return;
 
-  const dt = lastDraw ? Math.min((now - lastDraw) / 1000, 0.1) : 1 / 30;
+  const dt = lastDraw ? Math.min(elapsed / 1000, 0.1) : 1 / 60;
   if (lastDraw) time = (time + dt) % 10240.0;
   lastDraw = now;
+
+  // Frame-time-guarded adaptive DPR resolution step-down when active frames exceed 18ms
+  if (activeFluid && elapsed > 0) {
+    if (elapsed > 18) {
+      slowFrames++;
+      fastFrames = 0;
+      if (slowFrames >= 8 && resScale > 0.58) {
+        resScale = Math.max(0.58, resScale - 0.14);
+        slowFrames = 0;
+        resize(false);
+      }
+    } else if (elapsed < 13 && resScale < 1.0) {
+      fastFrames++;
+      slowFrames = 0;
+      if (fastFrames >= 45) {
+        resScale = Math.min(1.0, resScale + 0.1);
+        fastFrames = 0;
+        resize(false);
+      }
+    } else {
+      slowFrames = Math.max(0, slowFrames - 1);
+    }
+  }
 
   if (pointerActive && targetMouse[0] < 900) {
     const follow = 1 - Math.pow(1 - INV_PHI2, dt * 26);
@@ -153,6 +202,14 @@ function loop(now) {
     currentEclipse = targetEclipse;
   }
 
+  // Wavefront-coupled DOM polarity hysteresis (prevents light-on-light contrast flash)
+  const isObsidianDom = document.documentElement.dataset.polarity === 'dev';
+  if (!isObsidianDom && targetEclipse >= 0.5 && currentEclipse >= 0.42) {
+    syncPolarityDom(true);
+  } else if (isObsidianDom && targetEclipse < 0.5 && currentEclipse <= 0.58) {
+    syncPolarityDom(false);
+  }
+
   draw();
 }
 
@@ -165,13 +222,24 @@ function start() {
 
 function resize(paint = true) {
   if (!canvas) return;
-  const w = innerWidth;
-  const h = innerHeight;
-  const scale = Math.min(1, 680 / Math.max(w, h), Math.sqrt(240000 / Math.max(1, w * h)));
+  const w = Math.max(1, innerWidth);
+  const h = Math.max(1, innerHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const baseScale = Math.min(dpr, 1180 / Math.max(w, h), Math.sqrt(620000 / (w * h)));
+  const scale = Math.max(0.35, baseScale * resScale);
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
+  cachedLedgerRect = null;
   if (syncViewport && !lost) syncViewport();
   if (paint && draw && !lost) draw();
+}
+
+function scheduleResize() {
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    resize(true);
+  });
 }
 
 function setup() {
@@ -233,6 +301,7 @@ function setup() {
 function releaseTensionHold(rebound = false) {
   clearTimeout(holdTimer);
   holdTimer = 0;
+  document.body.classList.remove('is-tension-holding');
   if (tensionHold) {
     tensionHold = false;
     document.body.classList.remove('is-tension-hold');
@@ -244,15 +313,26 @@ function releaseTensionHold(rebound = false) {
 }
 
 function sync() {
+  clearTimeout(polarityLeaveTimer);
+  polarityLeaveTimer = 0;
   resetTrail(1000, 1000);
   targetMouse = [1000, 1000];
   trailEnergy = 0;
   rippleAmp = 0;
   releaseTensionHold(false);
   pointerActive = false;
-  if (reduced.matches) {
+  if (lockedPolarity === 'dev') {
+    targetEclipse = 1;
+    targetOptics = [...WING_OPTICS.dev];
+    syncPolarityDom(true);
+  } else if (lockedPolarity === 'air') {
     targetEclipse = 0;
-    delete document.documentElement.dataset.polarity;
+    targetOptics = [...WING_OPTICS.air];
+    syncPolarityDom(false);
+  } else {
+    targetEclipse = 0;
+    targetOptics = [...WING_OPTICS.default];
+    syncPolarityDom(false);
   }
   currentOptics = [...targetOptics];
   currentEclipse = targetEclipse;
@@ -275,7 +355,10 @@ canvas?.addEventListener('webglcontextrestored', () => {
     canvas.hidden = true;
   }
 });
-window.addEventListener('resize', () => resize(true));
+window.addEventListener('resize', scheduleResize, { passive: true });
+window.addEventListener('scroll', () => {
+  cachedLedgerRect = null;
+}, { passive: true });
 reduced.addEventListener('change', sync);
 
 function feedTracer(clientX, clientY, boost = 0) {
@@ -294,6 +377,7 @@ window.addEventListener(
     if (holdTimer && !tensionHold && Math.hypot(e.clientX - downX, e.clientY - downY) > 10) {
       clearTimeout(holdTimer);
       holdTimer = 0;
+      document.body.classList.remove('is-tension-holding');
     }
     if (!reduced.matches && !document.hidden) feedTracer(e.clientX, e.clientY);
   },
@@ -309,8 +393,10 @@ window.addEventListener(
     feedTracer(e.clientX, e.clientY, INV_PHI2);
     if (!e.target.closest('a, button, .portal-stage') && e.button === 0) {
       clearTimeout(holdTimer);
+      document.body.classList.add('is-tension-holding');
       holdTimer = setTimeout(() => {
         tensionHold = true;
+        document.body.classList.remove('is-tension-holding');
         document.body.classList.add('is-tension-hold');
       }, 150);
     }
@@ -340,22 +426,109 @@ document.addEventListener('visibilitychange', () => {
   else start();
 });
 
-// Prismatic seam tracking + subtle wing shader mood preview on hover
+// Cached prismatic seam tracking (pointer, touch scrub, and keyboard focus)
 const ledger = document.querySelector('#doorway-ledger');
+function getLedgerBounds() {
+  if (!ledger) return null;
+  if (!cachedLedgerRect) {
+    const rect = ledger.getBoundingClientRect();
+    cachedLedgerRect = { left: rect.left, width: Math.max(1, rect.width) };
+  }
+  return cachedLedgerRect;
+}
+
+let ledgerTouchStart = null;
+let activeScrubRow = null;
+
+ledger?.addEventListener(
+  'pointerenter',
+  () => {
+    cachedLedgerRect = null;
+    getLedgerBounds();
+  },
+  { passive: true }
+);
+
+ledger?.addEventListener(
+  'pointerdown',
+  e => {
+    cachedLedgerRect = null;
+    getLedgerBounds();
+    if (e.pointerType !== 'mouse') {
+      ledgerTouchStart = { x: e.clientX, y: e.clientY, locked: null };
+      activeScrubRow = e.target.closest('.doorway-row');
+    }
+  },
+  { passive: true }
+);
+
 ledger?.addEventListener(
   'pointermove',
   e => {
-    if (!finePointer.matches) return;
-    const rect = ledger.getBoundingClientRect();
-    const norm = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const b = getLedgerBounds();
+    if (!b) return;
+    if (e.pointerType !== 'mouse') {
+      if (!ledgerTouchStart) return;
+      if (ledgerTouchStart.locked === 'v') return;
+      const dx = Math.abs(e.clientX - ledgerTouchStart.x);
+      const dy = Math.abs(e.clientY - ledgerTouchStart.y);
+      if (!ledgerTouchStart.locked) {
+        if (dx < 10 && dy < 10) return;
+        ledgerTouchStart.locked = dx >= dy ? 'h' : 'v';
+        if (ledgerTouchStart.locked === 'v') return;
+        activeScrubRow?.classList.add('is-scrubbing');
+      }
+    }
+    const norm = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width));
     ledger.style.setProperty('--seam-x', `${(norm * 100).toFixed(1)}%`);
   },
   { passive: true }
 );
 
+function endLedgerScrub() {
+  ledgerTouchStart = null;
+  activeScrubRow?.classList.remove('is-scrubbing');
+  activeScrubRow = null;
+}
+ledger?.addEventListener('pointerup', endLedgerScrub, { passive: true });
+ledger?.addEventListener('pointercancel', endLedgerScrub, { passive: true });
+
+function applyExplicitPolarity(wing, sourceEl) {
+  clearTimeout(polarityLeaveTimer);
+  lockedPolarity = wing === 'dev' ? 'dev' : 'air';
+  targetOptics = [...(WING_OPTICS[lockedPolarity] || WING_OPTICS.default)];
+  if (sourceEl) {
+    const r = sourceEl.getBoundingClientRect();
+    const [ux, uy] = toUV(r.left + r.width * 0.5, r.top + r.height * 0.5);
+    portalOrigin[0] = ux;
+    portalOrigin[1] = uy;
+  }
+  targetEclipse = lockedPolarity === 'dev' ? 1 : 0;
+  const statusEl = document.querySelector('#polarity-status');
+  if (statusEl) {
+    statusEl.textContent = lockedPolarity === 'dev' ? 'Obsidian surface active.' : 'Daylight surface active.';
+  }
+  if (reduced.matches) {
+    currentOptics = [...targetOptics];
+    currentEclipse = targetEclipse;
+    syncPolarityDom(lockedPolarity === 'dev');
+    paintStaticIfReduced();
+  } else {
+    document.querySelectorAll('[data-polarity-set]').forEach(btn => {
+      const active = btn.dataset.polaritySet === lockedPolarity;
+      btn.classList.toggle('is-selected', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    if (sourceEl) {
+      const r = sourceEl.getBoundingClientRect();
+      triggerCapillaryDrop(r.left + r.width * 0.5, r.top + r.height * 0.5, 0.54);
+    }
+  }
+}
+
 function setWingPreview(wing, sourceEl) {
   clearTimeout(polarityLeaveTimer);
-  if (reduced.matches) return;
+  if (lockedPolarity) return;
   if (WING_OPTICS[wing]) targetOptics = [...WING_OPTICS[wing]];
   if (wing === 'dev') {
     if (sourceEl) {
@@ -365,20 +538,29 @@ function setWingPreview(wing, sourceEl) {
       portalOrigin[1] = uy;
     }
     targetEclipse = 1;
-    document.documentElement.dataset.polarity = 'dev';
   } else {
     targetEclipse = 0;
-    delete document.documentElement.dataset.polarity;
+  }
+  if (reduced.matches) {
+    currentOptics = [...targetOptics];
+    currentEclipse = targetEclipse;
+    syncPolarityDom(wing === 'dev');
+    paintStaticIfReduced();
   }
 }
 
 function clearWingPreview() {
   clearTimeout(polarityLeaveTimer);
-  if (reduced.matches) return;
+  if (lockedPolarity) return;
   polarityLeaveTimer = setTimeout(() => {
     targetOptics = [...WING_OPTICS.default];
     targetEclipse = 0;
-    delete document.documentElement.dataset.polarity;
+    if (reduced.matches) {
+      currentOptics = [...targetOptics];
+      currentEclipse = 0;
+      syncPolarityDom(false);
+      paintStaticIfReduced();
+    }
   }, 75);
 }
 
@@ -415,10 +597,22 @@ updateEasternClock();
 setInterval(updateEasternClock, 30000);
 
 document.addEventListener('click', async e => {
+  const polarityBtn = e.target.closest('[data-polarity-set]');
+  if (polarityBtn) {
+    e.preventDefault();
+    applyExplicitPolarity(polarityBtn.dataset.polaritySet, polarityBtn);
+    return;
+  }
+
   const homeMark = e.target.closest('#home-mark');
   if (homeMark) {
     e.preventDefault();
-    triggerCapillaryDrop(e.clientX || innerWidth * 0.12, e.clientY || 64, 0.68);
+    if (reduced.matches) {
+      time = (time + 1.4) % 10240.0;
+      paintStaticIfReduced();
+    } else {
+      triggerCapillaryDrop(e.clientX || innerWidth * 0.12, e.clientY || 64, 0.68);
+    }
     homeMark.classList.add('is-pulsed');
     clearTimeout(markPulseTimer);
     markPulseTimer = setTimeout(() => homeMark.classList.remove('is-pulsed'), 520);
@@ -428,7 +622,12 @@ document.addEventListener('click', async e => {
   const datumBtn = e.target.closest('#horizon-datum');
   if (datumBtn) {
     e.preventDefault();
-    triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    if (reduced.matches) {
+      time = (time + 1.4) % 10240.0;
+      paintStaticIfReduced();
+    } else {
+      triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    }
     datumBtn.classList.add('is-pulsed');
     clearTimeout(datumPulseTimer);
     datumPulseTimer = setTimeout(() => datumBtn.classList.remove('is-pulsed'), 620);

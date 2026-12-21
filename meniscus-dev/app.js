@@ -25,6 +25,16 @@ let lost = false;
 let draw = null;
 let syncViewport = null;
 let copyResetTimer = 0;
+let resizeRaf = 0;
+let resScale = 1.0;
+let slowFrames = 0;
+let fastFrames = 0;
+let benchManualOverride = false;
+const datumLabelEl = document.querySelector('#horizon-datum .datum-label');
+let pendingWavelengthNm = null;
+let lastFlushedWavelengthNm = null;
+let lastWavelengthFlushAt = 0;
+let activePlateWavelengthEl = null;
 
 const TRAIL_NODES = 6;
 const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
@@ -120,12 +130,36 @@ function loop(now) {
   const dispSettling = Math.abs(targetDispersion - currentDispersion) > 0.004;
   const activeFluid =
     trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || swellSettling || opticsSettling || dispSettling;
-  const minInterval = activeFluid ? 33.3 : 66.6;
-  if (lastDraw && now - lastDraw < minInterval - 4) return;
+  const minInterval = activeFluid ? 0 : 66.6;
+  const elapsed = lastDraw ? now - lastDraw : 0;
+  if (lastDraw && minInterval > 0 && elapsed < minInterval - 4) return;
 
-  const dt = lastDraw ? Math.min((now - lastDraw) / 1000, 0.1) : 1 / 30;
+  const dt = lastDraw ? Math.min(elapsed / 1000, 0.1) : 1 / 60;
   if (lastDraw) time = (time + dt) % 10240.0;
   lastDraw = now;
+
+  // Rolling frame-time monitor for DPR adaptive resolution step-down (>18ms active)
+  if (activeFluid && elapsed > 0) {
+    if (elapsed > 18) {
+      slowFrames++;
+      fastFrames = 0;
+      if (slowFrames >= 8 && resScale > 0.58) {
+        resScale = Math.max(0.58, resScale - 0.14);
+        slowFrames = 0;
+        resize(false);
+      }
+    } else if (elapsed < 13 && resScale < 1.0) {
+      fastFrames++;
+      slowFrames = 0;
+      if (fastFrames >= 45) {
+        resScale = Math.min(1.0, resScale + 0.1);
+        fastFrames = 0;
+        resize(false);
+      }
+    } else {
+      slowFrames = Math.max(0, slowFrames - 1);
+    }
+  }
 
   if (pointerActive && targetMouse[0] < 900) {
     const follow = 1 - Math.pow(1 - INV_PHI2, dt * 26);
@@ -178,6 +212,17 @@ function loop(now) {
     currentDispersion = targetDispersion;
   }
 
+  // Flush throttled spectral wavelength readout inside rAF (<= 10Hz, value-deduped)
+  if (pendingWavelengthNm !== null && now - lastWavelengthFlushAt >= 100) {
+    if (pendingWavelengthNm !== lastFlushedWavelengthNm) {
+      lastFlushedWavelengthNm = pendingWavelengthNm;
+      if (datumLabelEl) datumLabelEl.textContent = `dev.meniscus.space · λ ${pendingWavelengthNm}nm`;
+      if (activePlateWavelengthEl) activePlateWavelengthEl.textContent = `λ ${pendingWavelengthNm}nm`;
+    }
+    lastWavelengthFlushAt = now;
+    pendingWavelengthNm = null;
+  }
+
   draw();
 }
 
@@ -192,20 +237,30 @@ const ledgerBounds = new WeakMap();
 
 function resize(paint = true) {
   if (!canvas) return;
-  const w = innerWidth;
-  const h = innerHeight;
-  const scale = Math.min(1, 680 / Math.max(w, h), Math.sqrt(240000 / Math.max(1, w * h)));
+  const w = Math.max(1, innerWidth);
+  const h = Math.max(1, innerHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const baseScale = Math.min(dpr, 1180 / Math.max(w, h), Math.sqrt(620000 / (w * h)));
+  const scale = Math.max(0.35, baseScale * resScale);
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
   const telemetryEl = document.querySelector('#shader-telemetry');
   if (telemetryEl) {
     const kpx = Math.round((canvas.width * canvas.height) / 1000);
-    telemetryEl.textContent = `${canvas.width}×${canvas.height} · ~${kpx}k px · 15–30fps`;
+    telemetryEl.textContent = `${canvas.width}×${canvas.height} · ~${kpx}k px · 15–60fps`;
   }
   document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
   if (syncViewport && !lost) syncViewport();
   if (paint && draw && !lost) draw();
   updateRailIndicators();
+}
+
+function scheduleResize() {
+  if (resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    resize(true);
+  });
 }
 
 function setup() {
@@ -305,11 +360,27 @@ canvas?.addEventListener('webglcontextrestored', () => {
     canvas.hidden = true;
   }
 });
-window.addEventListener('resize', () => resize(true));
+window.addEventListener('resize', scheduleResize, { passive: true });
+window.addEventListener('scroll', () => {
+  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
+}, { passive: true });
 reduced.addEventListener('change', sync);
 
 function canInteract(event) {
   return !reduced.matches && !document.hidden && !event.target.closest('input, textarea, .brief-form');
+}
+
+function queueSpectralWavelength(nx, ny, plateEl = null) {
+  if (reduced.matches) return;
+  const wave = 0.5 + 0.5 * Math.sin(nx * 2.4 - ny * 1.9 + time * 0.14);
+  pendingWavelengthNm = Math.round(442 + wave * 214);
+  if (plateEl) activePlateWavelengthEl = plateEl.querySelector('.plate-wavelength');
+  clearTimeout(datumSpectrumTimer);
+  datumSpectrumTimer = setTimeout(() => {
+    pendingWavelengthNm = null;
+    lastFlushedWavelengthNm = null;
+    if (datumLabelEl) datumLabelEl.textContent = 'dev.meniscus.space · φ 1.618';
+  }, 1600);
 }
 
 function feedTracer(clientX, clientY, boost = 0) {
@@ -324,18 +395,7 @@ function feedTracer(clientX, clientY, boost = 0) {
   targetMouse[1] = ny;
   pointerActive = true;
   trailEnergy = Math.min(1, Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost));
-
-  // Subtle thin-film spectral wavelength readout in masthead datum on fine pointer glide
-  const datumLabel = document.querySelector('#horizon-datum .datum-label');
-  if (datumLabel && finePointer.matches && !reduced.matches) {
-    const wave = 0.5 + 0.5 * Math.sin(nx * 2.4 - ny * 1.9 + time * 0.14);
-    const nm = Math.round(442 + wave * 214);
-    datumLabel.textContent = `dev.meniscus.space · λ ${nm}nm`;
-    clearTimeout(datumSpectrumTimer);
-    datumSpectrumTimer = setTimeout(() => {
-      datumLabel.textContent = 'dev.meniscus.space · φ 1.618';
-    }, 1600);
-  }
+  queueSpectralWavelength(nx, ny);
 }
 
 window.addEventListener(
@@ -394,7 +454,7 @@ document.addEventListener('visibilitychange', () => {
   else start();
 });
 
-// Lazy-cached prismatic hairline seam tracking
+// Unified pointer, horizontal touch scrub (10px dead zone), and keyboard optical bench
 document.querySelectorAll('.work-ledger').forEach(ledger => {
   function refreshBounds() {
     const rect = ledger.getBoundingClientRect();
@@ -403,10 +463,46 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
     return b;
   }
 
+  let touchScrub = null;
+
+  function applySeamNormalized(norm, itemEl = null, plateEl = null) {
+    const clamped = Math.max(0, Math.min(1, norm));
+    const u = clamped * 2 - 1;
+    ledger.style.setProperty('--seam-x', `${(clamped * 100).toFixed(1)}%`);
+    ledger.style.setProperty('--seam-u', u.toFixed(3));
+    if (plateEl) {
+      plateEl.style.setProperty('--seam-x', `${(clamped * 100).toFixed(1)}%`);
+      plateEl.style.setProperty('--seam-u', u.toFixed(3));
+      const nm = Math.round(442 + clamped * 214);
+      const wlEl = plateEl.querySelector('.plate-wavelength');
+      if (wlEl && !reduced.matches) wlEl.textContent = `λ ${nm}nm`;
+      if (!reduced.matches) {
+        pendingWavelengthNm = nm;
+        activePlateWavelengthEl = wlEl;
+      }
+    } else if (itemEl && !reduced.matches) {
+      const wlEl = itemEl.querySelector('.plate-wavelength');
+      if (wlEl) activePlateWavelengthEl = wlEl;
+    }
+  }
+
   ledger.addEventListener(
     'pointerenter',
     () => {
-      if (finePointer.matches) refreshBounds();
+      refreshBounds();
+    },
+    { passive: true }
+  );
+
+  ledger.addEventListener(
+    'pointerdown',
+    event => {
+      refreshBounds();
+      if (event.pointerType !== 'mouse') {
+        const item = event.target.closest('.ledger-item');
+        const plate = event.target.closest('.specimen-plate');
+        touchScrub = { x: event.clientX, y: event.clientY, locked: null, item, plate };
+      }
     },
     { passive: true }
   );
@@ -414,22 +510,75 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
   ledger.addEventListener(
     'pointermove',
     event => {
-      if (!finePointer.matches) return;
       const b = ledgerBounds.get(ledger) || refreshBounds();
-      const norm = Math.max(0, Math.min(1, (event.clientX - b.left) / b.width));
-      ledger.style.setProperty('--seam-x', `${(norm * 100).toFixed(1)}%`);
-      ledger.style.setProperty('--seam-u', (norm * 2 - 1).toFixed(3));
+      if (event.pointerType !== 'mouse') {
+        if (!touchScrub || touchScrub.locked === 'v') return;
+        const dx = Math.abs(event.clientX - touchScrub.x);
+        const dy = Math.abs(event.clientY - touchScrub.y);
+        if (!touchScrub.locked) {
+          if (dx < 10 && dy < 10) return;
+          touchScrub.locked = dx >= dy ? 'h' : 'v';
+          if (touchScrub.locked === 'v') return;
+          touchScrub.item?.classList.add('is-scrubbing');
+          touchScrub.plate?.classList.add('is-scrubbing');
+        }
+        const norm = (event.clientX - b.left) / b.width;
+        applySeamNormalized(norm, touchScrub.item, touchScrub.plate);
+        return;
+      }
+      const norm = (event.clientX - b.left) / b.width;
+      const item = event.target.closest('.ledger-item');
+      const plate = event.target.closest('.specimen-plate');
+      applySeamNormalized(norm, item, plate);
     },
     { passive: true }
   );
 
+  function endScrub() {
+    if (touchScrub) {
+      touchScrub.item?.classList.remove('is-scrubbing');
+      touchScrub.plate?.classList.remove('is-scrubbing');
+      touchScrub = null;
+    }
+    ledger.style.setProperty('--seam-u', '0');
+  }
+
+  ledger.addEventListener('pointerup', endScrub, { passive: true });
+  ledger.addEventListener('pointercancel', endScrub, { passive: true });
   ledger.addEventListener(
     'pointerleave',
     () => {
-      ledger.style.setProperty('--seam-u', '0');
+      endScrub();
     },
     { passive: true }
   );
+
+  ledger.querySelectorAll('.specimen-plate').forEach(plate => {
+    let keyU = 0;
+    plate.addEventListener('focus', () => {
+      if (reduced.matches) return;
+      keyU = 0.25;
+      applySeamNormalized((keyU + 1) / 2, plate.closest('.ledger-item'), plate);
+    });
+    plate.addEventListener('blur', () => {
+      keyU = 0;
+      plate.style.setProperty('--seam-u', '0');
+      ledger.style.setProperty('--seam-u', '0');
+    });
+    plate.addEventListener('keydown', event => {
+      let nextU = null;
+      if (event.key === 'ArrowRight') nextU = Math.min(1, keyU + 0.25);
+      else if (event.key === 'ArrowLeft') nextU = Math.max(-1, keyU - 0.25);
+      else if (event.key === 'Home') nextU = -1;
+      else if (event.key === 'End') nextU = 1;
+      if (nextU === null) return;
+      event.preventDefault();
+      keyU = Number(nextU.toFixed(2));
+      if (!reduced.matches) {
+        applySeamNormalized((keyU + 1) / 2, plate.closest('.ledger-item'), plate);
+      }
+    });
+  });
 });
 
 const titles = {
@@ -454,7 +603,30 @@ let hasBooted = false;
 let veilTimer = 0;
 let lastIndicatorKey = '';
 
+function syncBenchSliders() {
+  const dispSlider = document.querySelector('#dispersion-slider');
+  const dispReadout = document.querySelector('#dispersion-readout');
+  const swellSlider = document.querySelector('#swell-slider');
+  const swellReadout = document.querySelector('#swell-readout');
+  if (dispSlider) dispSlider.value = targetDispersion.toFixed(2);
+  if (dispReadout) dispReadout.textContent = `${targetDispersion.toFixed(2)}×`;
+  if (swellSlider) swellSlider.value = Math.max(0.6, Math.min(1.8, targetSwell)).toFixed(2);
+  if (swellReadout) swellReadout.textContent = `${targetSwell.toFixed(2)}×`;
+}
+
+function setBenchDockOpen(open, { focusToggle = false } = {}) {
+  const dock = document.querySelector('#surface-bench-dock');
+  const toggleBtn = document.querySelector('#surface-bench-toggle');
+  if (!dock || !toggleBtn) return;
+  const next = Boolean(open);
+  dock.hidden = !next;
+  toggleBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+  if (next) syncBenchSliders();
+  if (!next && focusToggle) toggleBtn.focus({ preventScroll: true });
+}
+
 function syncStageTide() {
+  if (benchManualOverride) return;
   const activeStage = stageViews[currentView];
   if (!activeStage) {
     targetSwell = PHI;
@@ -465,6 +637,7 @@ function syncStageTide() {
     const key = expanded?.dataset.study;
     targetOptics = [...(STUDY_OPTICS[key] || STUDY_OPTICS.default)];
   }
+  syncBenchSliders();
   if (reduced.matches) {
     currentSwell = targetSwell;
     currentOptics = [...targetOptics];
@@ -487,14 +660,19 @@ function updateRailIndicators(previewEl = hoveredNavLink) {
     const width = targetBtn.offsetWidth;
     const isPreview = Boolean(previewEl && previewEl !== activeBtn);
     const key = `${left}:${top}:${width}`;
+    const baseTransform = `translate3d(${left}px, ${top}px, 0) scaleX(${width})`;
 
     indicator.classList.toggle('is-preview', isPreview);
-    indicator.style.transform = `translate3d(${left}px, ${top}px, 0) scaleX(${width})`;
+    indicator.style.transform = baseTransform;
     indicator.style.opacity = isPreview ? '0.52' : '1';
 
     if (lastIndicatorKey && lastIndicatorKey !== key && !reduced.matches && indicator.animate) {
       indicator.animate(
-        [{ height: '1.25px' }, { height: '2.2px', offset: 0.42 }, { height: '1.25px' }],
+        [
+          { transform: `${baseTransform} scaleY(1)` },
+          { transform: `${baseTransform} scaleY(1.76)`, offset: 0.42 },
+          { transform: `${baseTransform} scaleY(1)` }
+        ],
         { duration: 220, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }
       );
     }
@@ -732,10 +910,64 @@ document.addEventListener('click', async event => {
     return;
   }
 
+  const benchToggle = event.target.closest('#surface-bench-toggle');
+  if (benchToggle) {
+    event.preventDefault();
+    const dock = document.querySelector('#surface-bench-dock');
+    setBenchDockOpen(dock?.hidden);
+    dropFromElement(benchToggle, 0.42);
+    return;
+  }
+
+  const openBenchFromWork = event.target.closest('#open-bench-from-work');
+  if (openBenchFromWork) {
+    event.preventDefault();
+    setBenchDockOpen(true);
+    document.querySelector('#surface-bench-dock [data-shader-preset]')?.focus({ preventScroll: true });
+    dropFromElement(openBenchFromWork, 0.46);
+    return;
+  }
+
+  const benchPulseBtn = event.target.closest('#bench-pulse-btn');
+  if (benchPulseBtn) {
+    event.preventDefault();
+    if (reduced.matches) {
+      time = (time + 1.35) % 10240.0;
+      paintStaticIfReduced();
+    } else {
+      triggerCapillaryDrop(innerWidth * 0.5, innerHeight * 0.5, 0.84);
+    }
+    return;
+  }
+
+  const benchResetBtn = event.target.closest('#bench-reset-btn');
+  if (benchResetBtn) {
+    event.preventDefault();
+    benchManualOverride = false;
+    targetDispersion = 1.0;
+    document.querySelectorAll('[data-shader-preset]').forEach(b => {
+      const active = b.dataset.shaderPreset === 'obsidian';
+      b.classList.toggle('is-selected', active);
+      b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    syncStageTide();
+    if (reduced.matches) {
+      currentDispersion = targetDispersion;
+      paintStaticIfReduced();
+    }
+    dropFromElement(benchResetBtn, 0.36);
+    return;
+  }
+
   const datumBtn = event.target.closest('#horizon-datum');
   if (datumBtn) {
     event.preventDefault();
-    triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    if (reduced.matches) {
+      time = (time + 1.4) % 10240.0;
+      paintStaticIfReduced();
+    } else {
+      triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    }
     datumBtn.classList.add('is-pulsed');
     clearTimeout(datumPulseTimer);
     datumPulseTimer = setTimeout(() => datumBtn.classList.remove('is-pulsed'), 620);
@@ -752,7 +984,14 @@ document.addEventListener('click', async event => {
     void plateBtn.offsetWidth;
     plateBtn.classList.add('is-sounding');
     setTimeout(() => plateBtn.classList.remove('is-sounding'), 650);
-    if (reduced.matches) return;
+    if (reduced.matches) {
+      if (study === 'refraction') currentOptics = [2.95, 1.15];
+      else if (study === 'proportion') currentOptics = [1.18, 2.55];
+      else if (study === 'archive') currentOptics = [0.4, 0.42];
+      time = (time + 0.9) % 10240.0;
+      paintStaticIfReduced();
+      return;
+    }
 
     if (study === 'refraction') {
       currentOptics = [2.95, 1.15];
@@ -849,7 +1088,12 @@ document.addEventListener('click', async event => {
   if (homeMark) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
-    triggerCapillaryDrop(event.clientX || innerWidth * 0.12, event.clientY || 64, currentView !== 'index' ? 0.62 : 0.52);
+    if (reduced.matches) {
+      time = (time + 1.2) % 10240.0;
+      paintStaticIfReduced();
+    } else {
+      triggerCapillaryDrop(event.clientX || innerWidth * 0.12, event.clientY || 64, currentView !== 'index' ? 0.62 : 0.52);
+    }
     homeMark.classList.add('is-pulsed');
     clearTimeout(markPulseTimer);
     markPulseTimer = setTimeout(() => homeMark.classList.remove('is-pulsed'), 520);
@@ -863,13 +1107,11 @@ document.addEventListener('click', async event => {
     const key = presetBtn.dataset.shaderPreset;
     const preset = SHADER_PRESETS[key];
     if (preset) {
+      benchManualOverride = true;
       targetDispersion = preset.dispersion;
       targetOptics = [...preset.optics];
       targetSwell = preset.swell;
-      const slider = document.querySelector('#dispersion-slider');
-      const readout = document.querySelector('#dispersion-readout');
-      if (slider) slider.value = preset.dispersion.toFixed(2);
-      if (readout) readout.textContent = `${preset.dispersion.toFixed(2)}×`;
+      syncBenchSliders();
       document.querySelectorAll('[data-shader-preset]').forEach(b => {
         const active = b === presetBtn;
         b.classList.toggle('is-selected', active);
@@ -1140,6 +1382,12 @@ window.addEventListener('keydown', event => {
   if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
 
   if (noMod && event.key === 'Escape') {
+    const dock = document.querySelector('#surface-bench-dock');
+    if (dock && !dock.hidden) {
+      event.preventDefault();
+      setBenchDockOpen(false, { focusToggle: true });
+      return;
+    }
     if (currentView !== 'index') {
       event.preventDefault();
       flashShortcutKey('escape');
@@ -1166,10 +1414,14 @@ window.addEventListener('keydown', event => {
   }
 });
 
-// Live Dispersion Slider inside Work 06 Surface Bench
+// Live Dispersion & Swell Sliders inside Persistent Surface Bench Dock
 const dispersionSlider = document.querySelector('#dispersion-slider');
 const dispersionReadout = document.querySelector('#dispersion-readout');
+const swellSlider = document.querySelector('#swell-slider');
+const swellReadout = document.querySelector('#swell-readout');
+
 dispersionSlider?.addEventListener('input', () => {
+  benchManualOverride = true;
   const val = Math.max(0.35, Math.min(1.8, parseFloat(dispersionSlider.value) || 1.0));
   targetDispersion = val;
   if (dispersionReadout) dispersionReadout.textContent = `${val.toFixed(2)}×`;
@@ -1179,6 +1431,21 @@ dispersionSlider?.addEventListener('input', () => {
   });
   if (reduced.matches) {
     currentDispersion = val;
+    paintStaticIfReduced();
+  }
+});
+
+swellSlider?.addEventListener('input', () => {
+  benchManualOverride = true;
+  const val = Math.max(0.6, Math.min(1.8, parseFloat(swellSlider.value) || CALM_SWELL));
+  targetSwell = val;
+  if (swellReadout) swellReadout.textContent = `${val.toFixed(2)}×`;
+  document.querySelectorAll('[data-shader-preset]').forEach(b => {
+    b.classList.remove('is-selected');
+    b.setAttribute('aria-pressed', 'false');
+  });
+  if (reduced.matches) {
+    currentSwell = val;
     paintStaticIfReduced();
   }
 });

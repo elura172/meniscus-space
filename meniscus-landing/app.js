@@ -278,6 +278,9 @@ function createAvailabilityCalendarController({
       recoveryEl.textContent = '';
     }
     slotListEl.hidden = false;
+    slotListEl.classList?.remove?.('is-ready-fade');
+    void slotListEl.offsetWidth;
+    slotListEl.classList?.add?.('is-ready-fade');
 
     if (!selectedDateYmd || !monthAvailability[selectedDateYmd]) {
       slotHeadingEl.textContent = 'Select an open date';
@@ -612,6 +615,10 @@ const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
 
 let raf = 0, time = 12, lastDraw = 0, lost = false, draw = null, syncViewport = null;
+let resizeRaf = 0;
+let resScale = 1.0;
+let slowFrames = 0;
+let fastFrames = 0;
 
 const TRAIL_NODES = 6;
 const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
@@ -634,7 +641,42 @@ let datumPulseTimer = 0;
 let archiveEchoTimer = 0;
 let markPulseTimer = 0;
 
-// Opt-in 4-2-6 Somatic Breath Pacer state (coupled live to uBreath in GLSL)
+// Opt-in Somatic Breath Pacer Studio state (coupled live to uBreath in GLSL)
+const BREATH_CADENCES = {
+  settling:  {
+    id: 'settling',
+    label: '4 · 2 · 6',
+    buttonLabel: 'Breathe · 4–2–6',
+    phases: [
+      { key: 'inhale', label: 'Inhale', dur: 4 },
+      { key: 'hold',   label: 'Hold softly', dur: 2 },
+      { key: 'exhale', label: 'Exhale', dur: 6 }
+    ]
+  },
+  box: {
+    id: 'box',
+    label: '4 · 4 · 4 · 4',
+    buttonLabel: 'Breathe · 4–4–4–4',
+    phases: [
+      { key: 'inhale', label: 'Inhale', dur: 4 },
+      { key: 'hold',   label: 'Hold softly', dur: 4 },
+      { key: 'exhale', label: 'Exhale', dur: 4 },
+      { key: 'rest',   label: 'Rest empty', dur: 4 }
+    ]
+  },
+  coherence: {
+    id: 'coherence',
+    label: '5 · 5',
+    buttonLabel: 'Breathe · 5–5',
+    phases: [
+      { key: 'inhale', label: 'Inhale', dur: 5 },
+      { key: 'exhale', label: 'Exhale', dur: 5 }
+    ]
+  }
+};
+const BREATH_RING_CIRCUMFERENCE = 2 * Math.PI * 64;
+let activeBreathCadence = 'settling';
+let selectedBreathTone = 'water';
 let breathActive = false;
 let breathSoundEnabled = false;
 let breathStartMs = 0;
@@ -758,30 +800,50 @@ function paintStaticIfReduced(){
 }
 
 function updateBreathReadout(now){
+  const cadence = BREATH_CADENCES[activeBreathCadence] || BREATH_CADENCES.settling;
+  const cycleSec = cadence.phases.reduce((sum, p) => sum + p.dur, 0);
   const elapsedSec = Math.max(0, (now - breathStartMs) / 1000);
-  const cycleSec = 12.0;
   const cycleNum = Math.floor(elapsedSec / cycleSec) + 1;
   const tIn = elapsedSec % cycleSec;
-  let stage = 'Inhale';
-  let remaining = 4;
-  if(tIn < 4.0){
-    stage = 'Inhale';
-    remaining = Math.ceil(4.0 - tIn);
-    breathPhaseVal = 0.5 - 0.5 * Math.cos((tIn / 4.0) * Math.PI);
-  } else if(tIn < 6.0){
-    stage = 'Hold softly';
-    remaining = Math.ceil(6.0 - tIn);
-    breathPhaseVal = 1.0;
-  } else {
-    stage = 'Exhale';
-    remaining = Math.ceil(12.0 - tIn);
-    breathPhaseVal = 0.5 + 0.5 * Math.cos(((tIn - 6.0) / 6.0) * Math.PI);
+
+  let acc = 0;
+  let activePhase = cadence.phases[0];
+  let phaseOffset = 0;
+  for(const p of cadence.phases){
+    if(tIn < acc + p.dur){
+      activePhase = p;
+      phaseOffset = tIn - acc;
+      break;
+    }
+    acc += p.dur;
   }
+
+  const stage = activePhase.label;
+  const phaseKey = activePhase.key;
+  const phaseFrac = Math.min(1, Math.max(0, phaseOffset / Math.max(0.01, activePhase.dur)));
+  const remaining = Math.max(1, Math.ceil(activePhase.dur - phaseOffset));
+
+  if(phaseKey === 'inhale'){
+    breathPhaseVal = 0.5 - 0.5 * Math.cos(phaseFrac * Math.PI);
+  } else if(phaseKey === 'hold'){
+    breathPhaseVal = 1.0;
+  } else if(phaseKey === 'exhale'){
+    breathPhaseVal = 0.5 + 0.5 * Math.cos(phaseFrac * Math.PI);
+  } else {
+    breathPhaseVal = 0.0;
+  }
+
   const ringEl = document.querySelector('#breath-ring-live');
   if(ringEl){
+    ringEl.setAttribute('data-breath-phase', phaseKey);
     if(reduced.matches){
       ringEl.style.transform = '';
+      ringEl.style.strokeDasharray = BREATH_RING_CIRCUMFERENCE.toFixed(2);
+      const strokeProgress = phaseKey === 'exhale' ? (1 - phaseFrac) : phaseFrac;
+      ringEl.style.strokeDashoffset = (BREATH_RING_CIRCUMFERENCE * (1 - strokeProgress)).toFixed(2);
     } else {
+      ringEl.style.strokeDasharray = '';
+      ringEl.style.strokeDashoffset = '';
       const sc = 0.72 + breathPhaseVal * 0.62;
       ringEl.style.transform = `scale(${sc.toFixed(4)})`;
     }
@@ -791,20 +853,27 @@ function updateBreathReadout(now){
   const cycleEl = document.querySelector('#breath-cycle-label');
   if(phaseEl && phaseEl.textContent !== stage) phaseEl.textContent = stage;
   if(countEl && countEl.textContent !== String(remaining)) countEl.textContent = String(remaining);
-  if(cycleEl && lastBreathCycle !== cycleNum){
+  if(cycleEl && (lastBreathCycle !== cycleNum || !cycleEl.textContent.includes(cadence.label))){
     lastBreathCycle = cycleNum;
-    cycleEl.textContent = `Breath ${cycleNum} · 4 · 2 · 6`;
+    cycleEl.textContent = `Breath ${cycleNum} · ${cadence.label}`;
   }
-  if(lastBreathStage !== stage){
-    lastBreathStage = stage;
+  if(lastBreathStage !== `${cadence.id}:${phaseKey}`){
+    lastBreathStage = `${cadence.id}:${phaseKey}`;
+    if(!reduced.matches){
+      const vesselEl = document.querySelector('#breath-vessel');
+      if(vesselEl){
+        const r = vesselEl.getBoundingClientRect();
+        triggerCapillaryDrop(r.left + r.width * 0.5, r.top + r.height * 0.5, phaseKey === 'inhale' ? 0.58 : 0.42);
+      }
+    }
     if(breathSoundEnabled){
-      const toneKey = stage === 'Inhale' ? 'earth' : stage === 'Hold softly' ? 'wind' : 'water';
+      const toneKey = selectedBreathTone || (phaseKey === 'inhale' ? 'earth' : phaseKey === 'hold' ? 'wind' : 'water');
       playResonantTone(toneKey, { peakGain: 0.048, duration: 3.6 });
     }
   }
 }
 
-// Single VSync-locked requestAnimationFrame loop with clean cadence divider (30fps active / 15fps ambient)
+// Single VSync-locked requestAnimationFrame loop (native 60fps active / 15fps ambient + DPR step-down)
 function loop(now){
   if(reduced.matches || document.hidden || lost || !draw) return;
   raf = requestAnimationFrame(loop);
@@ -814,12 +883,36 @@ function loop(now){
   const breathTargetBlend = breathActive ? 1 : 0;
   const breathSettling = breathActive || Math.abs(breathTargetBlend - breathBlend) > 0.004;
   const activeFluid = trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || swellSettling || opticsSettling || breathSettling;
-  const minInterval = activeFluid ? 33.3 : 66.6;
-  if(lastDraw && (now - lastDraw) < (minInterval - 4)) return;
+  const minInterval = activeFluid ? 0 : 66.6;
+  const elapsed = lastDraw ? (now - lastDraw) : 0;
+  if(lastDraw && minInterval > 0 && elapsed < (minInterval - 4)) return;
 
-  const dt = lastDraw ? Math.min((now - lastDraw) / 1000, 0.1) : 1 / 30;
+  const dt = lastDraw ? Math.min(elapsed / 1000, 0.1) : 1 / 60;
   if(lastDraw) time = (time + dt) % 10240.0;
   lastDraw = now;
+
+  // Frame-time-guarded adaptive DPR resolution step-down when active frames exceed 18ms
+  if(activeFluid && elapsed > 0){
+    if(elapsed > 18){
+      slowFrames++;
+      fastFrames = 0;
+      if(slowFrames >= 8 && resScale > 0.58){
+        resScale = Math.max(0.58, resScale - 0.14);
+        slowFrames = 0;
+        resize(false);
+      }
+    } else if(elapsed < 13 && resScale < 1.0){
+      fastFrames++;
+      slowFrames = 0;
+      if(fastFrames >= 45){
+        resScale = Math.min(1.0, resScale + 0.1);
+        fastFrames = 0;
+        resize(false);
+      }
+    } else {
+      slowFrames = Math.max(0, slowFrames - 1);
+    }
+  }
 
   if(pointerActive && targetMouse[0] < 900){
     const follow = 1 - Math.pow(1 - INV_PHI2, dt * 26);
@@ -889,8 +982,10 @@ function start(){
 const ledgerBounds = new WeakMap();
 
 function resize(paint = true){
-  const w = innerWidth, h = innerHeight;
-  const scale = Math.min(1, 680 / Math.max(w, h), Math.sqrt(240000 / (w * h)));
+  const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  const baseScale = Math.min(dpr, 1180 / Math.max(w, h), Math.sqrt(620000 / (w * h)));
+  const scale = Math.max(0.35, baseScale * resScale);
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
   if(syncViewport && !lost) syncViewport();
@@ -898,6 +993,14 @@ function resize(paint = true){
   if(paint && draw && !lost) draw();
   syncRailLock();
   updateRailIndicators();
+}
+
+function scheduleResize(){
+  if(resizeRaf) return;
+  resizeRaf = requestAnimationFrame(() => {
+    resizeRaf = 0;
+    resize(true);
+  });
 }
 
 function setup(){
@@ -962,13 +1065,21 @@ function sync(){
   pointerActive = false;
   currentSwell = targetSwell;
   currentOptics = [...targetOptics];
+  const ringEl = document.querySelector('#breath-ring-live');
+  if(ringEl && !reduced.matches){
+    ringEl.style.strokeDasharray = '';
+    ringEl.style.strokeDashoffset = '';
+  }
   if(draw && !lost) draw();
   start();
 }
 
 canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); lost = true; stop(); });
 canvas.addEventListener('webglcontextrestored', () => { lost = false; try { setup(); resize(false); sync(); } catch { canvas.hidden = true; } });
-window.addEventListener('resize', () => resize(true));
+window.addEventListener('resize', scheduleResize, { passive: true });
+window.addEventListener('scroll', () => {
+  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
+}, { passive: true });
 reduced.addEventListener('change', sync);
 
 function canInteract(event){
@@ -1044,7 +1155,7 @@ document.documentElement.addEventListener('pointerleave', () => {
 });
 document.addEventListener('visibilitychange', () => { if(document.hidden) stop(); else start(); });
 
-// Lazy-cached, layout-read-free optical bench & prismatic seam tracking
+// Unified pointer, horizontal touch scrub (10px dead zone), and keyboard optical bench
 document.querySelectorAll('.work-ledger').forEach(ledger => {
   function refreshBounds(){
     const rect = ledger.getBoundingClientRect();
@@ -1053,21 +1164,91 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
     return b;
   }
 
+  let touchScrub = null;
+
+  function applySeamNormalized(norm, plateEl = null){
+    const clamped = Math.max(0, Math.min(1, norm));
+    const u = clamped * 2 - 1;
+    ledger.style?.setProperty?.('--seam-x', `${(clamped * 100).toFixed(1)}%`);
+    ledger.style?.setProperty?.('--seam-u', u.toFixed(3));
+    if(plateEl){
+      plateEl.style?.setProperty?.('--seam-x', `${(clamped * 100).toFixed(1)}%`);
+      plateEl.style?.setProperty?.('--seam-u', u.toFixed(3));
+    }
+  }
+
   ledger.addEventListener('pointerenter', () => {
-    if(finePointer.matches) refreshBounds();
+    refreshBounds();
+  }, { passive: true });
+
+  ledger.addEventListener('pointerdown', event => {
+    refreshBounds();
+    if(event.pointerType !== 'mouse'){
+      const item = event.target?.closest?.('.ledger-item') || null;
+      const plate = event.target?.closest?.('.specimen-plate') || null;
+      touchScrub = { x: event.clientX, y: event.clientY, locked: null, item, plate };
+    }
   }, { passive: true });
 
   ledger.addEventListener('pointermove', event => {
-    if(!finePointer.matches) return;
     const b = ledgerBounds.get(ledger) || refreshBounds();
-    const norm = Math.max(0, Math.min(1, (event.clientX - b.left) / b.width));
-    ledger.style.setProperty('--seam-x', `${(norm * 100).toFixed(1)}%`);
-    ledger.style.setProperty('--seam-u', (norm * 2 - 1).toFixed(3));
+    if(event.pointerType !== 'mouse'){
+      if(!touchScrub || touchScrub.locked === 'v') return;
+      const dx = Math.abs(event.clientX - touchScrub.x);
+      const dy = Math.abs(event.clientY - touchScrub.y);
+      if(!touchScrub.locked){
+        if(dx < 10 && dy < 10) return;
+        touchScrub.locked = dx >= dy ? 'h' : 'v';
+        if(touchScrub.locked === 'v') return;
+        touchScrub.item?.classList?.add('is-scrubbing');
+        touchScrub.plate?.classList?.add('is-scrubbing');
+      }
+      applySeamNormalized((event.clientX - b.left) / b.width, touchScrub.plate);
+      return;
+    }
+    const plate = event.target?.closest?.('.specimen-plate') || null;
+    applySeamNormalized((event.clientX - b.left) / b.width, plate);
   }, { passive: true });
 
-  ledger.addEventListener('pointerleave', () => {
-    ledger.style.setProperty('--seam-u', '0');
-  }, { passive: true });
+  function endScrub(){
+    if(touchScrub){
+      touchScrub.item?.classList?.remove('is-scrubbing');
+      touchScrub.plate?.classList?.remove('is-scrubbing');
+      touchScrub = null;
+    }
+    ledger.style?.setProperty?.('--seam-u', '0');
+  }
+
+  ledger.addEventListener('pointerup', endScrub, { passive: true });
+  ledger.addEventListener('pointercancel', endScrub, { passive: true });
+  ledger.addEventListener('pointerleave', endScrub, { passive: true });
+
+  ledger.querySelectorAll('.specimen-plate').forEach(plate => {
+    let keyU = 0;
+    plate.addEventListener('focus', () => {
+      if(reduced.matches) return;
+      keyU = 0.25;
+      applySeamNormalized((keyU + 1) / 2, plate);
+    });
+    plate.addEventListener('blur', () => {
+      keyU = 0;
+      plate.style?.setProperty?.('--seam-u', '0');
+      ledger.style?.setProperty?.('--seam-u', '0');
+    });
+    plate.addEventListener('keydown', event => {
+      let nextU = null;
+      if(event.key === 'ArrowRight') nextU = Math.min(1, keyU + 0.25);
+      else if(event.key === 'ArrowLeft') nextU = Math.max(-1, keyU - 0.25);
+      else if(event.key === 'Home') nextU = -1;
+      else if(event.key === 'End') nextU = 1;
+      if(nextU === null) return;
+      event.preventDefault();
+      keyU = Number(nextU.toFixed(2));
+      if(!reduced.matches){
+        applySeamNormalized((keyU + 1) / 2, plate);
+      }
+    });
+  });
 });
 
 const titles = {
@@ -1133,16 +1314,17 @@ function updateRailIndicators(previewEl = hoveredNavLink){
     const width = targetBtn.offsetWidth;
     const isPreview = Boolean(previewEl && previewEl !== activeBtn);
     const key = `${left}:${top}:${width}`;
+    const baseTransform = `translate3d(${left}px, ${top}px, 0) scaleX(${width})`;
 
     indicator.classList.toggle('is-preview', isPreview);
-    indicator.style.transform = `translate3d(${left}px, ${top}px, 0) scaleX(${width})`;
+    indicator.style.transform = baseTransform;
     indicator.style.opacity = isPreview ? '0.52' : '1';
 
     if(lastIndicatorKey && lastIndicatorKey !== key && !reduced.matches && indicator.animate){
       indicator.animate([
-        { height: '1.25px' },
-        { height: '2.25px', offset: 0.42 },
-        { height: '1.25px' }
+        { transform: `${baseTransform} scaleY(1)` },
+        { transform: `${baseTransform} scaleY(1.8)`, offset: 0.42 },
+        { transform: `${baseTransform} scaleY(1)` }
       ], { duration: 240, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' });
     }
     lastIndicatorKey = key;
@@ -1396,8 +1578,54 @@ document.addEventListener('click', event => {
     breathSoundEnabled = !breathSoundEnabled;
     breathSoundBtn.setAttribute('aria-pressed', breathSoundEnabled ? 'true' : 'false');
     breathSoundBtn.textContent = breathSoundEnabled ? 'Tone: on' : 'Tone: off';
-    if(breathSoundEnabled) playResonantTone('water', { peakGain: 0.052, duration: 3.0 });
+    if(breathSoundEnabled) playResonantTone(selectedBreathTone || 'water', { peakGain: 0.052, duration: 3.0 });
     dropFromElement(breathSoundBtn, 0.36);
+    return;
+  }
+
+  const breathCadenceChip = event.target.closest('[data-breath-cadence]');
+  if(breathCadenceChip){
+    event.preventDefault();
+    const nextCadence = breathCadenceChip.dataset.breathCadence;
+    if(BREATH_CADENCES[nextCadence]){
+      activeBreathCadence = nextCadence;
+      const spec = BREATH_CADENCES[nextCadence];
+      document.querySelectorAll('[data-breath-cadence]').forEach(btn => {
+        const active = btn === breathCadenceChip;
+        btn.classList.toggle('is-selected', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const toggleSpan = document.querySelector('#breath-toggle-btn span:last-child');
+      if(toggleSpan) toggleSpan.textContent = spec.buttonLabel;
+      const overlay = document.querySelector('#breath-overlay');
+      if(overlay) overlay.setAttribute('aria-label', `Guided ${spec.label.replace(/\s+/g, '')} breath pacer`);
+      breathStartMs = performance.now();
+      lastBreathStage = '';
+      lastBreathCycle = 0;
+      if(breathActive) updateBreathReadout(breathStartMs);
+      dropFromElement(breathCadenceChip, 0.38);
+    }
+    return;
+  }
+
+  const breathToneChip = event.target.closest('[data-breath-tone]');
+  if(breathToneChip){
+    event.preventDefault();
+    const elKey = breathToneChip.dataset.breathTone || 'water';
+    selectedBreathTone = elKey;
+    document.querySelectorAll('[data-breath-tone]').forEach(btn => {
+      const active = btn === breathToneChip;
+      btn.classList.toggle('is-selected', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    playResonantTone(elKey, { peakGain: 0.068, duration: 3.8 });
+    const spec = TONE_RESONATORS[elKey];
+    if(spec){
+      targetOptics = [...spec.optics];
+      currentOptics = [...spec.optics];
+      if(reduced.matches) paintStaticIfReduced();
+    }
+    dropFromElement(breathToneChip, 0.48);
     return;
   }
 
@@ -1407,7 +1635,10 @@ document.addEventListener('click', event => {
     const elKey = toneSeedBtn.dataset.toneSeed || 'water';
     playResonantTone(elKey);
     const spec = TONE_RESONATORS[elKey];
-    if(spec && !reduced.matches) currentOptics = [...spec.optics];
+    if(spec){
+      currentOptics = [...spec.optics];
+      if(reduced.matches) paintStaticIfReduced();
+    }
     dropFromElement(toneSeedBtn, 0.58);
     toneSeedBtn.classList.remove('is-ringing');
     void toneSeedBtn.offsetWidth;
@@ -1428,7 +1659,12 @@ document.addEventListener('click', event => {
   const datumBtn = event.target.closest('#horizon-datum');
   if(datumBtn){
     event.preventDefault();
-    triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    if(reduced.matches){
+      time = (time + 1.4) % 10240.0;
+      paintStaticIfReduced();
+    } else {
+      triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.78);
+    }
     datumBtn.classList.add('is-pulsed');
     clearTimeout(datumPulseTimer);
     datumPulseTimer = setTimeout(() => datumBtn.classList.remove('is-pulsed'), 620);
@@ -1445,7 +1681,14 @@ document.addEventListener('click', event => {
     void plateBtn.offsetWidth;
     plateBtn.classList.add('is-sounding');
     setTimeout(() => plateBtn.classList.remove('is-sounding'), 680);
-    if(reduced.matches) return;
+    if(reduced.matches){
+      if(study === 'refraction') currentOptics = [2.95, 1.15];
+      else if(study === 'proportion') currentOptics = [1.18, 2.55];
+      else if(study === 'archive') currentOptics = [0.40, 0.42];
+      time = (time + 0.9) % 10240.0;
+      paintStaticIfReduced();
+      return;
+    }
 
     if(study === 'refraction'){
       currentOptics = [2.95, 1.15];
@@ -1476,7 +1719,12 @@ document.addEventListener('click', event => {
     if(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     if(breathActive) setBreathPacer(false);
-    triggerCapillaryDrop(event.clientX || innerWidth * 0.12, event.clientY || 64, currentView !== 'index' ? 0.62 : 0.52);
+    if(reduced.matches){
+      time = (time + 1.2) % 10240.0;
+      paintStaticIfReduced();
+    } else {
+      triggerCapillaryDrop(event.clientX || innerWidth * 0.12, event.clientY || 64, currentView !== 'index' ? 0.62 : 0.52);
+    }
     homeMark.classList.add('is-pulsed');
     clearTimeout(markPulseTimer);
     markPulseTimer = setTimeout(() => homeMark.classList.remove('is-pulsed'), 520);
@@ -1816,12 +2064,14 @@ function initSanctuaryNejang(){
           <span class="nejang-abode-flower">${a.flower}</span>
           <span class="nejang-abode-toggle" aria-hidden="true">+</span>
         </button>
-        <div class="nejang-abode-detail" id="nejang-abode-detail-${a.n}" ${idx === 0 ? '' : 'hidden'}>
-          <p class="nejang-abode-cue">${a.cue}</p>
-          <span class="nejang-abode-benefit">${a.benefit}</span>
-          <div class="nejang-abode-tibetan">
-            <div class="nejang-abode-tibetan-script" lang="bo">${a.tibetan}</div>
-            <div>${a.buton}</div>
+        <div class="nejang-abode-drawer" id="nejang-abode-detail-${a.n}">
+          <div class="nejang-abode-detail">
+            <p class="nejang-abode-cue">${a.cue}</p>
+            <span class="nejang-abode-benefit">${a.benefit}</span>
+            <div class="nejang-abode-tibetan">
+              <div class="nejang-abode-tibetan-script" lang="bo">${a.tibetan}</div>
+              <div>${a.buton}</div>
+            </div>
           </div>
         </div>
       </div>
@@ -1830,12 +2080,10 @@ function initSanctuaryNejang(){
     abodesLedger.querySelectorAll('.nejang-abode-head').forEach(btn => {
       btn.addEventListener('click', () => {
         const row = btn.closest('.nejang-abode-row');
-        const detail = row?.querySelector('.nejang-abode-detail');
         if(!row) return;
         const opening = !row.classList.contains('is-open');
         row.classList.toggle('is-open', opening);
         btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
-        if(detail) detail.hidden = !opening;
         dropFromElement(btn, 0.28);
       });
     });
@@ -1940,8 +2188,10 @@ function initSanctuaryNejang(){
     }
   });
 
-  // 30-Minute Self Kun-yé Timer
-  let timerSec = 30 * 60;
+  // 30-Minute Self Kun-yé Timer with Radial SVG Progress Ring
+  const TIMER_TOTAL_SEC = 30 * 60;
+  const TIMER_RING_CIRC = 2 * Math.PI * 16;
+  let timerSec = TIMER_TOTAL_SEC;
   let timerId = 0;
   const timerMinFlow = document.querySelector('#nejang-timer-min-flow');
   const timerSecFlow = document.querySelector('#nejang-timer-sec-flow');
@@ -1949,6 +2199,7 @@ function initSanctuaryNejang(){
   const timerLive = document.querySelector('#nejang-timer-live');
   const timerStartBtn = document.querySelector('#nejang-timer-start');
   const timerResetBtn = document.querySelector('#nejang-timer-reset');
+  const timerRingProgress = document.querySelector('#nejang-timer-ring-progress');
 
   function announceTimer(msg){
     if(!timerLive) return;
@@ -1964,6 +2215,10 @@ function initSanctuaryNejang(){
       format: { minimumIntegerDigits: 2 },
       digits: { 1: { max: 5 } }
     });
+    if(timerRingProgress){
+      const frac = Math.max(0, Math.min(1, sec / TIMER_TOTAL_SEC));
+      timerRingProgress.style.strokeDashoffset = (TIMER_RING_CIRC * (1 - frac)).toFixed(2);
+    }
   }
   syncTimerFlows(timerSec);
 
@@ -2022,27 +2277,55 @@ function initSanctuaryNejang(){
     dropFromElement(timerResetBtn, 0.32);
   });
 
-  // Live 30-Day Lunar Cycle Body Focus (La)
+  // Live 30-Day Lunar Cycle Body Focus (La) + Interactive 1-30 Scrubber
   const synodicMonthMs = 29.530588853 * 24 * 60 * 60 * 1000;
   const refNewMoon = Date.UTC(2025, 0, 29, 12, 36, 0);
   const phaseProgress = (((Date.now() - refNewMoon) % synodicMonthMs) + synodicMonthMs) % synodicMonthMs / synodicMonthMs;
-  const lunarDay = Math.max(1, Math.min(30, Math.floor(phaseProgress * 30) + 1));
-  const tide = lunarDay <= 15 ? 'Waxing Ascent' : 'Waning Descent';
-  const lhaEntry = NEJANG_LHA_STATIONS[lunarDay - 1] || NEJANG_LHA_STATIONS[9];
+  const todayLunarDay = Math.max(1, Math.min(30, Math.floor(phaseProgress * 30) + 1));
+  let viewedLunarDay = todayLunarDay;
 
   const lhaDayFlow = document.querySelector('#nejang-lha-day-flow');
   const dayKicker = document.querySelector('#nejang-lha-day-kicker');
   const stationTitle = document.querySelector('#nejang-lha-station-title');
   const stationNote = document.querySelector('#nejang-lha-station-note');
   const railCycleMeta = document.querySelector('#rail-cycle-meta');
-  updateNumberFlow(lhaDayFlow, lunarDay, { prefix: 'Cycle Day ' });
-  if(dayKicker) dayKicker.textContent = `Cycle Day ${lunarDay} (Lunar · La) · ${tide}`;
-  if(stationTitle) stationTitle.textContent = lhaEntry.station;
-  if(stationNote) stationNote.textContent = lhaEntry.note;
-  if(railCycleMeta){
-    const glyph = lunarDay <= 3 || lunarDay >= 29 ? '○' : lunarDay < 13 ? '◐' : lunarDay <= 17 ? '●' : '◑';
-    railCycleMeta.textContent = `${glyph} Cycle Day ${lunarDay} · Rhythm`;
+  const lhaSlider = document.querySelector('#lha-day-slider');
+  const lhaPrevBtn = document.querySelector('#lha-prev-btn');
+  const lhaNextBtn = document.querySelector('#lha-next-btn');
+  const lhaTodayBtn = document.querySelector('#lha-today-btn');
+
+  function renderLunarDay(dayNum, { updateRail = false } = {}){
+    const clamped = Math.max(1, Math.min(30, Math.round(Number(dayNum) || todayLunarDay)));
+    viewedLunarDay = clamped;
+    const tide = clamped <= 15 ? 'Waxing Ascent' : 'Waning Descent';
+    const entry = NEJANG_LHA_STATIONS[clamped - 1] || NEJANG_LHA_STATIONS[9];
+    const isToday = clamped === todayLunarDay;
+    updateNumberFlow(lhaDayFlow, clamped, { prefix: 'Cycle Day ' });
+    if(dayKicker) dayKicker.textContent = `Cycle Day ${clamped}${isToday ? ' · Today' : ''} (Lunar · La) · ${tide}`;
+    if(stationTitle) stationTitle.textContent = entry.station;
+    if(stationNote) stationNote.textContent = entry.note;
+    if(lhaSlider) lhaSlider.value = String(clamped);
+    if(lhaTodayBtn) lhaTodayBtn.disabled = isToday;
+    if(updateRail && railCycleMeta){
+      const glyph = clamped <= 3 || clamped >= 29 ? '○' : clamped < 13 ? '◐' : clamped <= 17 ? '●' : '◑';
+      railCycleMeta.textContent = `${glyph} Cycle Day ${clamped} · Rhythm`;
+    }
   }
+  renderLunarDay(todayLunarDay, { updateRail: true });
+
+  lhaSlider?.addEventListener('input', () => renderLunarDay(lhaSlider.value));
+  lhaPrevBtn?.addEventListener('click', () => {
+    renderLunarDay(viewedLunarDay <= 1 ? 30 : viewedLunarDay - 1);
+    dropFromElement(lhaPrevBtn, 0.26);
+  });
+  lhaNextBtn?.addEventListener('click', () => {
+    renderLunarDay(viewedLunarDay >= 30 ? 1 : viewedLunarDay + 1);
+    dropFromElement(lhaNextBtn, 0.26);
+  });
+  lhaTodayBtn?.addEventListener('click', () => {
+    renderLunarDay(todayLunarDay);
+    dropFromElement(lhaTodayBtn, 0.32);
+  });
 }
 
 initSanctuaryNejang();
@@ -2381,10 +2664,23 @@ function initBookingFlow(){
     if(currentStep === 2 && stepNum !== 2){
       bookingCalendar.abort();
     }
+    const prevStep = currentStep;
+    const goingForward = stepNum >= prevStep;
     currentStep = stepNum;
+    const progressFill = document.querySelector('#booking-progress-fill');
+    if(progressFill){
+      progressFill.style.transform = `scaleX(${(stepNum / 4).toFixed(3)})`;
+    }
     [1, 2, 3, 4].forEach(n => {
       const pane = document.querySelector(`#bstep-${n}`);
-      if(pane) pane.hidden = (n !== stepNum);
+      if(pane){
+        pane.hidden = (n !== stepNum);
+        pane.classList?.remove?.('is-entering-forward', 'is-entering-back');
+        if(n === stepNum && prevStep !== stepNum && !reduced.matches){
+          void pane.offsetWidth;
+          pane.classList?.add?.(goingForward ? 'is-entering-forward' : 'is-entering-back');
+        }
+      }
       const li = document.querySelector(`[data-step-item="${n}"]`);
       const btn = li?.querySelector('.step-btn');
       if(li){
@@ -2667,7 +2963,14 @@ function initBookingFlow(){
     confirmedRefCode = b.referenceCode || '';
 
     if(checkoutWrap) checkoutWrap.hidden = true;
-    if(confirmedWrap) confirmedWrap.hidden = false;
+    if(confirmedWrap){
+      confirmedWrap.hidden = false;
+      confirmedWrap.classList?.remove?.('is-confirm-reveal');
+      if(!reduced.matches){
+        void confirmedWrap.offsetWidth;
+        confirmedWrap.classList?.add?.('is-confirm-reveal');
+      }
+    }
     const confirmedKicker = document.querySelector('#confirmed-kicker');
     const confirmedHeading = document.querySelector('#confirmed-heading');
     if(isConfirmed){
@@ -2986,7 +3289,7 @@ function initMatrixUiWrapper(){
     const totalSec = Math.max(1, Math.round((durationMs || 4000) / 1000));
     const heights = [28, 45, 72, 60, 88, 52, 95, 76, 62, 84, 48, 70, 92, 66, 54, 78, 60, 44, 68, 82, 50, 38, 64, 48, 35, 52, 40, 26];
     const barsHtml = heights
-      .map((h, idx) => `<span class="swiss-wave-bar" data-bar-idx="${idx}" style="--bar-h:${h}%"></span>`)
+      .map((h, idx) => `<span class="swiss-wave-bar" data-bar-idx="${idx}" style="--bar-scale:${(h / 100).toFixed(2)}"></span>`)
       .join('');
     return `
       <div class="swiss-audio-player" data-audio-src="${escHtml(mediaUrl)}" data-total-sec="${totalSec}" data-auth-channel="${escHtml(authChannel)}">

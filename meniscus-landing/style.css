@@ -32,6 +32,12 @@
   --hairline: oklch(0.24 0.028 236 / 0.16);
   --hairline-strong: oklch(0.24 0.028 236 / 0.58);
   --reading-scrim: oklch(0.984 0.008 236 / 0.58);
+  --glass-fill: oklch(0.986 0.008 232 / 0.58);
+  --glass-fill-solid: oklch(0.980 0.009 232 / 0.94);
+  --glass-rim-top: oklch(0.998 0.004 232 / 0.90);
+  --glass-rim-side: oklch(0.24 0.028 236 / 0.14);
+  --glass-shadow: 0 18px 42px -28px oklch(0.22 0.030 236 / 0.22);
+  --step-disabled-ink: oklch(0.39 0.022 236);
 
   /* Five Pure Elements (Jungwa Nga) Mineral Pigment OKLCH Tokens */
   --el-space: oklch(0.39 0.115 268);
@@ -347,7 +353,7 @@ body.is-tension-hold .datum-rule {
   pointer-events: none;
   opacity: 0;
   transform: translate3d(0, 0, 0);
-  transform-origin: left center;
+  transform-origin: left bottom;
   transition: transform 280ms var(--ease-water),
               opacity 200ms ease,
               background-color 200ms ease;
@@ -433,9 +439,13 @@ body.is-breathing .colophon {
   padding: var(--space-md);
   border: 0;
   color: inherit;
-  background: oklch(0.955 0.016 236 / 0.86);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: radial-gradient(
+    circle at 50% 41%,
+    transparent 0%,
+    transparent 24%,
+    oklch(0.962 0.014 234 / 0.56) 54%,
+    oklch(0.950 0.016 236 / 0.84) 100%
+  );
   pointer-events: auto;
 }
 .breath-overlay[open] {
@@ -447,7 +457,13 @@ body.is-breathing .colophon {
   animation: breathReveal 420ms var(--ease-water);
 }
 .breath-overlay::backdrop {
-  background: transparent;
+  background: radial-gradient(
+    circle at 50% 41%,
+    transparent 0%,
+    transparent 26%,
+    oklch(0.955 0.016 236 / 0.34) 68%,
+    oklch(0.940 0.018 236 / 0.56) 100%
+  );
 }
 @keyframes breathReveal {
   from {
@@ -478,13 +494,24 @@ body.is-breathing .colophon {
   transform-box: view-box;
   transform-origin: 50% 50%;
   will-change: transform;
+  transition: stroke 200ms ease, stroke-dashoffset 220ms linear, opacity 180ms ease;
 }
+.breath-ring-live[data-breath-phase="inhale"] { stroke: var(--el-water); }
+.breath-ring-live[data-breath-phase="hold"]   { stroke: var(--el-space); }
+.breath-ring-live[data-breath-phase="exhale"] { stroke: var(--el-wind); }
+.breath-ring-live[data-breath-phase="rest"]   { stroke: var(--el-earth); }
+
 .breath-readout {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  padding: var(--space-xs) var(--space-md);
+  border-radius: 999px;
+  border: 1px solid var(--glass-rim-side);
+  border-top-color: var(--glass-rim-top);
+  background: var(--glass-fill-solid);
   text-align: center;
 }
 .breath-phase {
@@ -502,18 +529,73 @@ body.is-breathing .colophon {
 }
 .breath-cycle {
   margin-top: var(--space-3xs);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--glass-fill-solid);
   font-family: var(--mono);
   font-size: var(--text-2xs);
   letter-spacing: 0.04em;
-  color: var(--muted);
+  color: var(--ink-mid);
   font-variant-numeric: tabular-nums;
+}
+.breath-studio-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-sm) var(--space-md);
+  border-radius: 16px;
+  border: 1px solid var(--glass-rim-side);
+  border-top-color: var(--glass-rim-top);
+  border-left-color: var(--glass-rim-top);
+  background: var(--glass-fill-solid);
+  box-shadow: var(--glass-shadow);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .breath-readout,
+  .breath-cycle,
+  .breath-studio-panel {
+    background: var(--glass-fill);
+    backdrop-filter: blur(12px) saturate(118%);
+    -webkit-backdrop-filter: blur(12px) saturate(118%);
+  }
+}
+.breath-cadence-bar,
+.breath-tone-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2xs);
+}
+.breath-chip {
+  min-height: 28px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: oklch(0.994 0.005 232 / 0.62);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-mid);
+  transition: border-color 180ms ease, color 180ms ease, background-color 180ms ease, transform 140ms ease-out;
+}
+.breath-chip.is-selected {
+  border-color: var(--cerulean);
+  color: var(--ink);
+  background: color-mix(in oklch, var(--cerulean) 14%, oklch(0.995 0.004 230 / 0.85));
+}
+.breath-chip:active {
+  transform: scale(0.97);
+}
+.breath-tone-bar .el-seed.is-selected {
+  border-color: currentColor;
+  box-shadow: 0 0 0 2px color-mix(in oklch, currentColor 20%, transparent);
 }
 .breath-controls {
   pointer-events: auto;
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-xs);
-  padding: var(--space-2xs) var(--space-sm);
+  padding-top: var(--space-3xs);
 }
 
 /* 00 · Home Surface Epigraph (Frameless over fluid surface with soft reading scrim) */
@@ -534,9 +616,20 @@ body.is-breathing .colophon {
   inset: -20px -28px;
   z-index: -1;
   pointer-events: none;
-  border-radius: 34px;
-  background: var(--reading-scrim);
-  filter: blur(24px);
+  border-radius: 18px;
+  background: var(--glass-fill-solid);
+  border: 1px solid var(--glass-rim-side);
+  border-top-color: var(--glass-rim-top);
+  border-left-color: var(--glass-rim-top);
+  box-shadow: var(--glass-shadow);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .surface-epigraph::before,
+  .stage-view::before {
+    background: var(--glass-fill);
+    backdrop-filter: blur(12px) saturate(116%);
+    -webkit-backdrop-filter: blur(12px) saturate(116%);
+  }
 }
 body.is-tension-hold .surface-epigraph {
   opacity: 0.42;
@@ -669,6 +762,7 @@ body.is-instant .surface-epigraph {
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--hairline);
+  touch-action: pan-y;
 }
 
 .ledger-item {
@@ -833,6 +927,7 @@ body.is-instant .surface-epigraph {
   display: block;
   width: 100%;
   color: var(--ink);
+  touch-action: pan-y;
 }
 .specimen-plate svg {
   display: block;
@@ -853,8 +948,34 @@ body.is-instant .surface-epigraph {
   letter-spacing: 0.01em;
   transition: color 200ms ease;
 }
-.specimen-plate.is-sounding .plate-caption {
+.specimen-plate.is-sounding .plate-caption,
+.specimen-plate.is-scrubbing .plate-caption,
+.specimen-plate:focus-visible .plate-caption {
   color: var(--cerulean);
+}
+.plate-scrub-cue {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 1px;
+  margin-top: 6px;
+  background: var(--hairline);
+}
+.plate-scrub-tick {
+  position: absolute;
+  top: -2px;
+  left: var(--seam-x, 50%);
+  width: 14px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--cerulean);
+  opacity: 0.45;
+  transform: translateX(-50%);
+  transition: opacity 180ms ease;
+}
+.specimen-plate.is-scrubbing .plate-scrub-tick,
+.specimen-plate:focus-visible .plate-scrub-tick {
+  opacity: 1;
 }
 
 /* Plate I: Meniscus curve + Snell's Law Refraction around vertex (50%, 51.042%) */
@@ -1212,6 +1333,117 @@ textarea[aria-invalid="true"] {
 .shortcut-hint span.is-pressed {
   color: var(--cerulean);
 }
+.water-hold-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+  transition: color 200ms ease;
+}
+.water-hold-cue::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--cerulean);
+  transition: background-color 180ms ease;
+}
+body.is-tension-hold .water-hold-cue {
+  color: var(--cerulean);
+}
+body.is-tension-hold .water-hold-cue::before {
+  background: var(--cerulean);
+}
+
+/* Practice Room Ku Nye Timer Ring & 30-Day Lunar La Scrubber */
+.timer-ring-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.timer-ring-svg {
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+.timer-ring-track {
+  stroke: var(--hairline-strong);
+}
+.timer-ring-progress {
+  stroke: var(--cerulean);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 260ms var(--ease-water);
+}
+.lha-scrubber {
+  margin-top: var(--space-xs);
+  padding-top: var(--space-2xs);
+  border-top: 1px solid var(--hairline);
+}
+.lha-scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+.lha-step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  min-height: 26px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: 3px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink-mid);
+  transition: border-color 160ms ease, color 160ms ease, transform 120ms ease-out;
+}
+.lha-step-btn:hover {
+  border-color: var(--cerulean);
+  color: var(--cerulean);
+}
+.lha-step-btn:active {
+  transform: scale(0.96);
+}
+.lha-day-slider {
+  flex: 1;
+  min-width: 80px;
+  height: 26px;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.lha-day-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: var(--hairline-strong);
+  border-radius: 999px;
+}
+.lha-day-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--cerulean);
+  border: 1px solid var(--paper);
+}
+.lha-day-slider::-moz-range-track {
+  height: 2px;
+  background: var(--hairline-strong);
+  border-radius: 999px;
+}
+.lha-day-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--cerulean);
+  border: 1px solid var(--paper);
+}
+.lha-today-btn {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--cerulean);
+}
 
 .text-link {
   text-decoration: underline;
@@ -1480,15 +1712,31 @@ textarea[aria-invalid="true"] {
   color: var(--ink);
 }
 
+.nejang-abode-drawer {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition: grid-template-rows 280ms var(--ease-settle), visibility 0s linear 280ms;
+}
+.nejang-abode-row.is-open .nejang-abode-drawer {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition: grid-template-rows 320ms var(--ease-water), visibility 0s linear 0s;
+}
 .nejang-abode-detail {
-  display: none;
-  padding: var(--space-3xs) 0 var(--space-2xs) 32px;
+  overflow: hidden;
+  padding: 0 0 0 32px;
+  display: flex;
   flex-direction: column;
   gap: 3px;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 180ms ease, transform 220ms var(--ease-water);
 }
-
 .nejang-abode-row.is-open .nejang-abode-detail {
-  display: flex;
+  padding: var(--space-3xs) 0 var(--space-2xs) 32px;
+  opacity: 1;
+  transform: translateY(0);
 }
 
 .nejang-abode-cue {
@@ -1542,14 +1790,62 @@ textarea[aria-invalid="true"] {
 }
 
 /* Hairline Step Breadcrumb (I Session · II Time · III Intake · IV Payment) */
+.booking-stepper-wrap {
+  margin: 0 0 var(--space-md) 0;
+}
 .booking-steps {
   list-style: none;
-  margin: 0 0 var(--space-md) 0;
+  margin: 0;
   padding: 0 0 var(--space-xs) 0;
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-md);
-  border-bottom: 1px solid var(--hairline);
+}
+.booking-progress-track {
+  position: relative;
+  width: 100%;
+  height: 1.5px;
+  background: var(--hairline);
+  overflow: hidden;
+}
+.booking-progress-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--cerulean);
+  transform-origin: left center;
+  transform: scaleX(0.25);
+  transition: transform 320ms var(--ease-water);
+}
+
+.booking-step-pane.is-entering-forward {
+  animation: stepSlideForward 260ms var(--ease-water) both;
+}
+.booking-step-pane.is-entering-back {
+  animation: stepSlideBack 260ms var(--ease-water) both;
+}
+#booking-confirmed-wrap.is-confirm-reveal {
+  animation: stepSlideForward 320ms var(--ease-water) both;
+}
+@keyframes stepSlideForward {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes stepSlideBack {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .booking-steps li {
@@ -1565,12 +1861,15 @@ textarea[aria-invalid="true"] {
   font-size: var(--text-xs);
   color: var(--muted);
   padding: var(--space-3xs) 0;
-  transition: color 180ms ease, opacity 180ms ease;
+  transition: color 180ms ease;
 }
 
 .step-btn:disabled {
-  opacity: 0.45;
+  color: var(--step-disabled-ink);
   cursor: default;
+}
+.step-btn:disabled .step-num {
+  color: var(--step-disabled-ink);
 }
 
 .step-num {
@@ -1779,9 +2078,30 @@ textarea[aria-invalid="true"] {
 }
 
 .cal-sheet.is-loading .cal-days {
-  opacity: 0.45;
+  opacity: 0.48;
   pointer-events: none;
   transition: opacity 150ms ease;
+}
+.cal-sheet.is-loading .cal-day {
+  background: oklch(0.996 0.006 232 / 0.56);
+  animation: calShimmer 1.1s ease-in-out infinite alternate;
+}
+@keyframes calShimmer {
+  from { opacity: 0.38; }
+  to { opacity: 0.85; }
+}
+.slot-list.is-ready-fade {
+  animation: slotFadeIn 220ms var(--ease-water) both;
+}
+@keyframes slotFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .cal-weekdays {
@@ -2153,6 +2473,41 @@ textarea[aria-invalid="true"] {
   }
 }
 
+/* Unified Optical-Bench Transforms (pointer hover, touch scrub, and keyboard focus) */
+.ledger-item.is-scrubbing::after,
+.ledger-item:has(.specimen-plate:focus-visible)::after {
+  opacity: 1;
+}
+.ledger-item:is(.is-scrubbing, :has(.specimen-plate:focus-visible)) .meniscus-curve {
+  transform: translateY(calc(var(--seam-u, 0) * 1.2px)) scaleY(calc(1 + var(--seam-u, 0) * 0.05));
+  transition: transform 130ms ease-out;
+}
+.ledger-item:is(.is-scrubbing, :has(.specimen-plate:focus-visible)) .ray-in {
+  transform: rotate(calc(var(--seam-u, 0) * 14deg));
+  transition: transform 130ms ease-out;
+}
+.ledger-item:is(.is-scrubbing, :has(.specimen-plate:focus-visible)) .ray-out {
+  transform: rotate(calc(var(--seam-u, 0) * 10.5deg));
+  transition: transform 130ms ease-out;
+}
+.specimen-plate:is(.is-scrubbing, :focus-visible) .phi-eye {
+  transform: scale(calc(0.92 + (var(--seam-u, 0) + 1) * 0.14));
+  transition: transform 140ms ease-out;
+  transition-delay: 0s;
+}
+.ledger-item:is(.is-scrubbing, :has(.specimen-plate:focus-visible)) .iso-outer {
+  transform: translate3d(calc(var(--seam-u, 0) * -1.8px), 0, 0);
+  transition: transform 140ms ease-out;
+}
+.ledger-item:is(.is-scrubbing, :has(.specimen-plate:focus-visible)) .iso-mid {
+  transform: translate3d(calc(var(--seam-u, 0) * 2.4px), 0, 0);
+  transition: transform 140ms ease-out;
+}
+.ledger-item:is(.is-scrubbing, :has(.specimen-plate:focus-visible)) .iso-inner {
+  transform: translate3d(calc(var(--seam-u, 0) * 4.2px), 0, 0);
+  transition: transform 140ms ease-out;
+}
+
 /* Pointer-only Hover & Live Optical-Bench Enhancements */
 @media (hover: hover) and (pointer: fine) {
   .masthead-mark:hover {
@@ -2228,10 +2583,15 @@ textarea[aria-invalid="true"] {
   .epigraph-enter,
   .note-action,
   .horizon-datum,
+  .breath-chip,
+  .lha-step-btn,
   .stage-footer .text-link {
-    min-height: 40px;
+    min-height: 44px;
     display: inline-flex;
     align-items: center;
+  }
+  .specimen-plate {
+    min-height: 44px;
   }
 }
 
@@ -2448,13 +2808,61 @@ textarea[aria-invalid="true"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  }
+  .masthead-mark,
+  .masthead-mark img,
+  .index-links a,
+  .epigraph-arrow,
+  .specimen-plate svg *,
+  .booking-step-pane,
+  #booking-confirmed-wrap,
+  .nejang-abode-detail,
+  .stage-view,
+  .surface-epigraph,
+  .breath-ring-live {
+    transform: none !important;
+  }
+  a,
+  button,
+  .ledger-item::after,
+  .ledger-idx,
+  .ledger-title,
+  .plate-caption,
+  .datum-label,
+  .datum-rule,
+  .step-btn,
+  .cal-day,
+  .slot-btn,
+  .nejang-pill,
+  .nejang-abode-detail,
+  .breath-ring-live,
+  .breath-chip,
+  .timer-ring-progress,
+  .stage-view,
+  .surface-epigraph,
+  .water-hold-cue {
+    transition-property: opacity, color, background-color, border-color, stroke, stroke-dashoffset !important;
+    transition-duration: 180ms !important;
     transition-delay: 0ms !important;
-    scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .surface-epigraph::before,
+  .stage-view::before,
+  .breath-readout,
+  .breath-cycle,
+  .breath-studio-panel {
+    background: var(--glass-fill-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 
@@ -2630,10 +3038,11 @@ textarea[aria-invalid="true"] {
 
 .swiss-wave-bar {
   flex: 1;
-  height: var(--bar-h, 40%);
-  min-height: 3px;
+  height: 100%;
+  transform-origin: center bottom;
+  transform: scaleY(var(--bar-scale, 0.4));
   background: color-mix(in oklch, var(--cerulean) 34%, var(--hairline-strong));
-  transition: background-color 120ms ease, height 180ms ease;
+  transition: background-color 120ms ease, transform 180ms ease;
 }
 
 .swiss-wave-bar.is-active {
@@ -2806,6 +3215,16 @@ number-flow {
     --el-water: oklch(0.31 0.13 236);
     --el-earth: oklch(0.30 0.11 82);
     --reading-scrim: oklch(0.99 0.004 236 / 0.80);
+    --glass-fill: var(--glass-fill-solid);
+    --step-disabled-ink: var(--muted);
+  }
+  .surface-epigraph::before,
+  .stage-view::before,
+  .breath-readout,
+  .breath-cycle,
+  .breath-studio-panel {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 

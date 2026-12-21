@@ -31,6 +31,12 @@
   --hairline-strong: oklch(0.22 0.026 242 / 0.58);
   --focus-halo: oklch(0.990 0.004 236 / 0.92);
   --reading-scrim: oklch(0.97 0.012 238 / 0.56);
+  --glass-fill: oklch(0.985 0.008 236 / 0.56);
+  --glass-fill-solid: oklch(0.978 0.010 236 / 0.92);
+  --glass-rim-top: oklch(0.998 0.004 236 / 0.88);
+  --glass-rim-side: oklch(0.24 0.028 242 / 0.14);
+  --glass-shadow: 0 18px 42px -28px oklch(0.20 0.030 242 / 0.22);
+  --glass-pill-fill: oklch(0.990 0.006 236 / 0.62);
 
   --mono: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   --ease-water: cubic-bezier(0.16, 1, 0.3, 1);
@@ -50,6 +56,12 @@ html[data-polarity="dev"] {
   --hairline-strong: oklch(0.96 0.008 242 / 0.56);
   --focus-halo: oklch(0.11 0.018 248 / 0.92);
   --reading-scrim: oklch(0.09 0.018 248 / 0.80);
+  --glass-fill: oklch(0.11 0.020 248 / 0.64);
+  --glass-fill-solid: oklch(0.11 0.020 248 / 0.94);
+  --glass-rim-top: oklch(0.92 0.022 232 / 0.34);
+  --glass-rim-side: oklch(0.96 0.008 242 / 0.14);
+  --glass-shadow: 0 22px 48px -28px oklch(0.04 0.012 250 / 0.72);
+  --glass-pill-fill: oklch(0.14 0.022 248 / 0.72);
   background: oklch(0.10 0.018 248);
   color-scheme: dark;
 }
@@ -247,6 +259,56 @@ html[data-polarity="dev"] .masthead-mark img {
   color: var(--muted);
 }
 
+.masthead-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-md);
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.polarity-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--glass-rim-side);
+  border-top-color: var(--glass-rim-top);
+  background: var(--glass-fill-solid);
+  transition: background-color 220ms var(--ease-water), border-color 220ms var(--ease-water);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .polarity-toggle {
+    background: var(--glass-pill-fill);
+    backdrop-filter: blur(10px) saturate(118%);
+    -webkit-backdrop-filter: blur(10px) saturate(118%);
+  }
+}
+
+.polarity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  line-height: 1.2;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  transition: color 180ms ease, background-color 200ms var(--ease-water), border-color 180ms ease, transform 140ms ease-out;
+}
+.polarity-pill.is-selected {
+  color: var(--ink);
+  background: color-mix(in oklch, var(--cerulean) 14%, var(--glass-fill-solid));
+}
+.polarity-pill:active {
+  transform: scale(0.97);
+}
+
 .horizon-datum {
   position: relative;
   isolation: isolate;
@@ -265,13 +327,31 @@ html[data-polarity="dev"] .masthead-mark img {
   color: var(--muted);
 }
 .datum-rule {
+  position: relative;
   width: var(--space-md);
   height: 1px;
   background: var(--hairline-strong);
+  overflow: hidden;
   transition: background-color 220ms ease;
+}
+.datum-rule::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--cerulean);
+  transform-origin: left center;
+  transform: scaleX(0);
+  transition: transform 150ms linear, opacity 180ms ease;
+  opacity: 0;
+}
+body.is-tension-holding .datum-rule::after,
+body.is-tension-hold .datum-rule::after {
+  transform: scaleX(1);
+  opacity: 1;
 }
 .datum-label { transition: color 220ms ease; }
 .horizon-datum.is-pulsed .datum-label,
+body.is-tension-holding .datum-label,
 body.is-tension-hold .datum-label { color: var(--cerulean); }
 .horizon-datum.is-pulsed .datum-rule,
 body.is-tension-hold .datum-rule { background: var(--cerulean); }
@@ -381,13 +461,23 @@ body.is-tension-hold .datum-rule { background: var(--cerulean); }
 .portal-stage::before {
   content: '';
   position: absolute;
-  inset: -20px -28px;
+  inset: -20px -26px;
   z-index: -1;
   pointer-events: none;
-  border-radius: 32px;
-  background: var(--reading-scrim);
-  filter: blur(24px);
-  transition: background 260ms var(--ease-water);
+  border-radius: 18px;
+  background: var(--glass-fill-solid);
+  border: 1px solid var(--glass-rim-side);
+  border-top-color: var(--glass-rim-top);
+  border-left-color: var(--glass-rim-top);
+  box-shadow: var(--glass-shadow);
+  transition: background-color 260ms var(--ease-water), border-color 260ms var(--ease-water), box-shadow 260ms var(--ease-water);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .portal-stage::before {
+    background: var(--glass-fill);
+    backdrop-filter: blur(12px) saturate(118%);
+    -webkit-backdrop-filter: blur(12px) saturate(118%);
+  }
 }
 body.is-tension-hold .portal-stage { opacity: 0.42; }
 
@@ -425,6 +515,7 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
   border-top: 1px solid var(--hairline);
   display: flex;
   flex-direction: column;
+  touch-action: pan-y;
 }
 .doorway-ledger > li {
   margin: 0;
@@ -460,6 +551,12 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
 }
 .doorway-row[data-wing="air"] { --door-accent: var(--air-accent); }
 .doorway-row[data-wing="dev"] { --door-accent: var(--dev-accent); }
+.doorway-row.is-scrubbing::after,
+.doorway-row:focus-visible::after,
+body.is-tension-holding .doorway-row[data-wing="dev"]::after,
+body.is-tension-hold .doorway-row::after {
+  opacity: 1;
+}
 
 .doorway-idx {
   font-family: var(--mono);
@@ -598,6 +695,34 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
 }
 .shortcut-hint span.is-pressed { color: var(--cerulean); }
 
+.water-hold-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  transition: color 200ms ease;
+}
+.water-hold-cue::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid var(--cerulean);
+  transition: background-color 180ms ease, transform 180ms var(--ease-water);
+}
+body.is-tension-holding .water-hold-cue,
+body.is-tension-hold .water-hold-cue {
+  color: var(--cerulean);
+}
+body.is-tension-holding .water-hold-cue::before,
+body.is-tension-hold .water-hold-cue::before {
+  background: var(--cerulean);
+  transform: scale(1.22);
+}
+
 .note-action:active,
 .doorway-row:active {
   transform: scale(0.992);
@@ -629,9 +754,18 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
     color: var(--door-accent);
     transform: translate(3px, -2px);
   }
+  .polarity-pill:hover { color: var(--ink); }
   .text-link:hover,
   .note-action:hover { color: var(--cerulean); }
   .colophon:hover .shortcut-hint { color: var(--ink); }
+}
+
+@media (pointer: coarse) {
+  .polarity-pill,
+  .note-action,
+  .text-link {
+    min-height: 40px;
+  }
 }
 
 @media (max-width: 860px) {
@@ -725,10 +859,49 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
-    transition-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+  .masthead-mark,
+  .masthead-mark img,
+  .index-links a,
+  .nav-arrow,
+  .doorway-row,
+  .doorway-enter,
+  .polarity-dot,
+  .polarity-pill,
+  .water-hold-cue::before {
+    transform: none !important;
+  }
+  a,
+  button,
+  html,
+  .portal-stage,
+  .portal-stage::before,
+  .polarity-toggle,
+  .polarity-pill,
+  .doorway-row,
+  .doorway-row::after,
+  .datum-label,
+  .datum-rule,
+  .water-hold-cue {
+    transition-property: opacity, color, background-color, border-color !important;
+    transition-duration: 180ms !important;
+    transition-delay: 0ms !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .portal-stage::before,
+  .polarity-toggle {
+    background: var(--glass-fill-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }
 
@@ -743,6 +916,7 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
     --hairline: oklch(0.20 0.02 242 / 0.34);
     --hairline-strong: oklch(0.16 0.02 242 / 0.78);
     --reading-scrim: oklch(0.98 0.008 238 / 0.78);
+    --glass-fill: var(--glass-fill-solid);
   }
   html[data-polarity="dev"] {
     --ink: oklch(0.99 0.004 242);
@@ -754,5 +928,11 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
     --hairline: oklch(0.96 0.008 242 / 0.36);
     --hairline-strong: oklch(0.96 0.008 242 / 0.78);
     --reading-scrim: oklch(0.08 0.018 248 / 0.88);
+    --glass-fill: var(--glass-fill-solid);
+  }
+  .portal-stage::before,
+  .polarity-toggle {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 }

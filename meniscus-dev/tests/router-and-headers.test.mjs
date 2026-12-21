@@ -132,3 +132,35 @@ test('index.html exposes visible required/min-length instructions and polite cop
   );
 });
 
+test('expressive UI contracts: persistent Surface Bench dock, 60fps WebGL, GPU rail indicator, and unified optical bench', () => {
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  const css = readFileSync(path.join(pkgRoot, 'style.css'), 'utf8');
+  const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
+
+  // Persistent collapsible Surface Bench dock in left rail + controls
+  assert.match(html, /id="surface-bench-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="surface-bench-dock"/);
+  assert.match(html, /id="surface-bench-dock"[^>]*hidden/);
+  assert.match(html, /id="dispersion-slider"/);
+  assert.match(html, /id="swell-slider"/);
+  assert.match(html, /id="bench-pulse-btn"/);
+  assert.match(html, /id="bench-reset-btn"/);
+  assert.match(html, /class="plate-wavelength"/);
+  assert.match(html, /Drag, arrow-step, or tap any geometric plate/);
+
+  // Smoked-obsidian glass tokens, reduced-transparency fallback, targeted reduced-motion, coarse-pointer 44px
+  assert.match(css, /--glass-fill:/);
+  assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\)/);
+  assert.match(css, /@media \(prefers-reduced-transparency: reduce\)/);
+  assert.doesNotMatch(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/);
+  assert.match(css, /touch-action:\s*pan-y/);
+
+  // 60fps active loop, throttled rAF wavelength flush, GPU scaleY indicator, keyboard optical bench
+  assert.match(appJs, /const minInterval = activeFluid \? 0 : 66\.6;/);
+  assert.match(appJs, /function scheduleResize\(\)/);
+  assert.match(appJs, /now - lastWavelengthFlushAt >= 100/);
+  assert.match(appJs, /scaleY\(1\.76\)/);
+  assert.doesNotMatch(appJs, /\{\s*height:\s*'2\.2px'/);
+  assert.match(appJs, /benchManualOverride/);
+  assert.match(appJs, /event\.key === 'ArrowRight'/);
+});
+

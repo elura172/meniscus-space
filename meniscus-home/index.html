@@ -48,11 +48,24 @@
         <p class="practice">Meniscus</p>
         <p class="practice-sub">Independent practice · Breath, movement &amp; web engineering</p>
       </div>
-      <button type="button" id="horizon-datum" class="horizon-datum" aria-describedby="horizon-datum-hint">
-        <span class="datum-rule" aria-hidden="true"></span>
-        <span class="datum-label">meniscus.space · φ 1.618</span>
-      </button>
-      <span id="horizon-datum-hint" class="sr-only">Pulse water surface</span>
+      <div class="masthead-controls">
+        <div class="polarity-toggle" id="polarity-toggle" role="group" aria-label="Surface polarity">
+          <button type="button" class="polarity-pill is-selected" data-polarity-set="air" aria-pressed="true">
+            <span class="polarity-dot polarity-air" aria-hidden="true"></span>
+            <span>Daylight</span>
+          </button>
+          <button type="button" class="polarity-pill" data-polarity-set="dev" aria-pressed="false">
+            <span class="polarity-dot polarity-dev" aria-hidden="true"></span>
+            <span>Obsidian</span>
+          </button>
+        </div>
+        <button type="button" id="horizon-datum" class="horizon-datum" aria-describedby="horizon-datum-hint">
+          <span class="datum-rule" aria-hidden="true"></span>
+          <span class="datum-label">meniscus.space · φ 1.618</span>
+        </button>
+        <span id="horizon-datum-hint" class="sr-only">Pulse water surface</span>
+        <span id="polarity-status" class="sr-only" role="status" aria-live="polite"></span>
+      </div>
     </div>
   </header>
 
@@ -125,6 +138,7 @@
   <footer class="colophon grid">
     <p class="copyright">© 2026 Meniscus</p>
     <div class="colophon-meta">
+      <p class="water-hold-cue" id="water-hold-cue">Press &amp; hold open water to ripple</p>
       <p class="shortcut-hint" id="shortcut-hint" aria-hidden="true">
         Alt+Shift · <span data-key="a">A</span> air · <span data-key="d">D</span> dev
       </p>
