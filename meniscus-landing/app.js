@@ -103,6 +103,450 @@ function clearAvailabilityCache() {
   availabilityCache.clear();
 }
 
+function getCalendarMonthStr(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatCalendarMonthLabel(date) {
+  return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
+function isAtOrBeforeCurrentMonth(date, now = new Date()) {
+  return (
+    date.getFullYear() < now.getFullYear() ||
+    (date.getFullYear() === now.getFullYear() && date.getMonth() <= now.getMonth())
+  );
+}
+
+/**
+ * Shared availability calendar state controller used by both
+ * Booking Step II (#bstep-2) and Self-Serve Rescheduling (#manage-reschedule-bench).
+ * Tracks explicit states: 'idle' | 'loading' | 'ready' | 'empty' | 'error'.
+ */
+function createAvailabilityCalendarController({
+  calSheetEl,
+  prevBtn,
+  nextBtn,
+  monthLabelEl,
+  daysGridEl,
+  slotHeadingEl,
+  slotListEl,
+  recoveryEl,
+  statusEl,
+  tzCaptionEl,
+  dateDatasetKey = 'calYmd',
+  dateAttrName = 'data-cal-ymd',
+  slotDatasetKey = 'slotUtc',
+  slotAttrName = 'data-slot-utc',
+  useCache = false,
+  loadingStatusText = 'Checking openings...',
+  getRequestParams,
+  onSelectionChange,
+  onDrop
+}) {
+  const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
+  if (tzCaptionEl) tzCaptionEl.textContent = `Times shown in ${clientTz}`;
+
+  let state = 'idle';
+  let monthDate = new Date();
+  monthDate.setDate(1);
+  let monthAvailability = {};
+  let selectedDateYmd = null;
+  let selectedSlotUtc = null;
+  let abortCtrl = null;
+  let reqSeq = 0;
+
+  function emitSelection() {
+    onSelectionChange?.({
+      dateYmd: selectedDateYmd,
+      slotUtc: selectedSlotUtc,
+      state
+    });
+  }
+
+  function syncPrevBounds() {
+    if (prevBtn) prevBtn.disabled = isAtOrBeforeCurrentMonth(monthDate);
+  }
+
+  function setLiveStatus(text, { isError = false } = {}) {
+    if (!statusEl) return;
+    statusEl.classList.toggle('is-error', isError);
+    statusEl.textContent = text;
+  }
+
+  function renderRecoveryBlock({ title, copy, isError = false, showRetry = false, showNextMonth = false }) {
+    if (!recoveryEl) return;
+    recoveryEl.hidden = false;
+    recoveryEl.classList.toggle('is-error', isError);
+    recoveryEl.textContent = '';
+
+    const titleEl = document.createElement('p');
+    titleEl.className = 'slot-recovery-title';
+    titleEl.textContent = title;
+    recoveryEl.appendChild(titleEl);
+
+    if (copy) {
+      const copyEl = document.createElement('p');
+      copyEl.className = 'slot-recovery-copy';
+      copyEl.textContent = copy;
+      recoveryEl.appendChild(copyEl);
+    }
+
+    if (showRetry || showNextMonth) {
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'slot-recovery-actions';
+
+      if (showRetry) {
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'note-action note-release';
+        retryBtn.dataset.calRetry = 'true';
+        retryBtn.textContent = 'Retry';
+        retryBtn.addEventListener('click', () => {
+          loadMonth({ forceRefresh: true });
+          onDrop?.(retryBtn, 0.34);
+        });
+        actionsEl.appendChild(retryBtn);
+      }
+
+      if (showNextMonth) {
+        const nextMonthBtn = document.createElement('button');
+        nextMonthBtn.type = 'button';
+        nextMonthBtn.className = 'note-action note-release';
+        nextMonthBtn.dataset.calNextMonth = 'true';
+        nextMonthBtn.textContent = 'Check next month →';
+        nextMonthBtn.addEventListener('click', () => {
+          goToNextMonth();
+          onDrop?.(nextMonthBtn, 0.34);
+        });
+        actionsEl.appendChild(nextMonthBtn);
+      }
+
+      recoveryEl.appendChild(actionsEl);
+    }
+  }
+
+  function renderSlotPane() {
+    if (!slotListEl || !slotHeadingEl) return;
+    const monthLabel = formatCalendarMonthLabel(monthDate);
+
+    if (state === 'loading') {
+      slotHeadingEl.textContent = `${monthLabel} availability`;
+      slotListEl.hidden = true;
+      slotListEl.innerHTML = '';
+      renderRecoveryBlock({
+        title: `Checking open times for ${monthLabel}...`,
+        copy: 'Fetching live availability.',
+        isError: false,
+        showRetry: false,
+        showNextMonth: false
+      });
+      return;
+    }
+
+    if (state === 'error') {
+      slotHeadingEl.textContent = `${monthLabel} availability`;
+      slotListEl.hidden = true;
+      slotListEl.innerHTML = '';
+      renderRecoveryBlock({
+        title: `Could not load open times for ${monthLabel}.`,
+        copy: 'Check your connection or try the next month.',
+        isError: true,
+        showRetry: true,
+        showNextMonth: true
+      });
+      return;
+    }
+
+    if (state === 'empty') {
+      slotHeadingEl.textContent = `${monthLabel} availability`;
+      slotListEl.hidden = true;
+      slotListEl.innerHTML = '';
+      renderRecoveryBlock({
+        title: `No open times in ${monthLabel}.`,
+        copy: 'This month is full. Check the next month for upcoming openings.',
+        isError: false,
+        showRetry: false,
+        showNextMonth: true
+      });
+      return;
+    }
+
+    if (recoveryEl) {
+      recoveryEl.hidden = true;
+      recoveryEl.classList.remove('is-error');
+      recoveryEl.textContent = '';
+    }
+    slotListEl.hidden = false;
+
+    if (!selectedDateYmd || !monthAvailability[selectedDateYmd]) {
+      slotHeadingEl.textContent = 'Select an open date';
+      slotListEl.innerHTML = '';
+      return;
+    }
+
+    const [y, m, d] = selectedDateYmd.split('-').map(Number);
+    const dateObj = new Date(y, m - 1, d);
+    slotHeadingEl.textContent = dateObj.toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric'
+    });
+
+    const slots = monthAvailability[selectedDateYmd] || [];
+    const hasSelected = slots.some(s => s.startUtc === selectedSlotUtc);
+    slotListEl.innerHTML = slots
+      .map((s, idx) => {
+        const label = new Date(s.startUtc).toLocaleTimeString('en-US', {
+          hour: 'numeric',
+          minute: '2-digit'
+        });
+        const isSel = s.startUtc === selectedSlotUtc;
+        const tabIdx = isSel || (!hasSelected && idx === 0) ? 0 : -1;
+        return `<button type="button" class="slot-btn ${isSel ? 'is-selected' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" tabindex="${tabIdx}" ${slotAttrName}="${s.startUtc}">${label}</button>`;
+      })
+      .join('');
+
+    const slotBtns = [...slotListEl.querySelectorAll(`[${slotAttrName}]`)];
+    const activateSlot = btn => {
+      selectedSlotUtc = btn.dataset[slotDatasetKey];
+      slotBtns.forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+        b.tabIndex = active ? 0 : -1;
+      });
+      setLiveStatus('');
+      emitSelection();
+      onDrop?.(btn, 0.36);
+    };
+
+    slotBtns.forEach((btn, idx) => {
+      btn.addEventListener('click', () => activateSlot(btn));
+      btn.addEventListener('keydown', event => {
+        let next = -1;
+        if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (idx + 1) % slotBtns.length;
+        else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (idx - 1 + slotBtns.length) % slotBtns.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = slotBtns.length - 1;
+        if (next === -1) return;
+        event.preventDefault();
+        slotBtns.forEach((b, i) => {
+          b.tabIndex = i === next ? 0 : -1;
+        });
+        slotBtns[next].focus();
+      });
+    });
+  }
+
+  function renderCalendarGrid() {
+    if (!daysGridEl) return;
+    const year = monthDate.getFullYear();
+    const month = monthDate.getMonth();
+    const firstWeekday = new Date(year, month, 1).getDay();
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+    let html = '';
+    for (let i = 0; i < firstWeekday; i++) {
+      html += `<span class="cal-day is-empty" aria-hidden="true"></span>`;
+    }
+
+    const availDates = Object.keys(monthAvailability);
+    if (availDates.length === 0) {
+      selectedDateYmd = null;
+      selectedSlotUtc = null;
+    } else {
+      if (!selectedDateYmd || !monthAvailability[selectedDateYmd]) {
+        selectedDateYmd = availDates[0];
+        selectedSlotUtc = null;
+      } else if (
+        selectedSlotUtc &&
+        !(monthAvailability[selectedDateYmd] || []).some(s => s.startUtc === selectedSlotUtc)
+      ) {
+        selectedSlotUtc = null;
+      }
+    }
+
+    for (let d = 1; d <= daysInMonth; d++) {
+      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const slots = monthAvailability[ymd] || [];
+      const hasSlots = slots.length > 0;
+      const isSelected = hasSlots && ymd === selectedDateYmd;
+      const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric',
+        year: 'numeric'
+      });
+      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" ${dateAttrName}="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? '' : 'disabled'}>${d}</button>`;
+    }
+    daysGridEl.innerHTML = html;
+
+    daysGridEl.querySelectorAll(`[${dateAttrName}]`).forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedDateYmd = btn.dataset[dateDatasetKey];
+        selectedSlotUtc = null;
+        daysGridEl.querySelectorAll(`[${dateAttrName}]`).forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('is-selected', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        emitSelection();
+        renderSlotPane();
+        onDrop?.(btn, 0.32);
+      });
+    });
+
+    emitSelection();
+    renderSlotPane();
+  }
+
+  function applyLoadedAvailability(days) {
+    monthAvailability = days || {};
+    const hasOpenings = Object.keys(monthAvailability).length > 0;
+    state = hasOpenings ? 'ready' : 'empty';
+    calSheetEl?.classList.remove('is-loading');
+    daysGridEl?.removeAttribute('aria-busy');
+    if (hasOpenings) {
+      setLiveStatus('');
+    } else {
+      setLiveStatus(`No openings in ${formatCalendarMonthLabel(monthDate)} — try the next month.`);
+    }
+    renderCalendarGrid();
+  }
+
+  function applyErrorState(liveMessage) {
+    monthAvailability = {};
+    selectedDateYmd = null;
+    selectedSlotUtc = null;
+    state = 'error';
+    calSheetEl?.classList.remove('is-loading');
+    daysGridEl?.removeAttribute('aria-busy');
+    setLiveStatus(liveMessage, { isError: true });
+    renderCalendarGrid();
+  }
+
+  async function loadMonth({ forceRefresh = false } = {}) {
+    const reqParams = getRequestParams?.();
+    if (!reqParams) return;
+
+    syncPrevBounds();
+    const monthStr = getCalendarMonthStr(monthDate);
+    const monthLabel = formatCalendarMonthLabel(monthDate);
+    if (monthLabelEl) monthLabelEl.textContent = monthLabel;
+
+    const cacheKey = `${reqParams.session}|${reqParams.mode}|${monthStr}`;
+    if (useCache && !forceRefresh) {
+      const cached = availabilityCache.get(cacheKey);
+      if (cached && Date.now() - cached.at < AVAILABILITY_CACHE_TTL_MS) {
+        abortCtrl?.abort();
+        abortCtrl = null;
+        ++reqSeq;
+        applyLoadedAvailability(cached.days);
+        return;
+      }
+    }
+
+    abortCtrl?.abort();
+    abortCtrl = new AbortController();
+    const mySeq = ++reqSeq;
+
+    state = 'loading';
+    calSheetEl?.classList.add('is-loading');
+    daysGridEl?.setAttribute('aria-busy', 'true');
+    setLiveStatus(loadingStatusText);
+    renderSlotPane();
+    emitSelection();
+
+    try {
+      const res = await fetch(
+        `/api/availability?session=${encodeURIComponent(reqParams.session)}&mode=${encodeURIComponent(reqParams.mode)}&month=${encodeURIComponent(monthStr)}`,
+        {
+          headers: reqParams.headers || undefined,
+          signal: abortCtrl.signal
+        }
+      );
+      if (mySeq !== reqSeq) return;
+      if (!res.ok) {
+        applyErrorState(`Could not load open times for ${monthLabel}.`);
+        return;
+      }
+      const data = await res.json();
+      if (mySeq !== reqSeq) return;
+      const days = data.days || {};
+      if (useCache) {
+        availabilityCache.set(cacheKey, { at: Date.now(), days });
+      }
+      applyLoadedAvailability(days);
+    } catch (err) {
+      if (err?.name === 'AbortError' || mySeq !== reqSeq) return;
+      applyErrorState(`Could not load open times for ${monthLabel}.`);
+    }
+  }
+
+  function goToPrevMonth() {
+    if (isAtOrBeforeCurrentMonth(monthDate)) return;
+    monthDate.setMonth(monthDate.getMonth() - 1);
+    selectedDateYmd = null;
+    selectedSlotUtc = null;
+    emitSelection();
+    loadMonth();
+  }
+
+  function goToNextMonth() {
+    monthDate.setMonth(monthDate.getMonth() + 1);
+    selectedDateYmd = null;
+    selectedSlotUtc = null;
+    emitSelection();
+    loadMonth();
+  }
+
+  function resetSelection({ resetMonth = false } = {}) {
+    selectedDateYmd = null;
+    selectedSlotUtc = null;
+    if (resetMonth) {
+      monthDate = new Date();
+      monthDate.setDate(1);
+    }
+    syncPrevBounds();
+    emitSelection();
+  }
+
+  function abort() {
+    abortCtrl?.abort();
+    abortCtrl = null;
+    ++reqSeq;
+    calSheetEl?.classList.remove('is-loading');
+    daysGridEl?.removeAttribute('aria-busy');
+  }
+
+  prevBtn?.addEventListener('click', () => {
+    goToPrevMonth();
+    onDrop?.(prevBtn, 0.25);
+  });
+
+  nextBtn?.addEventListener('click', () => {
+    goToNextMonth();
+    onDrop?.(nextBtn, 0.25);
+  });
+
+  syncPrevBounds();
+
+  return {
+    loadMonth,
+    goToPrevMonth,
+    goToNextMonth,
+    resetSelection,
+    abort,
+    getState: () => ({
+      state,
+      selectedDateYmd,
+      selectedSlotUtc,
+      monthDate: new Date(monthDate.getTime())
+    })
+  };
+}
+
 const SHORTCUTS_STORAGE_KEY = 'meniscus.shortcuts_enabled';
 let shortcutsEnabled = false;
 try {
@@ -1624,17 +2068,13 @@ function initBookingFlow(){
   let selectedMode = 'online';
   let selectedSession = 'ongoing';
   let currentStep = 1;
-  let currentMonthDate = new Date();
-  currentMonthDate.setDate(1);
-  let monthAvailability = {};
   let selectedDateYmd = null;
   let selectedSlotUtc = null;
   let activeHold = null;
+  let isBookingConfirmed = false;
   let confirmedManageToken = '';
   let confirmedRefCode = '';
   let holdCountdownTimer = 0;
-  let calAbortCtrl = null;
-  let calSeq = 0;
   let configPromise = null;
 
   const rowSummary = document.querySelector('#booking-row-summary');
@@ -1643,12 +2083,14 @@ function initBookingFlow(){
   const privacyNote = document.querySelector('#mode-privacy-note');
   const toStep2Btn = document.querySelector('#to-step-2-btn');
   const toStep3Btn = document.querySelector('#to-step-3-btn');
+  const bookingCalSheet = document.querySelector('#booking-cal-sheet');
   const calPrevBtn = document.querySelector('#cal-prev-btn');
   const calNextBtn = document.querySelector('#cal-next-btn');
   const calMonthLabel = document.querySelector('#cal-month-label');
   const calDaysGrid = document.querySelector('#cal-days-grid');
   const slotDateHeading = document.querySelector('#slot-date-heading');
   const slotListEl = document.querySelector('#slot-list');
+  const slotRecoveryEl = document.querySelector('#slot-recovery');
   const tzCaption = document.querySelector('#tz-caption');
   const step2Status = document.querySelector('#step2-status');
   const intakeRibbon = document.querySelector('#intake-selection-ribbon');
@@ -1854,25 +2296,76 @@ function initBookingFlow(){
     }).catch(() => {});
   }
 
-  function syncStepperLocks(){
-    const maxAllowed = activeHold ? 4 : (selectedSlotUtc ? 3 : 2);
+  function getBookingStepEligibility(){
+    const hasSessionAndMode = Boolean(SESSION_META[selectedSession] && MODE_META[selectedMode]);
+    const hasValidSlot = hasSessionAndMode && Boolean(selectedSlotUtc);
+    const hasHoldOrConfirmed = (hasValidSlot && Boolean(activeHold)) || isBookingConfirmed;
+    return {
+      1: true,
+      2: hasSessionAndMode,
+      3: hasValidSlot,
+      4: hasHoldOrConfirmed
+    };
+  }
+
+  function syncBookingStepState(){
+    const eligible = getBookingStepEligibility();
     [1, 2, 3, 4].forEach(n => {
       const li = document.querySelector(`[data-step-item="${n}"]`);
       const btn = li?.querySelector('.step-btn');
       if(!btn) return;
-      const shouldEnable = n === 1 || n <= currentStep || (n === 2 && currentStep >= 2) || (n === 3 && Boolean(selectedSlotUtc)) || (n === 4 && Boolean(activeHold));
-      if(shouldEnable && n <= Math.max(currentStep, maxAllowed)){
+      if(eligible[n]){
         btn.removeAttribute('disabled');
       } else {
         btn.setAttribute('disabled', '');
       }
     });
+    if(toStep3Btn){
+      toStep3Btn.disabled = !eligible[3];
+    }
   }
 
-  function goToStep(stepNum, { moveFocus = false } = {}){
+  const bookingCalendar = createAvailabilityCalendarController({
+    calSheetEl: bookingCalSheet,
+    prevBtn: calPrevBtn,
+    nextBtn: calNextBtn,
+    monthLabelEl: calMonthLabel,
+    daysGridEl: calDaysGrid,
+    slotHeadingEl: slotDateHeading,
+    slotListEl,
+    recoveryEl: slotRecoveryEl,
+    statusEl: step2Status,
+    tzCaptionEl: tzCaption,
+    dateDatasetKey: 'calYmd',
+    dateAttrName: 'data-cal-ymd',
+    slotDatasetKey: 'slotUtc',
+    slotAttrName: 'data-slot-utc',
+    useCache: true,
+    loadingStatusText: 'Checking openings...',
+    getRequestParams: () => ({
+      session: selectedSession,
+      mode: selectedMode
+    }),
+    onSelectionChange: ({ dateYmd, slotUtc }) => {
+      selectedDateYmd = dateYmd;
+      selectedSlotUtc = slotUtc;
+      syncBookingStepState();
+    },
+    onDrop: (el, strength) => dropFromElement(el, strength)
+  });
+
+  function goToStep(stepNum, { moveFocus = false, allowRedirectConfirm = false } = {}){
+    const eligible = getBookingStepEligibility();
+    if(stepNum === 2 && !eligible[2]) return false;
+    if(stepNum === 3 && !eligible[3]) return false;
+    if(stepNum === 4 && !eligible[4] && !allowRedirectConfirm) return false;
+
     const leavingCheckout = currentStep === 4 && stepNum < 4 && checkoutWrap && !checkoutWrap.hidden && activeHold;
     if(leavingCheckout){
       releaseActiveHold();
+    }
+    if(currentStep === 2 && stepNum !== 2){
+      bookingCalendar.abort();
     }
     currentStep = stepNum;
     [1, 2, 3, 4].forEach(n => {
@@ -1889,10 +2382,10 @@ function initBookingFlow(){
         else btn.removeAttribute('aria-current');
       }
     });
-    syncStepperLocks();
+    syncBookingStepState();
 
     if(stepNum === 2){
-      loadMonthAvailability();
+      bookingCalendar.loadMonth();
     } else if(stepNum === 3){
       if(intakeRibbon) intakeRibbon.textContent = formatRibbonText();
     } else if(stepNum === 4){
@@ -1908,12 +2401,13 @@ function initBookingFlow(){
       const pane = document.querySelector(`#bstep-${stepNum}`);
       requestAnimationFrame(() => pane?.focus({ preventScroll: true }));
     }
+    return true;
   }
 
   holdExpiredReselectBtn?.addEventListener('click', () => {
     releaseActiveHold();
-    selectedSlotUtc = null;
-    if(toStep3Btn) toStep3Btn.disabled = true;
+    isBookingConfirmed = false;
+    bookingCalendar.resetSelection();
     goToStep(2, { moveFocus: true });
   });
 
@@ -1934,8 +2428,7 @@ function initBookingFlow(){
   document.querySelectorAll('[data-goto-step]').forEach(btn => {
     btn.addEventListener('click', () => {
       const target = Number(btn.dataset.gotoStep);
-      if(target && !btn.disabled){
-        goToStep(target, { moveFocus: true });
+      if(target && !btn.disabled && goToStep(target, { moveFocus: true })){
         dropFromElement(btn, 0.35);
       }
     });
@@ -1945,12 +2438,11 @@ function initBookingFlow(){
   const modeSelectorEl = document.querySelector('.mode-selector');
   initRadioGroup(modeSelectorEl, btn => {
     selectedMode = btn.dataset.selectMode || 'online';
-    selectedDateYmd = null;
-    selectedSlotUtc = null;
+    isBookingConfirmed = false;
     if(activeHold) releaseActiveHold();
-    if(toStep3Btn) toStep3Btn.disabled = true;
+    bookingCalendar.resetSelection();
     syncHeaderSummary();
-    syncStepperLocks();
+    syncBookingStepState();
     dropFromElement(btn, 0.38);
   });
 
@@ -1960,12 +2452,11 @@ function initBookingFlow(){
     selectedSession = sId;
     const matchBtn = sessionChoiceListEl?.querySelector(`[data-select-session="${sId}"]`);
     syncRadioGroup(sessionChoiceListEl, matchBtn);
-    selectedDateYmd = null;
-    selectedSlotUtc = null;
+    isBookingConfirmed = false;
     if(activeHold) releaseActiveHold();
-    if(toStep3Btn) toStep3Btn.disabled = true;
+    bookingCalendar.resetSelection();
     syncHeaderSummary();
-    syncStepperLocks();
+    syncBookingStepState();
   }
 
   initRadioGroup(sessionChoiceListEl, btn => {
@@ -1974,216 +2465,15 @@ function initBookingFlow(){
   });
 
   toStep2Btn?.addEventListener('click', () => {
-    goToStep(2, { moveFocus: true });
-    dropFromElement(toStep2Btn, 0.45);
+    if(goToStep(2, { moveFocus: true })){
+      dropFromElement(toStep2Btn, 0.45);
+    }
   });
 
   toStep3Btn?.addEventListener('click', () => {
-    if(selectedSlotUtc){
-      goToStep(3, { moveFocus: true });
+    if(goToStep(3, { moveFocus: true })){
       dropFromElement(toStep3Btn, 0.45);
     }
-  });
-
-  // Calendar Month Rendering & Availability Fetch (with AbortController, 60s cache & past-month bounds)
-  function getMonthStr(d){
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-  }
-
-  function isAtOrBeforeCurrentMonth(d){
-    const now = new Date();
-    return d.getFullYear() < now.getFullYear() || (d.getFullYear() === now.getFullYear() && d.getMonth() <= now.getMonth());
-  }
-
-  function syncCalPrevBounds(){
-    if(calPrevBtn) calPrevBtn.disabled = isAtOrBeforeCurrentMonth(currentMonthDate);
-  }
-
-  function renderStep2Error(msg){
-    if(!step2Status) return;
-    step2Status.textContent = '';
-    step2Status.classList.add('is-error');
-    step2Status.append(document.createTextNode(`${msg} `));
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'note-action note-release';
-    retryBtn.textContent = 'Retry';
-    retryBtn.addEventListener('click', () => loadMonthAvailability({ forceRefresh: true }));
-    step2Status.append(retryBtn);
-  }
-
-  async function loadMonthAvailability({ forceRefresh = false } = {}){
-    syncCalPrevBounds();
-    const monthStr = getMonthStr(currentMonthDate);
-    if(calMonthLabel){
-      calMonthLabel.textContent = currentMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    }
-    const cacheKey = `${selectedSession}|${selectedMode}|${monthStr}`;
-    const cached = !forceRefresh ? availabilityCache.get(cacheKey) : null;
-    if(cached && (Date.now() - cached.at) < AVAILABILITY_CACHE_TTL_MS){
-      monthAvailability = cached.days;
-      if(step2Status){
-        step2Status.classList.remove('is-error');
-        step2Status.textContent = Object.keys(monthAvailability).length === 0 ? 'No openings in this month — try the next month.' : '';
-      }
-      renderCalendarDays();
-      return;
-    }
-
-    calAbortCtrl?.abort();
-    calAbortCtrl = new AbortController();
-    const reqSeq = ++calSeq;
-
-    if(step2Status){
-      step2Status.classList.remove('is-error');
-      step2Status.textContent = 'Checking openings...';
-    }
-    try {
-      const res = await fetch(
-        `/api/availability?session=${encodeURIComponent(selectedSession)}&mode=${encodeURIComponent(selectedMode)}&month=${encodeURIComponent(monthStr)}`,
-        { signal: calAbortCtrl.signal }
-      );
-      if(reqSeq !== calSeq) return;
-      if(!res.ok){
-        monthAvailability = {};
-        renderCalendarDays();
-        renderStep2Error('Could not load openings.');
-        return;
-      }
-      const data = await res.json();
-      if(reqSeq !== calSeq) return;
-      monthAvailability = data.days || {};
-      availabilityCache.set(cacheKey, { at: Date.now(), days: monthAvailability });
-      if(step2Status){
-        step2Status.classList.remove('is-error');
-        step2Status.textContent = Object.keys(monthAvailability).length === 0 ? 'No openings in this month — try the next month.' : '';
-      }
-      renderCalendarDays();
-    } catch (err) {
-      if(err?.name === 'AbortError' || reqSeq !== calSeq) return;
-      monthAvailability = {};
-      renderCalendarDays();
-      renderStep2Error('Connection interrupted while checking openings.');
-    }
-  }
-
-  function renderCalendarDays(){
-    if(!calDaysGrid) return;
-    const year = currentMonthDate.getFullYear();
-    const month = currentMonthDate.getMonth();
-    const firstWeekday = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-
-    let html = '';
-    for(let i = 0; i < firstWeekday; i++){
-      html += `<span class="cal-day is-empty" aria-hidden="true"></span>`;
-    }
-
-    const availDates = Object.keys(monthAvailability);
-    if((!selectedDateYmd || !monthAvailability[selectedDateYmd]) && availDates.length > 0){
-      selectedDateYmd = availDates[0];
-    }
-
-    for(let d = 1; d <= daysInMonth; d++){
-      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const slots = monthAvailability[ymd] || [];
-      const hasSlots = slots.length > 0;
-      const isSelected = hasSlots && ymd === selectedDateYmd;
-      const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
-        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
-      });
-      html += `
-        <button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-cal-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? '' : 'disabled'}>
-          ${d}
-        </button>
-      `;
-    }
-    calDaysGrid.innerHTML = html;
-
-    calDaysGrid.querySelectorAll('[data-cal-ymd]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        selectedDateYmd = btn.dataset.calYmd;
-        selectedSlotUtc = null;
-        if(toStep3Btn) toStep3Btn.disabled = true;
-        calDaysGrid.querySelectorAll('[data-cal-ymd]').forEach(b => {
-          const active = b === btn;
-          b.classList.toggle('is-selected', active);
-          b.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        syncStepperLocks();
-        renderSlotsForSelectedDate();
-        dropFromElement(btn, 0.32);
-      });
-    });
-
-    renderSlotsForSelectedDate();
-  }
-
-  function renderSlotsForSelectedDate(){
-    if(!slotListEl || !slotDateHeading) return;
-    if(!selectedDateYmd || !monthAvailability[selectedDateYmd]){
-      slotDateHeading.textContent = 'Select an open date';
-      slotListEl.innerHTML = '';
-      return;
-    }
-    const [y, m, d] = selectedDateYmd.split('-').map(Number);
-    const dateObj = new Date(y, m - 1, d);
-    slotDateHeading.textContent = dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-
-    const slots = monthAvailability[selectedDateYmd] || [];
-    const hasSelected = slots.some(s => s.startUtc === selectedSlotUtc);
-    slotListEl.innerHTML = slots.map((s, idx) => {
-      const label = new Date(s.startUtc).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-      const isSel = s.startUtc === selectedSlotUtc;
-      const tabIdx = isSel || (!hasSelected && idx === 0) ? 0 : -1;
-      return `<button type="button" class="slot-btn ${isSel ? 'is-selected' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" tabindex="${tabIdx}" data-slot-utc="${s.startUtc}">${label}</button>`;
-    }).join('');
-
-    const slotBtns = [...slotListEl.querySelectorAll('[data-slot-utc]')];
-    const activateSlot = btn => {
-      selectedSlotUtc = btn.dataset.slotUtc;
-      slotBtns.forEach(b => {
-        const active = b === btn;
-        b.classList.toggle('is-selected', active);
-        b.setAttribute('aria-selected', active ? 'true' : 'false');
-        b.tabIndex = active ? 0 : -1;
-      });
-      if(toStep3Btn) toStep3Btn.disabled = false;
-      if(step2Status){
-        step2Status.textContent = '';
-        step2Status.classList.remove('is-error');
-      }
-      syncStepperLocks();
-      dropFromElement(btn, 0.36);
-    };
-
-    slotBtns.forEach((btn, idx) => {
-      btn.addEventListener('click', () => activateSlot(btn));
-      btn.addEventListener('keydown', event => {
-        let next = -1;
-        if(event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (idx + 1) % slotBtns.length;
-        else if(event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (idx - 1 + slotBtns.length) % slotBtns.length;
-        else if(event.key === 'Home') next = 0;
-        else if(event.key === 'End') next = slotBtns.length - 1;
-        if(next === -1) return;
-        event.preventDefault();
-        slotBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
-        slotBtns[next].focus();
-      });
-    });
-  }
-
-  calPrevBtn?.addEventListener('click', () => {
-    if(isAtOrBeforeCurrentMonth(currentMonthDate)) return;
-    currentMonthDate.setMonth(currentMonthDate.getMonth() - 1);
-    selectedDateYmd = null;
-    loadMonthAvailability();
-  });
-
-  calNextBtn?.addEventListener('click', () => {
-    currentMonthDate.setMonth(currentMonthDate.getMonth() + 1);
-    selectedDateYmd = null;
-    loadMonthAvailability();
   });
 
   // Step III: Elemental & Subtle-Body Focus Pills + Intake Form Submission -> Create Hold Intent
@@ -2317,6 +2607,8 @@ function initBookingFlow(){
     stopHoldCountdown();
     clearAvailabilityCache();
     activeHold = null;
+    isBookingConfirmed = true;
+    syncBookingStepState();
 
     const b = data.booking;
     const isConfirmed = b.status === 'confirmed';
@@ -2447,7 +2739,7 @@ function initBookingFlow(){
     if(!redirManageToken) redirManageToken = redirectParams.get('manage_token') || '';
     history.replaceState(history.state, '', `${location.pathname}#booking`);
     openStage('booking', true);
-    goToStep(4);
+    goToStep(4, { allowRedirectConfirm: true });
     if(paymentStatus) paymentStatus.textContent = 'Verifying Stripe payment...';
     if(redirManageToken){
       finalizeBookingWithServer({
@@ -2463,14 +2755,14 @@ function initBookingFlow(){
 
   document.querySelector('#book-another-btn')?.addEventListener('click', () => {
     stopHoldCountdown();
+    isBookingConfirmed = false;
     activeHold = null;
-    selectedSlotUtc = null;
-    if(toStep3Btn) toStep3Btn.disabled = true;
+    bookingCalendar.resetSelection({ resetMonth: true });
     goToStep(1, { moveFocus: true });
   });
 
   syncHeaderSummary();
-  syncStepperLocks();
+  syncBookingStepState();
 }
 
 initBookingFlow();
@@ -3031,13 +3323,7 @@ function initMatrixUiWrapper(){
   // --------------------------------------------------------------------------
   let activeManagedBooking = null;
   let activeManageMatrixState = null;
-  let reschedMonthDate = new Date();
-  reschedMonthDate.setDate(1);
-  let reschedAvailability = {};
-  let reschedSelectedYmd = null;
   let reschedSelectedUtc = null;
-  let reschedAbortCtrl = null;
-  let reschedSeq = 0;
 
   const manageItem = document.querySelector('#manage-ledger-item');
   const manageRowDomain = document.querySelector('#manage-row-domain');
@@ -3258,184 +3544,66 @@ function initMatrixUiWrapper(){
     }
   });
 
-  // Self-Serve Rescheduling Calendar inside 00 1:1 Private Client Sanctuary
+  // Self-Serve Rescheduling Calendar inside 00 1:1 Private Client Sanctuary (shared controller)
+  const manageCalSheet = document.querySelector('#manage-cal-sheet');
   const manageCalPrev = document.querySelector('#manage-cal-prev');
+  const manageCalNext = document.querySelector('#manage-cal-next');
   const manageCalMonth = document.querySelector('#manage-cal-month');
   const manageCalDays = document.querySelector('#manage-cal-days');
   const manageSlotHeading = document.querySelector('#manage-slot-heading');
   const manageSlotList = document.querySelector('#manage-slot-list');
+  const manageSlotRecovery = document.querySelector('#manage-slot-recovery');
+  const manageTzCaption = document.querySelector('#manage-tz-caption');
   const manageConfirmReschedBtn = document.querySelector('#manage-confirm-resched-btn');
 
-  function isReschedPastOrCurrent(d){
-    const now = new Date();
-    return d.getFullYear() < now.getFullYear() || (d.getFullYear() === now.getFullYear() && d.getMonth() <= now.getMonth());
-  }
-
-  function renderManageError(msg){
-    if(!manageStatus) return;
-    manageStatus.textContent = '';
-    manageStatus.classList.add('is-error');
-    manageStatus.append(document.createTextNode(`${msg} `));
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'note-action note-release';
-    retryBtn.textContent = 'Retry';
-    retryBtn.addEventListener('click', () => loadReschedMonth());
-    manageStatus.append(retryBtn);
-  }
-
-  async function loadReschedMonth(){
-    if(!activeManagedBooking) return;
-    if(manageCalPrev) manageCalPrev.disabled = isReschedPastOrCurrent(reschedMonthDate);
-    const monthStr = `${reschedMonthDate.getFullYear()}-${String(reschedMonthDate.getMonth() + 1).padStart(2, '0')}`;
-    if(manageCalMonth){
-      manageCalMonth.textContent = reschedMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    }
-    reschedAbortCtrl?.abort();
-    reschedAbortCtrl = new AbortController();
-    const reqSeq = ++reschedSeq;
-    if(manageStatus){
-      manageStatus.classList.remove('is-error');
-      manageStatus.textContent = 'Checking reschedule openings...';
-    }
-    try {
-      const res = await fetch(
-        `/api/availability?session=${encodeURIComponent(activeManagedBooking.sessionId)}&mode=${encodeURIComponent(activeManagedBooking.mode)}&month=${encodeURIComponent(monthStr)}`,
-        {
-          headers: { Authorization: `Bearer ${activeManageToken}` },
-          signal: reschedAbortCtrl.signal
-        }
-      );
-      if(reqSeq !== reschedSeq) return;
-      if(!res.ok){
-        reschedAvailability = {};
-        renderReschedDays();
-        renderManageError('Could not load reschedule openings.');
-        return;
-      }
-      const data = await res.json();
-      if(reqSeq !== reschedSeq) return;
-      reschedAvailability = data.days || {};
-      if(manageStatus){
-        manageStatus.classList.remove('is-error');
-        manageStatus.textContent = Object.keys(reschedAvailability).length === 0 ? 'No openings in this month — try the next month.' : '';
-      }
-      renderReschedDays();
-    } catch (err) {
-      if(err?.name === 'AbortError' || reqSeq !== reschedSeq) return;
-      reschedAvailability = {};
-      renderReschedDays();
-      renderManageError('Connection interrupted while checking openings.');
-    }
-  }
-
-  function renderReschedDays(){
-    if(!manageCalDays) return;
-    const year = reschedMonthDate.getFullYear();
-    const month = reschedMonthDate.getMonth();
-    const firstWeekday = new Date(year, month, 1).getDay();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    let html = '';
-    for(let i = 0; i < firstWeekday; i++){
-      html += `<span class="cal-day is-empty" aria-hidden="true"></span>`;
-    }
-    const availDates = Object.keys(reschedAvailability);
-    if((!reschedSelectedYmd || !reschedAvailability[reschedSelectedYmd]) && availDates.length > 0){
-      reschedSelectedYmd = availDates[0];
-    }
-
-    for(let d = 1; d <= daysInMonth; d++){
-      const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const slots = reschedAvailability[ymd] || [];
-      const hasSlots = slots.length > 0;
-      const isSelected = hasSlots && ymd === reschedSelectedYmd;
-      const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
-        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
-      });
-      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-resched-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? '' : 'disabled'}>${d}</button>`;
-    }
-    manageCalDays.innerHTML = html;
-    manageCalDays.querySelectorAll('[data-resched-ymd]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        reschedSelectedYmd = btn.dataset.reschedYmd;
-        reschedSelectedUtc = null;
-        if(manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = true;
-        manageCalDays.querySelectorAll('[data-resched-ymd]').forEach(b => {
-          const active = b === btn;
-          b.classList.toggle('is-selected', active);
-          b.setAttribute('aria-pressed', active ? 'true' : 'false');
-        });
-        renderReschedSlots();
-      });
-    });
-    renderReschedSlots();
-  }
-
-  function renderReschedSlots(){
-    if(!manageSlotList || !manageSlotHeading) return;
-    if(!reschedSelectedYmd || !reschedAvailability[reschedSelectedYmd]){
-      manageSlotHeading.textContent = 'Select an open date';
-      manageSlotList.innerHTML = '';
-      return;
-    }
-    const [y, m, d] = reschedSelectedYmd.split('-').map(Number);
-    manageSlotHeading.textContent = new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
-    const slots = reschedAvailability[reschedSelectedYmd] || [];
-    const hasSelected = slots.some(s => s.startUtc === reschedSelectedUtc);
-    manageSlotList.innerHTML = slots.map((s, idx) => {
-      const label = new Date(s.startUtc).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-      const isSel = s.startUtc === reschedSelectedUtc;
-      const tabIdx = isSel || (!hasSelected && idx === 0) ? 0 : -1;
-      return `<button type="button" class="slot-btn ${isSel ? 'is-selected' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" tabindex="${tabIdx}" data-resched-utc="${s.startUtc}">${label}</button>`;
-    }).join('');
-
-    const slotBtns = [...manageSlotList.querySelectorAll('[data-resched-utc]')];
-    slotBtns.forEach((btn, idx) => {
-      btn.addEventListener('click', () => {
-        reschedSelectedUtc = btn.dataset.reschedUtc;
-        slotBtns.forEach(b => {
-          const active = b === btn;
-          b.classList.toggle('is-selected', active);
-          b.setAttribute('aria-selected', active ? 'true' : 'false');
-          b.tabIndex = active ? 0 : -1;
-        });
-        if(manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = false;
-      });
-      btn.addEventListener('keydown', event => {
-        let next = -1;
-        if(event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (idx + 1) % slotBtns.length;
-        else if(event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (idx - 1 + slotBtns.length) % slotBtns.length;
-        else if(event.key === 'Home') next = 0;
-        else if(event.key === 'End') next = slotBtns.length - 1;
-        if(next === -1) return;
-        event.preventDefault();
-        slotBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
-        slotBtns[next].focus();
-      });
-    });
-  }
+  const reschedCalendar = createAvailabilityCalendarController({
+    calSheetEl: manageCalSheet,
+    prevBtn: manageCalPrev,
+    nextBtn: manageCalNext,
+    monthLabelEl: manageCalMonth,
+    daysGridEl: manageCalDays,
+    slotHeadingEl: manageSlotHeading,
+    slotListEl: manageSlotList,
+    recoveryEl: manageSlotRecovery,
+    statusEl: manageStatus,
+    tzCaptionEl: manageTzCaption,
+    dateDatasetKey: 'reschedYmd',
+    dateAttrName: 'data-resched-ymd',
+    slotDatasetKey: 'reschedUtc',
+    slotAttrName: 'data-resched-utc',
+    useCache: false,
+    loadingStatusText: 'Checking reschedule openings...',
+    getRequestParams: () => {
+      if (!activeManagedBooking) return null;
+      return {
+        session: activeManagedBooking.sessionId,
+        mode: activeManagedBooking.mode,
+        headers: { Authorization: `Bearer ${activeManageToken}` }
+      };
+    },
+    onSelectionChange: ({ slotUtc }) => {
+      reschedSelectedUtc = slotUtc;
+      if (manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = !slotUtc;
+    },
+    onDrop: (el, strength) => dropFromElement(el, strength)
+  });
 
   manageOpenReschedBtn?.addEventListener('click', () => {
     if(!manageReschedBench) return;
     manageReschedBench.hidden = !manageReschedBench.hidden;
-    if(!manageReschedBench.hidden) loadReschedMonth();
+    if(!manageReschedBench.hidden){
+      reschedCalendar.resetSelection({ resetMonth: true });
+      reschedCalendar.loadMonth();
+    } else {
+      reschedCalendar.abort();
+      reschedCalendar.resetSelection();
+    }
   });
 
   document.querySelector('#manage-cancel-resched-btn')?.addEventListener('click', () => {
+    reschedCalendar.abort();
+    reschedCalendar.resetSelection();
     if(manageReschedBench) manageReschedBench.hidden = true;
-  });
-
-  manageCalPrev?.addEventListener('click', () => {
-    if(isReschedPastOrCurrent(reschedMonthDate)) return;
-    reschedMonthDate.setMonth(reschedMonthDate.getMonth() - 1);
-    reschedSelectedYmd = null;
-    loadReschedMonth();
-  });
-
-  document.querySelector('#manage-cal-next')?.addEventListener('click', () => {
-    reschedMonthDate.setMonth(reschedMonthDate.getMonth() + 1);
-    reschedSelectedYmd = null;
-    loadReschedMonth();
   });
 
   manageConfirmReschedBtn?.addEventListener('click', async () => {
@@ -3464,6 +3632,7 @@ function initMatrixUiWrapper(){
         return;
       }
       clearAvailabilityCache();
+      reschedCalendar.resetSelection({ resetMonth: true });
       if(manageReschedBench) manageReschedBench.hidden = true;
       applyManagePortalData(data.booking, activeManageMatrixState);
       if(manageStatus){

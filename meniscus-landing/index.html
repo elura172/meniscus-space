@@ -397,9 +397,9 @@
                   <div class="reschedule-bench" id="manage-reschedule-bench" hidden>
                     <p class="step-caption">Select a new date and opening (24h+ notice):</p>
                     <div class="calendar-split">
-                      <div class="cal-sheet">
+                      <div class="cal-sheet" id="manage-cal-sheet">
                         <div class="cal-header">
-                          <button type="button" class="cal-nav-btn" id="manage-cal-prev" aria-label="Previous month">←</button>
+                          <button type="button" class="cal-nav-btn" id="manage-cal-prev" aria-label="Previous month" disabled>←</button>
                           <span class="cal-month-label" id="manage-cal-month">Month</span>
                           <button type="button" class="cal-nav-btn" id="manage-cal-next" aria-label="Next month">→</button>
                         </div>
@@ -411,6 +411,8 @@
                       <div class="slot-sheet">
                         <p class="slot-date-heading" id="manage-slot-heading">Select a highlighted date</p>
                         <div class="slot-list" id="manage-slot-list" role="listbox" aria-label="Available reschedule times"></div>
+                        <div class="slot-recovery" id="manage-slot-recovery" hidden></div>
+                        <p class="tz-caption" id="manage-tz-caption"></p>
                       </div>
                     </div>
                     <div class="ledger-footer-bar">
@@ -547,9 +549,9 @@
                 <!-- Step II: Custom Meniscus Hairline Calendar & Time Picker -->
                 <div class="booking-step-pane" id="bstep-2" tabindex="-1" hidden>
                   <div class="calendar-split">
-                    <div class="cal-sheet">
+                    <div class="cal-sheet" id="booking-cal-sheet">
                       <div class="cal-header">
-                        <button type="button" class="cal-nav-btn" id="cal-prev-btn" aria-label="Previous month">←</button>
+                        <button type="button" class="cal-nav-btn" id="cal-prev-btn" aria-label="Previous month" disabled>←</button>
                         <span class="cal-month-label" id="cal-month-label">Loading...</span>
                         <button type="button" class="cal-nav-btn" id="cal-next-btn" aria-label="Next month">→</button>
                       </div>
@@ -562,6 +564,7 @@
                     <div class="slot-sheet">
                       <p class="slot-date-heading" id="slot-date-heading">Select an open date</p>
                       <div class="slot-list" id="slot-list" role="listbox" aria-label="Available start times"></div>
+                      <div class="slot-recovery" id="slot-recovery" hidden></div>
                       <p class="tz-caption" id="tz-caption"></p>
                     </div>
                   </div>
