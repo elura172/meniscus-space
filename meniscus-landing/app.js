@@ -866,23 +866,28 @@ function renderView(id){
 function setBreathPacer(open){
   const overlay = document.querySelector('#breath-overlay');
   const toggleBtn = document.querySelector('#breath-toggle-btn');
-  const pageEl = document.querySelector('.page');
-  const skipEl = document.querySelector('.skip-link');
   const nextActive = Boolean(open);
   if(nextActive === breathActive) return;
 
+  if(nextActive){
+    const activeEl = document.activeElement;
+    const isValidOpener = activeEl instanceof HTMLElement
+      && activeEl !== document.body
+      && activeEl !== document.documentElement
+      && !overlay?.contains(activeEl)
+      && activeEl.getClientRects().length > 0;
+    breathReturnFocus = isValidOpener ? activeEl : toggleBtn;
+  }
+
   breathActive = nextActive;
   document.body.classList.toggle('is-breathing', breathActive);
-  if(overlay) overlay.hidden = !breathActive;
-  if(pageEl) pageEl.inert = breathActive;
-  if(skipEl) skipEl.inert = breathActive;
   if(toggleBtn) toggleBtn.setAttribute('aria-pressed', breathActive ? 'true' : 'false');
 
   clearInterval(breathIntervalId);
   breathIntervalId = 0;
 
   if(breathActive){
-    breathReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : toggleBtn;
+    if(overlay && !overlay.open) overlay.showModal();
     breathStartMs = performance.now();
     lastBreathStage = '';
     lastBreathCycle = 0;
@@ -894,15 +899,27 @@ function setBreathPacer(open){
         if(breathActive) updateBreathReadout(performance.now());
       }, 250);
     }
-    requestAnimationFrame(() => {
-      (document.querySelector('#breath-close-btn') || overlay)?.focus({ preventScroll: true });
-    });
+    (document.querySelector('#breath-sound-btn') || overlay)?.focus({ preventScroll: true });
   } else {
+    if(overlay && overlay.open) overlay.close();
     syncStageTide();
-    const returnEl = breathReturnFocus && document.contains(breathReturnFocus) ? breathReturnFocus : toggleBtn;
+    const returnEl = breathReturnFocus
+      && document.contains(breathReturnFocus)
+      && breathReturnFocus.getClientRects().length > 0
+      ? breathReturnFocus
+      : toggleBtn;
     breathReturnFocus = null;
-    requestAnimationFrame(() => returnEl?.focus({ preventScroll: true }));
+    returnEl?.focus({ preventScroll: true });
   }
+}
+
+const breathOverlayEl = document.querySelector('#breath-overlay');
+if(breathOverlayEl){
+  breathOverlayEl.addEventListener('cancel', event => {
+    event.preventDefault();
+    flashShortcutKey('escape');
+    setBreathPacer(false);
+  });
 }
 
 document.addEventListener('click', event => {
@@ -1159,26 +1176,6 @@ function flashShortcutKey(keyName){
 
 window.addEventListener('keydown', event => {
   if(event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
-
-  // Focus trap inside modal breath pacer overlay
-  if(breathActive && event.key === 'Tab'){
-    const overlay = document.querySelector('#breath-overlay');
-    const focusables = overlay
-      ? [...overlay.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
-      : [];
-    if(focusables.length > 0){
-      const first = focusables[0];
-      const last = focusables[focusables.length - 1];
-      if(event.shiftKey && (document.activeElement === first || document.activeElement === overlay)){
-        event.preventDefault();
-        last.focus();
-      } else if(!event.shiftKey && document.activeElement === last){
-        event.preventDefault();
-        first.focus();
-      }
-      return;
-    }
-  }
 
   // Arrow-key / Home / End roving focus inside .work-ledger and .index-links
   const navItem = event.target?.closest('.ledger-trigger, .index-links [data-dialog]');
