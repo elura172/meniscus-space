@@ -1476,3 +1476,30 @@ test('Stripe webhook payment_intent.succeeded confirms pending_payment booking a
     env.DB.close();
   }
 });
+
+test('index.html exposes explicit Matrix labels, visible required/min-length instructions, and polite status live regions', () => {
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  // Explicit <label for="..."> bindings for all four Matrix inputs
+  for (const id of [
+    'manage-matrix-input',
+    'manage-matrix-id-input',
+    'inquiry-matrix-input',
+    'inquiry-matrix-id-input'
+  ]) {
+    assert.match(html, new RegExp(`<label[^>]+for="${id}"[^>]*>[^<]+</label>`));
+  }
+  // Visible required and min-length instructions in #intake-form and #brief-form
+  assert.match(html, /Your name\s*<span class="optional-tag">\(required\)<\/span>/);
+  assert.match(html, /Email address\s*<span class="optional-tag">\(required\)<\/span>/);
+  assert.match(html, /Intention &amp; Care Notes\s*<span class="optional-tag">\(required · min 4 chars\)<\/span>/);
+  assert.match(html, /24-hour rescheduling boundary\s*<span class="optional-tag">\(required\)<\/span>/);
+  assert.match(html, /Message\s*<span class="optional-tag">\(required · min 3 chars\)<\/span>/);
+  // Polite role="status" live regions for Matrix IDs and Nejang timer milestones
+  assert.match(html, /id="manage-matrix-id-status"[^>]+role="status"[^>]+aria-live="polite"/);
+  assert.match(html, /id="inquiry-matrix-id-status"[^>]+role="status"[^>]+aria-live="polite"/);
+  assert.match(html, /id="nejang-timer-live"[^>]+role="status"[^>]+aria-live="polite"/);
+  // Per-second visual timer readout must NOT have aria-live
+  const timerStatusTag = html.match(/<span[^>]+id="nejang-timer-status"[^>]*>/);
+  assert.ok(timerStatusTag, 'Expected #nejang-timer-status element');
+  assert.equal(/aria-live/.test(timerStatusTag[0]), false);
+});

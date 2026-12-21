@@ -439,15 +439,22 @@ document.addEventListener('click', async e => {
   if (copyBtn) {
     e.preventDefault();
     const statusEl = document.querySelector('#copy-email-status');
+    const announceCopyStatus = msg => {
+      if (!statusEl) return;
+      statusEl.textContent = '';
+      requestAnimationFrame(() => {
+        statusEl.textContent = msg;
+      });
+    };
     clearTimeout(copyResetTimer);
     try {
       await navigator.clipboard.writeText('hello@meniscus.space');
       copyBtn.textContent = 'Copied';
-      if (statusEl) statusEl.textContent = 'Email address copied to clipboard.';
+      announceCopyStatus('Email address copied to clipboard.');
       triggerCapillaryDrop(e.clientX || innerWidth * 0.4, e.clientY || innerHeight * 0.75, 0.45);
     } catch {
       copyBtn.textContent = 'Copy failed';
-      if (statusEl) statusEl.textContent = 'Copy failed. Use the mailto link for hello@meniscus.space.';
+      announceCopyStatus('Copy failed. Use the mailto link for hello@meniscus.space.');
     }
     copyResetTimer = setTimeout(() => {
       copyBtn.textContent = 'Copy';

@@ -29,3 +29,12 @@ test('public/_headers defines HSTS, CSP, and immutable asset caching', () => {
   assert.match(headersText, /immutable/i);
   assert.match(headersText, /\/masthead-mark\.svg/);
 });
+
+test('index.html exposes polite role=status live region for #copy-email-btn', () => {
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  assert.match(
+    html,
+    /<span[^>]+class="[^"]*sr-only[^"]*"[^>]+id="copy-email-status"[^>]+role="status"[^>]+aria-live="polite"[^>]*>/
+  );
+});
+

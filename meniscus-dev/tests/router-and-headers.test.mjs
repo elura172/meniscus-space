@@ -121,3 +121,14 @@ test('public/_headers defines HSTS, CSP, and immutable asset caching', () => {
   assert.match(headersText, /\/assets\/\*/);
   assert.match(headersText, /immutable/i);
 });
+
+test('index.html exposes visible required/min-length instructions and polite copy-email live region', () => {
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  assert.match(html, /Email\s*<span class="optional-tag">\(required\)<\/span>/);
+  assert.match(html, /What are we building\?\s*<span class="optional-tag">\(required · min 8 chars\)<\/span>/);
+  assert.match(
+    html,
+    /<span[^>]+class="[^"]*sr-only[^"]*"[^>]+id="copy-email-status"[^>]+role="status"[^>]+aria-live="polite"[^>]*>/
+  );
+});
+
