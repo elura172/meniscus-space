@@ -463,41 +463,17 @@ document.addEventListener('click', async e => {
   }
 });
 
-// Persisted opt-in single-key shortcuts (WCAG 2.2 SC 2.1.4)
-const SHORTCUT_STORAGE_KEY = 'meniscus.shortcuts_enabled';
-const shortcutToggleBtn = document.querySelector('#shortcut-toggle-btn');
-const shortcutHintEl = document.querySelector('#shortcut-hint');
-let shortcutsEnabled = false;
-try {
-  shortcutsEnabled = localStorage.getItem(SHORTCUT_STORAGE_KEY) === 'true';
-} catch {}
-
-function syncShortcutToggleUi() {
-  if (shortcutToggleBtn) {
-    shortcutToggleBtn.setAttribute('aria-pressed', String(shortcutsEnabled));
-    shortcutToggleBtn.textContent = shortcutsEnabled ? 'Shortcuts: on' : 'Shortcuts: off';
-  }
-  shortcutHintEl?.classList.toggle('is-disabled', !shortcutsEnabled);
-}
-syncShortcutToggleUi();
-
-shortcutToggleBtn?.addEventListener('click', () => {
-  shortcutsEnabled = !shortcutsEnabled;
-  try {
-    localStorage.setItem(SHORTCUT_STORAGE_KEY, String(shortcutsEnabled));
-  } catch {}
-  syncShortcutToggleUi();
-});
-
+// Modifier-gated global shortcuts (Alt+Shift + physical key code, WCAG 2.2 SC 2.1.4)
 window.addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (e.target?.closest('input, textarea, select, [contenteditable="true"]')) return;
-  if (!shortcutsEnabled) return;
-  const k = e.key.toLowerCase();
-  if (k === 'a') {
+  if (e.isComposing) return;
+  if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+  if (e.code === 'KeyA') {
+    e.preventDefault();
     document.querySelector('.shortcut-hint [data-key="a"]')?.classList.add('is-pressed');
     window.location.href = 'https://air.meniscus.space';
-  } else if (k === 'd') {
+  } else if (e.code === 'KeyD') {
+    e.preventDefault();
     document.querySelector('.shortcut-hint [data-key="d"]')?.classList.add('is-pressed');
     window.location.href = 'https://dev.meniscus.space';
   }

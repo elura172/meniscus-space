@@ -1020,11 +1020,14 @@ textarea::placeholder {
   color: oklch(0.39 0.024 236);
 }
 
-input:focus,
+input:not([type="range"]):not([type="checkbox"]):focus,
 textarea:focus {
   border-bottom-color: var(--ink);
-  box-shadow: 0 1px 0 0 var(--cerulean);
   background: oklch(0.996 0.004 226 / 0.72);
+}
+input:not([type="range"]):not([type="checkbox"]):focus:not(:focus-visible),
+textarea:focus:not(:focus-visible) {
+  box-shadow: 0 1px 0 0 var(--cerulean);
 }
 
 input[aria-invalid="true"],
@@ -1196,24 +1199,12 @@ textarea[aria-invalid="true"] {
   background: var(--reading-scrim);
   filter: blur(16px);
 }
-.shortcut-toggle {
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-  letter-spacing: 0.03em;
-  color: var(--muted);
-}
-.shortcut-toggle[aria-pressed="true"] {
-  color: var(--cerulean);
-}
 .shortcut-hint {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   letter-spacing: 0.04em;
   color: var(--muted);
   transition: color 200ms ease;
-}
-.shortcut-hint.is-disabled {
-  color: var(--ink-mid);
 }
 .shortcut-hint span {
   transition: color 220ms ease;
@@ -2437,7 +2428,6 @@ textarea[aria-invalid="true"] {
     justify-content: flex-start;
     margin-top: var(--space-xs);
   }
-  .colophon-meta .shortcut-toggle,
   .colophon-meta .shortcut-hint {
     display: none;
   }

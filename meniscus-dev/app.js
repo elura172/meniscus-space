@@ -1099,32 +1099,6 @@ inquiryForm?.addEventListener('submit', async event => {
   }
 });
 
-// Persisted opt-in single-key shortcuts (WCAG 2.2 SC 2.1.4)
-const SHORTCUT_STORAGE_KEY = 'meniscus.shortcuts_enabled';
-const shortcutToggleBtn = document.querySelector('#shortcut-toggle-btn');
-const shortcutHintEl = document.querySelector('#shortcut-hint');
-let shortcutsEnabled = false;
-try {
-  shortcutsEnabled = localStorage.getItem(SHORTCUT_STORAGE_KEY) === 'true';
-} catch {}
-
-function syncShortcutToggleUi() {
-  if (shortcutToggleBtn) {
-    shortcutToggleBtn.setAttribute('aria-pressed', String(shortcutsEnabled));
-    shortcutToggleBtn.textContent = shortcutsEnabled ? 'Shortcuts: on' : 'Shortcuts: off';
-  }
-  shortcutHintEl?.classList.toggle('is-disabled', !shortcutsEnabled);
-}
-syncShortcutToggleUi();
-
-shortcutToggleBtn?.addEventListener('click', () => {
-  shortcutsEnabled = !shortcutsEnabled;
-  try {
-    localStorage.setItem(SHORTCUT_STORAGE_KEY, String(shortcutsEnabled));
-  } catch {}
-  syncShortcutToggleUi();
-});
-
 function flashShortcutKey(keyName) {
   const el = document.querySelector(`.shortcut-hint [data-key="${keyName}"]`);
   if (!el) return;
@@ -1133,35 +1107,39 @@ function flashShortcutKey(keyName) {
 }
 
 window.addEventListener('keydown', event => {
-  if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+  if (event.isComposing) return;
 
-  const navItem = event.target?.closest('.ledger-trigger, .index-links [data-dialog]');
-  if (navItem) {
-    const group = navItem.closest('.work-ledger, .index-links');
-    const items = group
-      ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')]
-      : [];
-    const idx = items.indexOf(navItem);
-    if (idx !== -1 && items.length > 1) {
-      const isHoriz = group.classList.contains('index-links') && innerWidth <= 600;
-      let next = -1;
-      if (event.key === 'ArrowDown' || (isHoriz && event.key === 'ArrowRight')) next = (idx + 1) % items.length;
-      else if (event.key === 'ArrowUp' || (isHoriz && event.key === 'ArrowLeft'))
-        next = (idx - 1 + items.length) % items.length;
-      else if (event.key === 'Home') next = 0;
-      else if (event.key === 'End') next = items.length - 1;
-      if (next !== -1) {
-        event.preventDefault();
-        items[next].focus();
-        return;
+  const noMod = !event.metaKey && !event.ctrlKey && !event.altKey;
+
+  if (noMod) {
+    const navItem = event.target?.closest?.('.ledger-trigger, .index-links [data-dialog]');
+    if (navItem) {
+      const group = navItem.closest('.work-ledger, .index-links');
+      const items = group
+        ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')]
+        : [];
+      const idx = items.indexOf(navItem);
+      if (idx !== -1 && items.length > 1) {
+        const isHoriz = group.classList.contains('index-links') && innerWidth <= 600;
+        let next = -1;
+        if (event.key === 'ArrowDown' || (isHoriz && event.key === 'ArrowRight')) next = (idx + 1) % items.length;
+        else if (event.key === 'ArrowUp' || (isHoriz && event.key === 'ArrowLeft'))
+          next = (idx - 1 + items.length) % items.length;
+        else if (event.key === 'Home') next = 0;
+        else if (event.key === 'End') next = items.length - 1;
+        if (next !== -1) {
+          event.preventDefault();
+          items[next].focus();
+          return;
+        }
       }
     }
   }
 
   // Guard editable form controls BEFORE Escape so Escape inside inputs never closes the inquiry view
-  if (event.target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
 
-  if (event.key === 'Escape') {
+  if (noMod && event.key === 'Escape') {
     if (currentView !== 'index') {
       event.preventDefault();
       flashShortcutKey('escape');
@@ -1171,15 +1149,20 @@ window.addEventListener('keydown', event => {
     return;
   }
 
-  if (!shortcutsEnabled) return;
-  const key = event.key.toLowerCase();
-  const shortcutMap = { w: 'work', c: 'capabilities', a: 'approach', i: 'inquire' };
-  if (shortcutMap[key]) {
-    const targetId = shortcutMap[key];
+  // Modifier-gated global shortcuts (Alt+Shift + physical key code, WCAG 2.2 SC 2.1.4)
+  if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+  const shortcutMap = {
+    KeyW: { target: 'work', key: 'w' },
+    KeyC: { target: 'capabilities', key: 'c' },
+    KeyA: { target: 'approach', key: 'a' },
+    KeyI: { target: 'inquire', key: 'i' }
+  };
+  const match = shortcutMap[event.code];
+  if (match) {
     event.preventDefault();
-    flashShortcutKey(key);
-    dropFromElement(document.querySelector(`.index-links [data-dialog="${targetId}"]`), 0.48);
-    openStage(targetId, true);
+    flashShortcutKey(match.key);
+    dropFromElement(document.querySelector(`.index-links [data-dialog="${match.target}"]`), 0.48);
+    openStage(match.target, true);
   }
 });
 
