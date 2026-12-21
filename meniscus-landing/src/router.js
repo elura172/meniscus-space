@@ -131,6 +131,15 @@ async function readBoundedBodyText(request, maxBytes = MAX_JSON_BYTES) {
 }
 
 async function readJsonBody(request) {
+  const contentType = String(request.headers.get('Content-Type') || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  if (contentType !== 'application/json') {
+    const err = new Error('Content-Type must be application/json.');
+    err.status = 415;
+    throw err;
+  }
   const raw = await readBoundedBodyText(request, MAX_JSON_BYTES);
   if (!raw.trim()) return {};
   try {
@@ -1305,13 +1314,20 @@ export async function handleApiRequest(request, env, ctx = null) {
       });
     }
 
-    // POST /api/matrix/simulate-element -> Practitioner Element reply simulator (strictly authenticated)
+    // POST /api/matrix/simulate-element -> Practitioner Element reply simulator (strictly authenticated & opt-in)
     if (pathname === '/api/matrix/simulate-element' && method === 'POST') {
       const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
       if (limited) return limited;
 
       const auth = await authenticatePractitioner(request, env);
       if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+
+      if (String(env?.ENABLE_ELEMENT_SIMULATOR || '').trim().toLowerCase() !== 'true') {
+        return jsonResponse(
+          { error: 'Element simulator is disabled. Set ENABLE_ELEMENT_SIMULATOR=true to enable it.' },
+          403
+        );
+      }
 
       const body = await readJsonBody(request);
       const rawToken = String(body.token || '').trim();

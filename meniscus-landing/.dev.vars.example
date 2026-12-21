@@ -34,3 +34,5 @@ MATRIX_SANCTUARY_ROOM_ID=!mUghMyBJNAOyYiPINc:matrix.org
 MATRIX_PRACTITIONER_USER_ID=
 MATRIX_CALL_BASE_URL=https://meet.jit.si
 SANCTUARY_PASSCODE=
+# Set to true only when intentionally testing POST /api/matrix/simulate-element locally
+ENABLE_ELEMENT_SIMULATOR=false
