@@ -1537,10 +1537,11 @@ function initSanctuaryNejang(){
       timerStartBtn.textContent = 'Resume 30m warm-up timer';
       announceTimer(`Warm-up timer paused with ${fmtTime(timerSec)} remaining.`);
     } else {
-      const isFresh = timerSec === 30 * 60;
+      const isFresh = timerSec === 30 * 60 || timerSec === 0;
       if(timerSec === 0){
         timerSec = 30 * 60;
         syncTimerFlows(timerSec);
+        if(timerStatus) timerStatus.textContent = '30:00 remaining';
       }
       timerStartBtn.textContent = 'Pause timer';
       announceTimer(isFresh ? '30-minute warm-up timer started.' : `Warm-up timer resumed with ${fmtTime(timerSec)} remaining.`);

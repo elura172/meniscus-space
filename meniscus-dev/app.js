@@ -821,15 +821,22 @@ document.addEventListener('click', async event => {
   if (copyBtn) {
     event.preventDefault();
     const copyStatusEl = document.querySelector('#copy-email-status');
+    const announceCopyStatus = msg => {
+      if (!copyStatusEl) return;
+      copyStatusEl.textContent = '';
+      requestAnimationFrame(() => {
+        copyStatusEl.textContent = msg;
+      });
+    };
     clearTimeout(copyResetTimer);
     try {
       await navigator.clipboard.writeText(STUDIO_CONFIG.defaultContactEmail);
       copyBtn.textContent = 'Copied';
-      if (copyStatusEl) copyStatusEl.textContent = 'Email address copied to clipboard.';
+      announceCopyStatus('Email address copied to clipboard.');
       dropFromElement(copyBtn, 0.45);
     } catch {
       copyBtn.textContent = 'Copy failed';
-      if (copyStatusEl) copyStatusEl.textContent = `Copy failed. Use the mailto link for ${STUDIO_CONFIG.defaultContactEmail}.`;
+      announceCopyStatus(`Copy failed. Use the mailto link for ${STUDIO_CONFIG.defaultContactEmail}.`);
     }
     copyResetTimer = setTimeout(() => {
       copyBtn.textContent = 'Copy';
@@ -918,19 +925,10 @@ document.addEventListener('click', async event => {
   if (event.target.closest('#inq-clear-btn')) {
     event.preventDefault();
     if (nameField) nameField.value = '';
-    if (emailField) {
-      emailField.value = '';
-      emailField.removeAttribute('aria-invalid');
-    }
+    if (emailField) emailField.value = '';
     if (timelineField) timelineField.value = '';
-    if (refUrlField) {
-      refUrlField.value = '';
-      refUrlField.removeAttribute('aria-invalid');
-    }
-    if (noteField) {
-      noteField.value = '';
-      noteField.removeAttribute('aria-invalid');
-    }
+    if (refUrlField) refUrlField.value = '';
+    if (noteField) noteField.value = '';
     selectedScopes.clear();
     document.querySelectorAll('#scope-pill-bar [data-scope]').forEach(p => {
       p.classList.remove('is-selected');
