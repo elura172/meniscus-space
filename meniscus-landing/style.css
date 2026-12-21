@@ -1071,18 +1071,19 @@ textarea[aria-invalid="true"] {
   line-height: 1.382;
   color: var(--ink-mid);
 }
-.note-action:disabled,
-.note-release:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  text-decoration: none;
-}
 .note-release {
   color: var(--ink);
   font-weight: 500;
   text-decoration: underline;
   text-underline-offset: 3.5px;
   text-decoration-thickness: 1px;
+}
+.note-action:disabled,
+.note-release:disabled {
+  opacity: 0.42;
+  color: var(--muted);
+  cursor: default;
+  text-decoration: none;
 }
 .action-sep {
   color: var(--muted);
@@ -1782,7 +1783,14 @@ textarea[aria-invalid="true"] {
 
 .cal-nav-btn:disabled {
   opacity: 0.32;
-  cursor: not-allowed;
+  color: var(--muted);
+  cursor: default;
+}
+
+.cal-sheet.is-loading .cal-days {
+  opacity: 0.45;
+  pointer-events: none;
+  transition: opacity 150ms ease;
 }
 
 .cal-weekdays {
@@ -1833,7 +1841,10 @@ textarea[aria-invalid="true"] {
 }
 
 .cal-day.is-selected,
-.cal-day.is-selected:hover {
+.cal-day.is-available.is-selected:hover,
+.cal-day.is-selected:hover,
+.cal-day.is-selected:focus,
+.cal-day.is-selected:focus-visible {
   background: var(--cerulean);
   border-color: var(--cerulean);
   color: var(--paper);
@@ -1884,6 +1895,47 @@ textarea[aria-invalid="true"] {
   background: var(--cerulean);
   color: var(--paper);
   font-weight: 500;
+}
+
+.slot-recovery {
+  border: 1px solid var(--hairline);
+  padding: var(--space-sm) var(--space-md);
+  background: oklch(0.996 0.004 226 / 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.slot-recovery.is-error {
+  border-color: color-mix(in oklch, var(--el-fire) 38%, var(--hairline));
+}
+
+.slot-recovery-title {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--ink);
+  line-height: 1.4;
+}
+
+.slot-recovery-copy {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.slot-recovery-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  margin-top: var(--space-xs);
+  font-family: var(--mono);
+}
+
+.slot-recovery-actions .note-action {
+  font-family: var(--mono);
+  font-size: var(--text-xs);
 }
 
 .tz-caption {
@@ -2169,7 +2221,7 @@ textarea[aria-invalid="true"] {
     transform: translate3d(calc(var(--seam-u, 0) * 4.2px), 0, 0);
     transition: transform 140ms ease-out;
   }
-  .note-action:hover {
+  .note-action:hover:not(:disabled) {
     color: var(--cerulean);
   }
   .text-link:hover {
@@ -2721,7 +2773,7 @@ number-flow {
 .slot-btn:active,
 .cal-day.is-available:active,
 .swiss-audio-btn:active,
-.note-action:active,
+.note-action:active:not(:disabled),
 .mode-option:active,
 .session-choice:active,
 .specimen-plate:active,
