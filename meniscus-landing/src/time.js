@@ -1,4 +1,6 @@
 const dtfCache = new Map();
+const validTzCache = new Map();
+const MAX_TZ_CACHE_ENTRIES = 256;
 
 function getFormatter(timeZone) {
   let fmt = dtfCache.get(timeZone);
@@ -14,6 +16,10 @@ function getFormatter(timeZone) {
       minute: '2-digit',
       second: '2-digit'
     });
+    if (dtfCache.size >= MAX_TZ_CACHE_ENTRIES) {
+      const oldest = dtfCache.keys().next().value;
+      if (oldest !== undefined) dtfCache.delete(oldest);
+    }
     dtfCache.set(timeZone, fmt);
   }
   return fmt;
@@ -31,12 +37,21 @@ const WEEKDAY_MAP = {
 
 export function isValidTimeZone(tz) {
   if (!tz || typeof tz !== 'string' || tz.length > 64) return false;
+  if (dtfCache.has(tz)) return true;
+  if (validTzCache.has(tz)) return validTzCache.get(tz);
+  let valid = false;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: tz });
-    return true;
+    valid = true;
   } catch {
-    return false;
+    valid = false;
   }
+  if (validTzCache.size >= MAX_TZ_CACHE_ENTRIES) {
+    const oldest = validTzCache.keys().next().value;
+    if (oldest !== undefined) validTzCache.delete(oldest);
+  }
+  validTzCache.set(tz, valid);
+  return valid;
 }
 
 export function getZonedParts(utcMs, timeZone) {

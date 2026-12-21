@@ -8,19 +8,29 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+export function sanitizeHeaderText(str) {
+  return String(str || '')
+    .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+    .trim();
+}
+
 async function dispatchEmail(env, message) {
   const configuredProvider = String(env?.EMAIL_PROVIDER || 'auto').trim().toLowerCase();
-  const fromAddress = String(env?.EMAIL_FROM || 'studio@meniscus.space').trim();
+  const fromAddress = sanitizeHeaderText(env?.EMAIL_FROM || 'studio@meniscus.space');
   const resendKey = String(env?.RESEND_API_KEY || '').trim();
   const hasCfEmailBinding = Boolean(env?.EMAIL && typeof env.EMAIL.send === 'function');
+  const safeSubject = sanitizeHeaderText(message.subject);
+  const safeFromName = sanitizeHeaderText(message.fromName) || STUDIO_CONFIG.studioName;
+  const safeTo = sanitizeHeaderText(message.to);
+  const safeReplyTo = sanitizeHeaderText(message.replyTo || fromAddress);
 
   // 1. Native Cloudflare Email Service Workers Binding
   if ((configuredProvider === 'cloudflare' || configuredProvider === 'auto') && hasCfEmailBinding && fromAddress) {
     const result = await env.EMAIL.send({
-      to: message.to,
-      from: { email: fromAddress, name: message.fromName },
-      replyTo: message.replyTo,
-      subject: message.subject,
+      to: safeTo,
+      from: { email: fromAddress, name: safeFromName },
+      replyTo: safeReplyTo,
+      subject: safeSubject,
       text: message.text,
       html: message.html
     });
@@ -36,10 +46,10 @@ async function dispatchEmail(env, message) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: `${message.fromName} <${fromAddress}>`,
-        to: [message.to],
-        reply_to: message.replyTo,
-        subject: message.subject,
+        from: `${safeFromName} <${fromAddress}>`,
+        to: [safeTo],
+        reply_to: safeReplyTo,
+        subject: safeSubject,
         text: message.text,
         html: message.html
       })
@@ -55,9 +65,9 @@ async function dispatchEmail(env, message) {
   console.info(
     JSON.stringify({
       event: 'meniscus_dev_inquiry_sandbox',
-      to: message.to,
-      replyTo: message.replyTo,
-      subject: message.subject,
+      to: safeTo,
+      replyTo: safeReplyTo,
+      subject: safeSubject,
       preview: message.text.slice(0, 240)
     })
   );
@@ -81,7 +91,7 @@ export async function sendProjectInquiry({
 }) {
   const recipient = String(env?.CONTACT_EMAIL || STUDIO_CONFIG.defaultContactEmail).trim();
   const scopeList = scopes.length > 0 ? scopes.join(' · ') : 'General / Full-Spectrum';
-  const subjectName = senderName || senderEmail;
+  const subjectName = sanitizeHeaderText(senderName || senderEmail) || 'Visitor';
   const receivedIso = new Date().toISOString();
 
   const text = [

@@ -10,14 +10,15 @@ Monorepo for the three Cloudflare Worker sites comprising **meniscus.space**:
 
 ## Common Commands
 
-Run inside any of the three site directories:
+Run inside any of the three site directories (Node 22 LTS via `.nvmrc`):
 
 ```bash
-npm install
+npm ci
 npm run dev     # local development server
-npm run check   # JS syntax validation
+npm run check   # dynamic JS/MJS syntax validation
+npm test        # automated node:test suite
 npm run build   # cf build
-npm run deploy  # cf deploy --prebuilt --mode production
+npm run deploy  # builds fresh then runs cf deploy --prebuilt --mode production
 ```
 
 ## Secrets

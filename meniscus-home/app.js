@@ -26,6 +26,8 @@ let time = 12;
 let lastDraw = 0;
 let lost = false;
 let draw = null;
+let syncViewport = null;
+let copyResetTimer = 0;
 
 const TRAIL_NODES = 6;
 const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
@@ -168,6 +170,7 @@ function resize(paint = true) {
   const scale = Math.min(1, 680 / Math.max(w, h), Math.sqrt(240000 / Math.max(1, w * h)));
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
+  if (syncViewport && !lost) syncViewport();
   if (paint && draw && !lost) draw();
 }
 
@@ -209,9 +212,12 @@ function setup() {
     ])
   );
 
-  draw = () => {
+  syncViewport = () => {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(u.uRes, canvas.width, canvas.height);
+  };
+
+  draw = () => {
     gl.uniform1f(u.uTime, time);
     gl.uniform2fv(u['uTrail[0]'], trail);
     gl.uniform1f(u.uTrailEnergy, trailEnergy);
@@ -244,6 +250,10 @@ function sync() {
   rippleAmp = 0;
   releaseTensionHold(false);
   pointerActive = false;
+  if (reduced.matches) {
+    targetEclipse = 0;
+    delete document.documentElement.dataset.polarity;
+  }
   currentOptics = [...targetOptics];
   currentEclipse = targetEclipse;
   if (draw && !lost) draw();
@@ -345,6 +355,7 @@ ledger?.addEventListener(
 
 function setWingPreview(wing, sourceEl) {
   clearTimeout(polarityLeaveTimer);
+  if (reduced.matches) return;
   if (WING_OPTICS[wing]) targetOptics = [...WING_OPTICS[wing]];
   if (wing === 'dev') {
     if (sourceEl) {
@@ -355,30 +366,19 @@ function setWingPreview(wing, sourceEl) {
     }
     targetEclipse = 1;
     document.documentElement.dataset.polarity = 'dev';
-    if (reduced.matches) {
-      currentEclipse = 1;
-      if (draw && !lost) draw();
-    }
   } else {
     targetEclipse = 0;
     delete document.documentElement.dataset.polarity;
-    if (reduced.matches) {
-      currentEclipse = 0;
-      if (draw && !lost) draw();
-    }
   }
 }
 
 function clearWingPreview() {
   clearTimeout(polarityLeaveTimer);
+  if (reduced.matches) return;
   polarityLeaveTimer = setTimeout(() => {
     targetOptics = [...WING_OPTICS.default];
     targetEclipse = 0;
     delete document.documentElement.dataset.polarity;
-    if (reduced.matches) {
-      currentEclipse = 0;
-      if (draw && !lost) draw();
-    }
   }, 75);
 }
 
@@ -438,22 +438,54 @@ document.addEventListener('click', async e => {
   const copyBtn = e.target.closest('#copy-email-btn');
   if (copyBtn) {
     e.preventDefault();
+    const statusEl = document.querySelector('#copy-email-status');
+    clearTimeout(copyResetTimer);
     try {
       await navigator.clipboard.writeText('hello@meniscus.space');
       copyBtn.textContent = 'Copied';
+      if (statusEl) statusEl.textContent = 'Email address copied to clipboard.';
       triggerCapillaryDrop(e.clientX || innerWidth * 0.4, e.clientY || innerHeight * 0.75, 0.45);
-      setTimeout(() => {
-        copyBtn.textContent = 'Copy';
-      }, 1800);
     } catch {
-      copyBtn.textContent = 'hello@meniscus.space';
+      copyBtn.textContent = 'Copy failed';
+      if (statusEl) statusEl.textContent = 'Copy failed. Use the mailto link for hello@meniscus.space.';
     }
+    copyResetTimer = setTimeout(() => {
+      copyBtn.textContent = 'Copy';
+      if (statusEl) statusEl.textContent = '';
+    }, 1800);
   }
+});
+
+// Persisted opt-in single-key shortcuts (WCAG 2.2 SC 2.1.4)
+const SHORTCUT_STORAGE_KEY = 'meniscus.shortcuts_enabled';
+const shortcutToggleBtn = document.querySelector('#shortcut-toggle-btn');
+const shortcutHintEl = document.querySelector('#shortcut-hint');
+let shortcutsEnabled = false;
+try {
+  shortcutsEnabled = localStorage.getItem(SHORTCUT_STORAGE_KEY) === 'true';
+} catch {}
+
+function syncShortcutToggleUi() {
+  if (shortcutToggleBtn) {
+    shortcutToggleBtn.setAttribute('aria-pressed', String(shortcutsEnabled));
+    shortcutToggleBtn.textContent = shortcutsEnabled ? 'Shortcuts: on' : 'Shortcuts: off';
+  }
+  shortcutHintEl?.classList.toggle('is-disabled', !shortcutsEnabled);
+}
+syncShortcutToggleUi();
+
+shortcutToggleBtn?.addEventListener('click', () => {
+  shortcutsEnabled = !shortcutsEnabled;
+  try {
+    localStorage.setItem(SHORTCUT_STORAGE_KEY, String(shortcutsEnabled));
+  } catch {}
+  syncShortcutToggleUi();
 });
 
 window.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
-  if (e.target?.closest('input, textarea, [contenteditable="true"]')) return;
+  if (e.target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+  if (!shortcutsEnabled) return;
   const k = e.key.toLowerCase();
   if (k === 'a') {
     document.querySelector('.shortcut-hint [data-key="a"]')?.classList.add('is-pressed');

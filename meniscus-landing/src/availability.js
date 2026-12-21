@@ -18,7 +18,7 @@ export async function fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs, 
       AND start_utc < ?2
       AND (
         status = 'confirmed'
-        OR (status = 'pending_payment' AND hold_expires_at IS NOT NULL AND hold_expires_at > ?3)
+        OR (status IN ('pending_payment', 'pending_approval') AND (hold_expires_at IS NULL OR hold_expires_at > ?3))
       )
   `;
   const params = [minIso, maxIso, nowIso];

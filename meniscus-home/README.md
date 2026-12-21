@@ -5,8 +5,10 @@ Minimal personal doorway linking:
 - `https://dev.meniscus.space` — Full-spectrum web engineering, shaders & sovereign systems
 
 ```bash
-npm install
+npm ci
 npm run dev     # http://localhost:4175
+npm run check   # JS/MJS syntax validation
+npm test        # automated unit tests
 npm run build   # cf build
-npm run deploy  # cf deploy --prebuilt --mode production -> meniscus.space
+npm run deploy  # builds fresh then deploys -> meniscus.space
 ```

@@ -23,6 +23,8 @@ let time = 12;
 let lastDraw = 0;
 let lost = false;
 let draw = null;
+let syncViewport = null;
+let copyResetTimer = 0;
 
 const TRAIL_NODES = 6;
 const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
@@ -201,6 +203,7 @@ function resize(paint = true) {
     telemetryEl.textContent = `${canvas.width}×${canvas.height} · ~${kpx}k px · 15–30fps`;
   }
   document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
+  if (syncViewport && !lost) syncViewport();
   if (paint && draw && !lost) draw();
   updateRailIndicators();
 }
@@ -243,9 +246,12 @@ function setup() {
     ])
   );
 
-  draw = () => {
+  syncViewport = () => {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(u.uRes, canvas.width, canvas.height);
+  };
+
+  draw = () => {
     gl.uniform1f(u.uTime, time);
     gl.uniform2fv(u['uTrail[0]'], trail);
     gl.uniform1f(u.uTrailEnergy, trailEnergy);
@@ -555,6 +561,10 @@ function closeStage(viaKeyboard = false) {
 
 // Draft persistence & auto-grow for Project Brief textarea
 const inquiryForm = document.querySelector('#inquiry-form');
+const nameField = document.querySelector('#inq-name');
+const emailField = document.querySelector('#inq-email');
+const timelineField = document.querySelector('#inq-timeline');
+const refUrlField = document.querySelector('#inq-ref-url');
 const noteField = document.querySelector('#inq-message');
 const clearBtn = document.querySelector('#inq-clear-btn');
 const clearSep = document.querySelector('#inq-clear-sep');
@@ -562,12 +572,34 @@ const statusEl = document.querySelector('#inq-status');
 const submitBtn = document.querySelector('#inq-submit-btn');
 const selectedScopes = new Set();
 
+function setFieldError(fieldEl, statusId) {
+  if (!fieldEl) return;
+  fieldEl.setAttribute('aria-invalid', 'true');
+  if (statusId) fieldEl.setAttribute('aria-describedby', statusId);
+}
+
+function clearFieldError(el) {
+  el?.removeAttribute('aria-invalid');
+  el?.removeAttribute('aria-describedby');
+  if (statusEl?.textContent) {
+    statusEl.textContent = '';
+    statusEl.classList.remove('is-error');
+  }
+}
+
 function syncNoteControls() {
-  if (!noteField) return;
-  const hasText = noteField.value.trim().length > 0;
-  if (clearBtn) clearBtn.hidden = !hasText;
-  if (clearSep) clearSep.hidden = !hasText;
-  if (noteField.offsetParent !== null) {
+  const hasBudget = Boolean(document.querySelector('#budget-pill-bar [data-budget].is-selected'));
+  const hasAny =
+    Boolean(nameField?.value.trim()) ||
+    Boolean(emailField?.value.trim()) ||
+    Boolean(timelineField?.value.trim()) ||
+    Boolean(refUrlField?.value.trim()) ||
+    Boolean(noteField?.value.trim()) ||
+    selectedScopes.size > 0 ||
+    hasBudget;
+  if (clearBtn) clearBtn.hidden = !hasAny;
+  if (clearSep) clearSep.hidden = !hasAny;
+  if (noteField && noteField.offsetParent !== null) {
     noteField.style.height = 'auto';
     const sh = noteField.scrollHeight;
     noteField.style.height = `${Math.min(sh, 220)}px`;
@@ -583,6 +615,7 @@ function selectScopePill(scopeId, forceOn = false) {
   else selectedScopes.delete(scopeId);
   pill.classList.toggle('is-selected', next);
   pill.setAttribute('aria-pressed', next ? 'true' : 'false');
+  syncNoteControls();
 }
 
 try {
@@ -593,12 +626,20 @@ try {
   }
 } catch {}
 
+[nameField, timelineField].forEach(el => {
+  el?.addEventListener('input', () => syncNoteControls());
+});
+
+[emailField, refUrlField].forEach(el => {
+  el?.addEventListener('input', () => {
+    clearFieldError(el);
+    syncNoteControls();
+  });
+});
+
 noteField?.addEventListener('input', () => {
+  clearFieldError(noteField);
   syncNoteControls();
-  if (statusEl?.textContent) {
-    statusEl.textContent = '';
-    statusEl.classList.remove('is-error');
-  }
   try {
     sessionStorage.setItem('meniscus.dev.brief', noteField.value);
   } catch {}
@@ -651,8 +692,8 @@ function renderView(id) {
 
   document.title =
     id === 'index'
-      ? 'Meniscus / Dev · Full-spectrum web engineering & interactive systems'
-      : `${titles[id]} · Meniscus / Dev`;
+      ? 'Meniscus / dev · Full-spectrum web engineering & interactive systems'
+      : `${titles[id]} · Meniscus / dev`;
 
   document.querySelectorAll('.index-links [data-dialog]').forEach(link => {
     const active = link.dataset.dialog === id;
@@ -686,7 +727,7 @@ document.addEventListener('click', async event => {
   const skipLink = event.target.closest('.skip-link');
   if (skipLink) {
     event.preventDefault();
-    const target = stageViews[committedView]?.querySelector('h2') || document.querySelector('#stage-main');
+    const target = stageViews[committedView]?.querySelector('h2') || document.querySelector('#surface-epigraph');
     target?.focus({ preventScroll: true });
     return;
   }
@@ -764,11 +805,14 @@ document.addEventListener('click', async event => {
   if (budgetPill) {
     event.preventDefault();
     const wasSelected = budgetPill.classList.contains('is-selected');
-    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach(p => {
+    const pills = [...document.querySelectorAll('#budget-pill-bar [data-budget]')];
+    pills.forEach((p, idx) => {
       const active = !wasSelected && p === budgetPill;
       p.classList.toggle('is-selected', active);
       p.setAttribute('aria-checked', active ? 'true' : 'false');
+      p.tabIndex = active || (wasSelected && idx === 0) ? 0 : -1;
     });
+    syncNoteControls();
     dropFromElement(budgetPill, 0.34);
     return;
   }
@@ -776,16 +820,21 @@ document.addEventListener('click', async event => {
   const copyBtn = event.target.closest('#copy-email-btn');
   if (copyBtn) {
     event.preventDefault();
+    const copyStatusEl = document.querySelector('#copy-email-status');
+    clearTimeout(copyResetTimer);
     try {
       await navigator.clipboard.writeText(STUDIO_CONFIG.defaultContactEmail);
       copyBtn.textContent = 'Copied';
+      if (copyStatusEl) copyStatusEl.textContent = 'Email address copied to clipboard.';
       dropFromElement(copyBtn, 0.45);
-      setTimeout(() => {
-        copyBtn.textContent = 'Copy';
-      }, 1800);
     } catch {
-      copyBtn.textContent = STUDIO_CONFIG.defaultContactEmail;
+      copyBtn.textContent = 'Copy failed';
+      if (copyStatusEl) copyStatusEl.textContent = `Copy failed. Use the mailto link for ${STUDIO_CONFIG.defaultContactEmail}.`;
     }
+    copyResetTimer = setTimeout(() => {
+      copyBtn.textContent = 'Copy';
+      if (copyStatusEl) copyStatusEl.textContent = '';
+    }, 1800);
     return;
   }
 
@@ -866,9 +915,33 @@ document.addEventListener('click', async event => {
     return;
   }
 
-  if (event.target.closest('#inq-clear-btn') && noteField) {
+  if (event.target.closest('#inq-clear-btn')) {
     event.preventDefault();
-    noteField.value = '';
+    if (nameField) nameField.value = '';
+    if (emailField) {
+      emailField.value = '';
+      emailField.removeAttribute('aria-invalid');
+    }
+    if (timelineField) timelineField.value = '';
+    if (refUrlField) {
+      refUrlField.value = '';
+      refUrlField.removeAttribute('aria-invalid');
+    }
+    if (noteField) {
+      noteField.value = '';
+      noteField.removeAttribute('aria-invalid');
+    }
+    selectedScopes.clear();
+    document.querySelectorAll('#scope-pill-bar [data-scope]').forEach(p => {
+      p.classList.remove('is-selected');
+      p.setAttribute('aria-pressed', 'false');
+    });
+    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach((p, idx) => {
+      p.classList.remove('is-selected');
+      p.setAttribute('aria-checked', 'false');
+      p.tabIndex = idx === 0 ? 0 : -1;
+    });
+    [emailField, refUrlField, noteField].forEach(el => clearFieldError(el));
     try {
       sessionStorage.removeItem('meniscus.dev.brief');
     } catch {}
@@ -877,8 +950,31 @@ document.addEventListener('click', async event => {
       statusEl.textContent = '';
       statusEl.classList.remove('is-error');
     }
-    noteField.focus();
+    (nameField || noteField)?.focus();
   }
+});
+
+const budgetGroupEl = document.querySelector('#budget-pill-bar');
+budgetGroupEl?.addEventListener('keydown', event => {
+  const pills = [...budgetGroupEl.querySelectorAll('[role="radio"]')];
+  const idx = pills.indexOf(event.target?.closest('[role="radio"]'));
+  if (idx === -1 || pills.length === 0) return;
+  let next = -1;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (idx + 1) % pills.length;
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (idx - 1 + pills.length) % pills.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = pills.length - 1;
+  if (next === -1) return;
+  event.preventDefault();
+  pills.forEach((p, i) => {
+    const active = i === next;
+    p.classList.toggle('is-selected', active);
+    p.setAttribute('aria-checked', active ? 'true' : 'false');
+    p.tabIndex = active ? 0 : -1;
+  });
+  pills[next].focus();
+  syncNoteControls();
+  dropFromElement(pills[next], 0.34);
 });
 
 // Project brief submission -> POST /api/inquire (Cloudflare Email Service)
@@ -893,24 +989,56 @@ inquiryForm?.addEventListener('submit', async event => {
     document.querySelector('#budget-pill-bar [data-budget].is-selected')?.dataset.budget || '';
 
   const email = emailEl?.value.trim() || '';
+  const referenceUrl = refUrlEl?.value.trim() || '';
   const message = noteField?.value.trim() || '';
 
-  const setStatus = (text, isError = false) => {
+  const setStatus = (text, isError = false, mailtoFallback = false) => {
     if (!statusEl) return;
-    statusEl.textContent = text;
+    statusEl.textContent = '';
     statusEl.classList.toggle('is-error', isError);
+    if (mailtoFallback) {
+      statusEl.append(document.createTextNode(`${text} `));
+      const mailLink = document.createElement('a');
+      mailLink.className = 'text-link';
+      const subject = encodeURIComponent('Project Inquiry · Meniscus / dev');
+      const body = encodeURIComponent(message);
+      mailLink.href = `mailto:${STUDIO_CONFIG.defaultContactEmail}?subject=${subject}&body=${body}`;
+      mailLink.textContent = STUDIO_CONFIG.defaultContactEmail;
+      statusEl.append(mailLink);
+    } else {
+      statusEl.textContent = text;
+    }
   };
 
+  [emailEl, refUrlEl, noteField].forEach(el => clearFieldError(el));
   dropFromElement(submitBtn || inquiryForm, 0.78);
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setFieldError(emailEl, 'inq-status');
     setStatus('Enter a valid email address so I can reply.', true);
     emailEl?.focus();
     return;
   }
 
+  if (referenceUrl) {
+    let validRef = false;
+    try {
+      const parsed = new URL(referenceUrl);
+      validRef = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+    } catch {
+      validRef = false;
+    }
+    if (!validRef) {
+      setFieldError(refUrlEl, 'inq-status');
+      setStatus('Reference URL must start with https:// or http://.', true);
+      refUrlEl?.focus();
+      return;
+    }
+  }
+
   if (message.length < 8) {
-    setStatus('Share a brief sentence or two about your project.', true);
+    setFieldError(noteField, 'inq-status');
+    setStatus('Share a brief sentence or two about your project (at least 8 characters).', true);
     noteField?.focus();
     return;
   }
@@ -928,17 +1056,23 @@ inquiryForm?.addEventListener('submit', async event => {
         scopes: [...selectedScopes],
         timeline: timelineEl?.value.trim() || '',
         budget: selectedBudget,
-        referenceUrl: refUrlEl?.value.trim() || '',
+        referenceUrl,
         message,
         website: websiteEl?.value || ''
       })
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setStatus(data.error || 'Could not send brief right now.', true);
+    if (!res.ok || data.delivered === false) {
+      setStatus(
+        data.error || 'Email delivery is unavailable right now. Your brief is still here — write directly to',
+        true,
+        true
+      );
       return;
     }
 
+    if (nameEl) nameEl.value = '';
+    if (emailEl) emailEl.value = '';
     if (noteField) noteField.value = '';
     if (timelineEl) timelineEl.value = '';
     if (refUrlEl) refUrlEl.value = '';
@@ -947,23 +1081,50 @@ inquiryForm?.addEventListener('submit', async event => {
       p.classList.remove('is-selected');
       p.setAttribute('aria-pressed', 'false');
     });
-    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach(p => {
+    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach((p, idx) => {
       p.classList.remove('is-selected');
       p.setAttribute('aria-checked', 'false');
+      p.tabIndex = idx === 0 ? 0 : -1;
     });
+    [emailField, refUrlField, noteField].forEach(el => clearFieldError(el));
     try {
       sessionStorage.removeItem('meniscus.dev.brief');
     } catch {}
     syncNoteControls();
 
     const ref = data.reference ? ` (${data.reference})` : '';
-    const suffix = data.provider === 'sandbox_log' ? ' · local sandbox log' : ' · replies in 1–2 days';
-    setStatus(`Received${ref}${suffix}`, false);
+    setStatus(`Received${ref} · replies in 1–2 business days`, false);
   } catch {
-    setStatus(`Network paused. Write directly to ${STUDIO_CONFIG.defaultContactEmail}.`, true);
+    setStatus('Network paused. Your brief is intact — write directly to', true, true);
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
+});
+
+// Persisted opt-in single-key shortcuts (WCAG 2.2 SC 2.1.4)
+const SHORTCUT_STORAGE_KEY = 'meniscus.shortcuts_enabled';
+const shortcutToggleBtn = document.querySelector('#shortcut-toggle-btn');
+const shortcutHintEl = document.querySelector('#shortcut-hint');
+let shortcutsEnabled = false;
+try {
+  shortcutsEnabled = localStorage.getItem(SHORTCUT_STORAGE_KEY) === 'true';
+} catch {}
+
+function syncShortcutToggleUi() {
+  if (shortcutToggleBtn) {
+    shortcutToggleBtn.setAttribute('aria-pressed', String(shortcutsEnabled));
+    shortcutToggleBtn.textContent = shortcutsEnabled ? 'Shortcuts: on' : 'Shortcuts: off';
+  }
+  shortcutHintEl?.classList.toggle('is-disabled', !shortcutsEnabled);
+}
+syncShortcutToggleUi();
+
+shortcutToggleBtn?.addEventListener('click', () => {
+  shortcutsEnabled = !shortcutsEnabled;
+  try {
+    localStorage.setItem(SHORTCUT_STORAGE_KEY, String(shortcutsEnabled));
+  } catch {}
+  syncShortcutToggleUi();
 });
 
 function flashShortcutKey(keyName) {
@@ -999,6 +1160,9 @@ window.addEventListener('keydown', event => {
     }
   }
 
+  // Guard editable form controls BEFORE Escape so Escape inside inputs never closes the inquiry view
+  if (event.target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+
   if (event.key === 'Escape') {
     if (currentView !== 'index') {
       event.preventDefault();
@@ -1009,7 +1173,7 @@ window.addEventListener('keydown', event => {
     return;
   }
 
-  if (event.target?.closest('input, textarea, [contenteditable="true"]')) return;
+  if (!shortcutsEnabled) return;
   const key = event.key.toLowerCase();
   const shortcutMap = { w: 'work', c: 'capabilities', a: 'approach', i: 'inquire' };
   if (shortcutMap[key]) {

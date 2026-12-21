@@ -5,11 +5,12 @@ Sibling Cloudflare Worker for full-spectrum web development, interactive shaders
 ## Development
 
 ```bash
-npm install
+npm ci
 npm run dev       # http://localhost:4174 (sandbox email log locally)
-npm run check     # JS syntax validation
+npm run check     # JS/MJS syntax validation
+npm test          # automated unit tests
 npm run build     # cf build (Vite + Cloudflare Worker bundle)
-npm run deploy    # cf deploy --prebuilt --mode production -> dev.meniscus.space
+npm run deploy    # builds fresh then deploys -> dev.meniscus.space
 ```
 
 ## Architecture

@@ -22,6 +22,20 @@ export function createLocalD1(dbPath, migrationSqlPath) {
     } catch {
       // Column already exists
     }
+    try {
+      sqlite.exec(`
+        CREATE INDEX IF NOT EXISTS idx_matrix_messages_pinned
+          ON matrix_messages (thread_id, created_at DESC)
+          WHERE is_pinned = 1 OR msg_type = 'prescription';
+        CREATE TABLE IF NOT EXISTS rate_limits (
+          bucket_key TEXT PRIMARY KEY,
+          window_start INTEGER NOT NULL,
+          count INTEGER NOT NULL
+        );
+      `);
+    } catch {
+      // Already initialized
+    }
   }
 
   function normalizePositionalSql(sql, boundValues) {

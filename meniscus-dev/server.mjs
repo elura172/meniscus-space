@@ -45,24 +45,67 @@ const types = {
   '.ttf': 'font/ttf'
 };
 
-async function bridgeApiRequest(req, res) {
-  const host = req.headers.host || 'localhost:4174';
-  const fullUrl = `http://${host}${req.url || '/'}`;
-  const chunks = [];
-  for await (const chunk of req) {
-    chunks.push(chunk);
+const port = Number(process.env.PORT || 4174);
+const MAX_BRIDGE_BYTES = 32 * 1024;
+
+function getSafeLocalHost(rawHost) {
+  const cleaned = String(rawHost || '').trim().toLowerCase();
+  if (cleaned === `localhost:${port}` || cleaned === `127.0.0.1:${port}`) {
+    return cleaned;
   }
-  const bodyBuffer = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
-  const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && bodyBuffer && bodyBuffer.length > 0;
+  return `127.0.0.1:${port}`;
+}
+
+async function bridgeApiRequest(req, res) {
+  const host = getSafeLocalHost(req.headers.host);
+  const fullUrl = `http://${host}${req.url || '/'}`;
+
+  let bodyBuffer;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const declaredLen = Number(req.headers['content-length']);
+    if (Number.isFinite(declaredLen) && declaredLen > MAX_BRIDGE_BYTES) {
+      res.writeHead(413, {
+        'Content-Type': 'application/json; charset=utf-8',
+        Connection: 'close'
+      });
+      res.end(JSON.stringify({ error: 'Request payload is too large.' }));
+      req.resume();
+      return;
+    }
+
+    const chunks = [];
+    let totalBytes = 0;
+    for await (const chunk of req) {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_BRIDGE_BYTES) {
+        res.writeHead(413, {
+          'Content-Type': 'application/json; charset=utf-8',
+          Connection: 'close'
+        });
+        res.end(JSON.stringify({ error: 'Request payload is too large.' }));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    }
+    if (chunks.length > 0) {
+      bodyBuffer = Buffer.concat(chunks);
+    }
+  }
+
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) {
+    const lk = k.toLowerCase();
+    if (lk === 'cf-connecting-ip' || lk === 'x-local-client-ip') continue;
+    if (Array.isArray(v)) headers.set(k, v.join(', '));
+    else if (typeof v === 'string') headers.set(k, v);
+  }
+  headers.set('x-local-client-ip', req.socket?.remoteAddress || '127.0.0.1');
 
   const webReq = new Request(fullUrl, {
     method: req.method,
-    headers: Object.entries(req.headers).reduce((acc, [k, v]) => {
-      if (Array.isArray(v)) acc.set(k, v.join(', '));
-      else if (typeof v === 'string') acc.set(k, v);
-      return acc;
-    }, new Headers()),
-    body: hasBody ? bodyBuffer : undefined
+    headers,
+    body: bodyBuffer && bodyBuffer.length > 0 ? bodyBuffer : undefined
   });
 
   const env = {
@@ -79,8 +122,6 @@ async function bridgeApiRequest(req, res) {
   res.writeHead(webRes.status, resHeaders);
   res.end(req.method === 'HEAD' ? undefined : Buffer.from(arrayBuf));
 }
-
-const port = Number(process.env.PORT || 4174);
 
 http.createServer(async (req, res) => {
   try {

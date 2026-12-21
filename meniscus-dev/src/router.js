@@ -64,16 +64,22 @@ function generateBriefReference() {
   return code;
 }
 
-function checkRateLimit(request) {
-  const ip =
+function getTrustedClientIp(request) {
+  return (
     request.headers.get('cf-connecting-ip') ||
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    'local';
+    request.headers.get('x-local-client-ip') ||
+    'local'
+  ).trim();
+}
+
+function checkRateLimit(request) {
+  const ip = getTrustedClientIp(request);
   const now = Date.now();
   const recent = (rateBuckets.get(ip) || []).filter(ts => now - ts < RATE_WINDOW_MS);
   if (recent.length >= RATE_MAX_REQUESTS) {
     rateBuckets.set(ip, recent);
-    return false;
+    const retryAfterSec = Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - recent[0])) / 1000));
+    return { ok: false, retryAfterSec };
   }
   recent.push(now);
   rateBuckets.set(ip, recent);
@@ -84,7 +90,17 @@ function checkRateLimit(request) {
       else rateBuckets.set(key, alive);
     }
   }
-  return true;
+  return { ok: true, retryAfterSec: 0 };
+}
+
+function isValidReferenceUrl(raw) {
+  if (!raw) return true;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 const VALID_SCOPES = new Map(STUDIO_CONFIG.scopeOptions.map(opt => [opt.id, opt.label]));
@@ -107,10 +123,12 @@ export async function handleApiRequest(request, env, _ctx) {
   }
 
   if (pathname === '/api/inquire' && request.method === 'POST') {
-    if (!checkRateLimit(request)) {
+    const limitCheck = checkRateLimit(request);
+    if (!limitCheck.ok) {
       return jsonResponse(
         { error: 'Too many notes in a short window. Please email directly or wait a few minutes.' },
-        429
+        429,
+        { 'Retry-After': String(limitCheck.retryAfterSec) }
       );
     }
 
@@ -123,7 +141,7 @@ export async function handleApiRequest(request, env, _ctx) {
 
     // Silent honeypot trap for automated form bots
     if (String(payload?.website || '').trim().length > 0) {
-      return jsonResponse({ ok: true, reference: generateBriefReference(), provider: 'accepted' }, 200);
+      return jsonResponse({ ok: true, reference: generateBriefReference(), delivered: true, provider: 'accepted' }, 200);
     }
 
     const senderName = String(payload?.name || '').trim().slice(0, 120);
@@ -139,6 +157,10 @@ export async function handleApiRequest(request, env, _ctx) {
 
     if (!isValidEmail(senderEmail)) {
       return jsonResponse({ error: 'Please enter a valid email address so I can reply.' }, 400);
+    }
+
+    if (!isValidReferenceUrl(referenceUrl)) {
+      return jsonResponse({ error: 'Reference link must start with https:// or http://.' }, 400);
     }
 
     if (message.length < 8) {
@@ -159,6 +181,19 @@ export async function handleApiRequest(request, env, _ctx) {
         message
       });
 
+      if (!delivery.delivered) {
+        return jsonResponse(
+          {
+            ok: false,
+            delivered: false,
+            reference: referenceCode,
+            provider: delivery.provider,
+            error: `Email delivery is not configured right now. Your brief is still intact — please write directly to ${STUDIO_CONFIG.defaultContactEmail}.`
+          },
+          503
+        );
+      }
+
       return jsonResponse({
         ok: true,
         reference: referenceCode,
@@ -175,6 +210,8 @@ export async function handleApiRequest(request, env, _ctx) {
       );
       return jsonResponse(
         {
+          ok: false,
+          delivered: false,
           error: `Email dispatch paused right now. Please write directly to ${STUDIO_CONFIG.defaultContactEmail}.`
         },
         502

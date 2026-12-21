@@ -21,9 +21,9 @@ CREATE TABLE IF NOT EXISTS bookings (
   intake_intention TEXT NOT NULL,
   intake_care_notes TEXT NOT NULL DEFAULT '',
   agreed_policy_at TEXT NOT NULL,
-  status TEXT NOT NULL CHECK (status IN ('pending_payment', 'confirmed', 'cancelled')),
+  status TEXT NOT NULL CHECK (status IN ('pending_payment', 'pending_approval', 'confirmed', 'cancelled')),
   hold_expires_at TEXT,
-  payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe', 'sandbox')),
+  payment_provider TEXT NOT NULL CHECK (payment_provider IN ('stripe', 'request', 'interac', 'sandbox')),
   payment_intent_id TEXT UNIQUE,
   manage_token_hash TEXT,
   email_delivery_status TEXT NOT NULL DEFAULT 'pending',
@@ -94,6 +94,10 @@ CREATE TABLE IF NOT EXISTS matrix_messages (
 CREATE INDEX IF NOT EXISTS idx_matrix_messages_thread
   ON matrix_messages (thread_id, created_at ASC);
 
+CREATE INDEX IF NOT EXISTS idx_matrix_messages_pinned
+  ON matrix_messages (thread_id, created_at DESC)
+  WHERE is_pinned = 1 OR msg_type = 'prescription';
+
 -- Practitioner Element Commands: !block YYYY-MM-DD / !unblock YYYY-MM-DD
 CREATE TABLE IF NOT EXISTS schedule_overrides (
   date_ymd TEXT PRIMARY KEY,
@@ -101,4 +105,11 @@ CREATE TABLE IF NOT EXISTS schedule_overrides (
   reason TEXT NOT NULL DEFAULT '',
   source_event_id TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
+);
+
+-- Sliding-window API rate limits keyed on SHA-256(salt + routeGroup + trustedIp)
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket_key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL
 );

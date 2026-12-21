@@ -35,9 +35,6 @@ export async function createBookingPaymentIntent({ env, booking, session }) {
   form.set('metadata[session_id]', session.id);
   form.set('metadata[mode]', booking.mode);
   form.set('metadata[start_utc]', booking.startUtc);
-  if (booking.rawManageToken) {
-    form.set('metadata[manage_token]', booking.rawManageToken);
-  }
 
   const res = await fetch(`${STRIPE_API_BASE}/payment_intents`, {
     method: 'POST',

@@ -178,19 +178,23 @@ function expandEventBusy(props, rangeStartMs, rangeEndMs, fallbackTz, out) {
   const rule = parseRrule(rruleProp.value);
   const freq = rule.FREQ?.toUpperCase();
   const interval = Math.max(1, Number(rule.INTERVAL || 1));
-  const maxCount = rule.COUNT ? Number(rule.COUNT) : 730;
+  const maxCount = rule.COUNT ? Number(rule.COUNT) : Infinity;
   const untilInfo = rule.UNTIL ? parseIcsTimestamp(rule.UNTIL, {}, startInfo.tz || fallbackTz) : null;
   const untilMs = untilInfo ? untilInfo.utcMs : rangeEndMs;
   const effectiveEndLimit = Math.min(untilMs, rangeEndMs);
 
-  if (startInfo.utcMs > effectiveEndLimit) return;
+  if (startInfo.utcMs > effectiveEndLimit || effectiveEndLimit + durationMs <= rangeStartMs) return;
 
   const tz = startInfo.tz || fallbackTz;
   const { wall } = startInfo;
+  const targetStartMs = rangeStartMs - durationMs;
 
   if (freq === 'DAILY') {
-    let emitted = 0;
-    for (let step = 0; step < 1000 && emitted < maxCount; step++) {
+    const daysBehind = Math.floor((targetStartMs - startInfo.utcMs) / 86_400_000) - 2;
+    const startStep = daysBehind > 0 ? Math.floor(daysBehind / interval) : 0;
+    if (startStep >= maxCount) return;
+    let emitted = startStep;
+    for (let step = startStep; step < startStep + 1000 && emitted < maxCount; step++) {
       const occStart = zonedDateTimeToUtcMs(
         wall.y,
         wall.m,
@@ -210,16 +214,24 @@ function expandEventBusy(props, rangeStartMs, rangeEndMs, fallbackTz, out) {
       }
     }
   } else if (freq === 'WEEKLY') {
-    const byDays = rule.BYDAY
-      ? rule.BYDAY.split(',')
-          .map(tok => BYDAY_INDEX[tok.trim().slice(-2).toUpperCase()])
-          .filter(v => v !== undefined)
-      : [getZonedParts(startInfo.utcMs, tz).weekday];
-
     const startDow = getZonedParts(startInfo.utcMs, tz).weekday;
-    let emitted = 0;
+    const byDays = rule.BYDAY
+      ? [...new Set(
+          rule.BYDAY.split(',')
+            .map(tok => BYDAY_INDEX[tok.trim().slice(-2).toUpperCase()])
+            .filter(v => v !== undefined)
+        )].sort((a, b) => a - b)
+      : [startDow];
 
-    for (let week = 0; week < 260 && emitted < maxCount; week++) {
+    if (!byDays.length) return;
+
+    const daysBehind = Math.floor((targetStartMs - startInfo.utcMs) / 86_400_000) - 8;
+    const startWeek = daysBehind > 0 ? Math.floor(daysBehind / (interval * 7)) : 0;
+    const week0Count = byDays.filter(dow => dow >= startDow).length;
+    let emitted = startWeek > 0 ? week0Count + (startWeek - 1) * byDays.length : 0;
+    if (emitted >= maxCount) return;
+
+    for (let week = startWeek; week < startWeek + 260 && emitted < maxCount; week++) {
       for (const targetDow of byDays) {
         const dayDelta = week * interval * 7 + (targetDow - startDow);
         const occStart = zonedDateTimeToUtcMs(
@@ -316,7 +328,19 @@ function escapeIcsText(value) {
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\r?\n/g, '\\n');
+    .replace(/\r\n|\r|\n/g, '\\n');
+}
+
+function escapeIcsParamValue(value) {
+  const clean = String(value || '')
+    .replace(/[\x00-\x1f\x7f]+/g, ' ')
+    .replace(/"/g, '')
+    .trim();
+  return `"${clean}"`;
+}
+
+function sanitizeIcsEmail(email) {
+  return String(email || '').replace(/[\r\n\x00-\x1f\x7f\s]+/g, '').trim();
 }
 
 function formatIcsUtc(isoOrDate) {
@@ -392,8 +416,8 @@ export function buildBookingIcs({
     `SUMMARY:${escapeIcsText(summary)}`,
     `LOCATION:${escapeIcsText(locationText)}`,
     `DESCRIPTION:${escapeIcsText(descriptionText)}`,
-    `ORGANIZER;CN=${escapeIcsText(organizerName)}:mailto:${organizerEmail}`,
-    `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE;CN=${escapeIcsText(booking.client_name)}:mailto:${booking.client_email}`,
+    `ORGANIZER;CN=${escapeIcsParamValue(organizerName)}:mailto:${sanitizeIcsEmail(organizerEmail)}`,
+    `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE;CN=${escapeIcsParamValue(booking.client_name)}:mailto:${sanitizeIcsEmail(booking.client_email)}`,
     'END:VEVENT',
     'END:VCALENDAR'
   ];

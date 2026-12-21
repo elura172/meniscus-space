@@ -42,6 +42,33 @@ float vnoise(vec2 p){
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+vec3 vnoiseGrad(vec2 p){
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float a = hash(i);
+  float b = hash(i+vec2(1.0, 0.0));
+  float c = hash(i+vec2(0.0, 1.0));
+  float d = hash(i+vec2(1.0, 1.0));
+  vec2 u = f*f*(3.0 - 2.0*f);
+  vec2 du = 6.0*f*(1.0 - f);
+  float ab = b - a;
+  float ac = c - a;
+  float abcd = a - b - c + d;
+  float val = a + ab*u.x + ac*u.y + abcd*u.x*u.y;
+  vec2 grad = du * vec2(ab + abcd*u.y, ac + abcd*u.x);
+  return vec3(val, grad);
+}
+
+vec3 fbmGrad(vec2 p){
+  vec3 g1 = vnoiseGrad(p);
+  const float lac = PHI + INV_PHI2;
+  vec3 g2 = vnoiseGrad(p * lac + vec2(PHI, INV_PHI));
+  return vec3(
+    g1.x * INV_PHI + g2.x * INV_PHI2,
+    g1.yz * INV_PHI + g2.yz * (INV_PHI2 * lac)
+  );
+}
+
 // Golden-partitioned 2-octave FBM: 0.618 + 0.382 = 1.0, lacunarity = PHI + INV_PHI2
 float fbm(vec2 p){
   float s = vnoise(p) * INV_PHI;
@@ -127,7 +154,11 @@ void main(){
   float body = smoothstep(0.20, 0.70, sw);
   float seams = clamp(causticLines * INV_PHI * uSwell * (0.76 + 0.24 * uOptics.y), 0.0, 1.0);
   float ribbonPhase = pSw.y*23.0 + pSw.x*9.0 + sw*13.0 - drift;
-  float ribbon = pow(max(0.0, 0.5+0.5*sin(ribbonPhase)), 20.0);
+  float rBase = max(0.0, 0.5+0.5*sin(ribbonPhase));
+  float r2 = rBase * rBase;
+  float r4 = r2 * r2;
+  float r8 = r4 * r4;
+  float ribbon = r8 * r8 * r4;
   float ribbonLight = smoothstep(0.382, 0.618, sw);
 
   vec3 pigment = mix(colorMid, colorDeep, body * INV_PHI + seams * INV_PHI2);
@@ -137,11 +168,11 @@ void main(){
   // Fine hairline seam refraction contrast
   col -= colorSeam * seams;
 
-  // Translucent thin-film oil-on-water iridescence with anisotropic shear filaments
+  // Translucent thin-film oil-on-water iridescence with analytical shear gradient
   vec2 pOil = pSw * 0.84 + vec2(-drift * INV_PHI, drift * INV_PHI2) + swWarp * 0.96;
-  float oilThickness = fbm(pOil);
-  float oilNext = fbm(pOil + vec2(0.055, -0.042));
-  float oilShear = clamp(abs(oilThickness - oilNext) * 7.2, 0.0, 1.0);
+  vec3 oilField = fbmGrad(pOil);
+  float oilThickness = oilField.x;
+  float oilShear = clamp(abs(dot(oilField.yz, vec2(0.055, -0.042))) * 7.2, 0.0, 1.0);
   float oilCurl = vnoise(pOil * PHI + vec2(sw * 1.45, -t * 0.024));
 
   // Optical path difference modulated by film shear, viewing parallax, breath, cursor wake & ripple

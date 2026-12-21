@@ -40,6 +40,33 @@ float vnoise(vec2 p){
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
 
+vec3 vnoiseGrad(vec2 p){
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  float a = hash(i);
+  float b = hash(i+vec2(1.0, 0.0));
+  float c = hash(i+vec2(0.0, 1.0));
+  float d = hash(i+vec2(1.0, 1.0));
+  vec2 u = f*f*(3.0 - 2.0*f);
+  vec2 du = 6.0*f*(1.0 - f);
+  float ab = b - a;
+  float ac = c - a;
+  float abcd = a - b - c + d;
+  float val = a + ab*u.x + ac*u.y + abcd*u.x*u.y;
+  vec2 grad = du * vec2(ab + abcd*u.y, ac + abcd*u.x);
+  return vec3(val, grad);
+}
+
+vec3 fbmGrad(vec2 p){
+  vec3 g1 = vnoiseGrad(p);
+  const float lac = PHI + INV_PHI2;
+  vec3 g2 = vnoiseGrad(p * lac + vec2(PHI, INV_PHI));
+  return vec3(
+    g1.x * INV_PHI + g2.x * INV_PHI2,
+    g1.yz * INV_PHI + g2.yz * (INV_PHI2 * lac)
+  );
+}
+
 float fbm(vec2 p){
   float s = vnoise(p) * INV_PHI;
   p = p * (PHI + INV_PHI2) + vec2(PHI, INV_PHI);
@@ -99,11 +126,15 @@ void main(){
 
   float causticLines = pow(max(0.0, 1.0 - abs(vnoise(pSw * 2.618) * 2.0 - 1.0)), 3.3);
 
-  // Radial obsidian eclipse blooming organically from the hovered dev doorway
-  float portalDist = length(rawUV - uPortalOrigin + swWarp * 0.09);
-  float waveFront = uEclipse * 2.85;
-  float eclipseMask = smoothstep(waveFront + 0.30, waveFront - 0.16, portalDist) * smoothstep(0.0, 0.14, uEclipse);
-  float eclipseRim = eclipseMask * (1.0 - eclipseMask) * 4.0;
+  // Radial obsidian eclipse blooming organically from the hovered dev doorway (skipped when uEclipse is 0)
+  float eclipseMask = 0.0;
+  float eclipseRim = 0.0;
+  if(uEclipse > 0.0001){
+    float portalDist = length(rawUV - uPortalOrigin + swWarp * 0.09);
+    float waveFront = uEclipse * 2.85;
+    eclipseMask = smoothstep(waveFront + 0.30, waveFront - 0.16, portalDist) * smoothstep(0.0, 0.14, uEclipse);
+    eclipseRim = eclipseMask * (1.0 - eclipseMask) * 4.0;
+  }
 
   // Air-wing warm pearlescent lift when hovering 01 / air
   float airBloom = clamp((1.0 - uOptics.x) * 2.6, 0.0, 1.0) * (1.0 - eclipseMask);
@@ -115,11 +146,11 @@ void main(){
   float body = smoothstep(0.20, 0.70, sw);
   float seams = clamp(causticLines * INV_PHI * uSwell * 0.84, 0.0, 1.0);
 
-  // Anisotropic oil-on-water thin-film interference field
+  // Anisotropic oil-on-water thin-film interference field (analytical gradient avoids redundant fbm pass)
   vec2 pOil = pSw * 0.84 + vec2(-drift * INV_PHI, drift * INV_PHI2) + swWarp * 0.94;
-  float oilThickness = fbm(pOil);
-  float oilNext = fbm(pOil + vec2(0.055, -0.042));
-  float oilShear = clamp(abs(oilThickness - oilNext) * 7.5, 0.0, 1.0);
+  vec3 oilField = fbmGrad(pOil);
+  float oilThickness = oilField.x;
+  float oilShear = clamp(abs(dot(oilField.yz, vec2(0.055, -0.042))) * 7.5, 0.0, 1.0);
   float oilCurl = vnoise(pOil * PHI + vec2(sw * 1.42, -t * 0.024));
 
   float opd = oilThickness * 2.18 + oilCurl * 0.94 + oilShear * 0.36
@@ -143,37 +174,44 @@ void main(){
     0.84
   );
 
-  // --- Daylight Surface (air. sister threshold) ---
-  const vec3 lightDeep = vec3(0.11, 0.32, 0.62);
-  const vec3 lightMid  = vec3(0.56, 0.71, 0.86);
-  const vec3 lightBase = vec3(0.988, 0.992, 0.997);
-  const vec3 lightSeam = vec3(0.034, 0.040, 0.052);
+  vec3 col = vec3(0.0);
+  vec3 lightOilTint = vec3(0.988, 0.992, 0.997);
 
-  vec3 lightPigment = mix(lightMid, lightDeep, body * INV_PHI + seams * INV_PHI2);
-  float lightDensity = clamp((0.235 - 0.042 * sunPool - 0.025 * airBloom) + 0.205 * body + 0.125 * seams, 0.0, 0.62);
-  vec3 colLight = mix(lightBase, lightPigment, lightDensity);
-  colLight -= lightSeam * seams;
-  vec3 lightOilTint = mix(lightBase, oilSpectrum, 0.72 + 0.08 * airBloom);
-  colLight = mix(colLight, lightOilTint, oilMask * (0.48 + 0.10 * airBloom));
-  colLight += vec3(0.016, 0.018, 0.020) * sunPool * (0.44 + 0.56 * sw);
+  if(eclipseMask < 0.9999){
+    // --- Daylight Surface (air. sister threshold) ---
+    const vec3 lightDeep = vec3(0.11, 0.32, 0.62);
+    const vec3 lightMid  = vec3(0.56, 0.71, 0.86);
+    const vec3 lightBase = vec3(0.988, 0.992, 0.997);
+    const vec3 lightSeam = vec3(0.034, 0.040, 0.052);
 
-  // --- Nocturnal Obsidian Surface (dev. eclipse mirror) ---
-  const vec3 darkBase = vec3(0.036, 0.048, 0.072);
-  const vec3 darkMid  = vec3(0.076, 0.116, 0.190);
-  const vec3 darkDeep = vec3(0.155, 0.285, 0.485);
-  const vec3 darkSeam = vec3(0.052, 0.080, 0.122);
+    vec3 lightPigment = mix(lightMid, lightDeep, body * INV_PHI + seams * INV_PHI2);
+    float lightDensity = clamp((0.235 - 0.042 * sunPool - 0.025 * airBloom) + 0.205 * body + 0.125 * seams, 0.0, 0.62);
+    vec3 colLight = mix(lightBase, lightPigment, lightDensity);
+    colLight -= lightSeam * seams;
+    lightOilTint = mix(lightBase, oilSpectrum, 0.72 + 0.08 * airBloom);
+    colLight = mix(colLight, lightOilTint, oilMask * (0.48 + 0.10 * airBloom));
+    colLight += vec3(0.016, 0.018, 0.020) * sunPool * (0.44 + 0.56 * sw);
+    col = colLight;
+  }
 
-  vec3 darkPigment = mix(darkMid, darkDeep, body * INV_PHI + seams * INV_PHI2);
-  float darkDensity = clamp((0.23 + 0.04 * sunPool) + 0.22 * body + 0.14 * seams, 0.0, 0.62);
-  vec3 colDark = mix(darkBase, darkPigment, darkDensity);
-  colDark += darkSeam * seams;
-  vec3 darkOilTint = mix(vec3(0.046, 0.066, 0.104), oilSpectrum * 0.62, 0.80);
-  colDark = mix(colDark, darkOilTint, oilMask * 0.58);
-  colDark += vec3(0.022, 0.036, 0.058) * sunPool * (0.42 + 0.58 * sw);
+  if(eclipseMask > 0.0001){
+    // --- Nocturnal Obsidian Surface (dev. eclipse mirror) ---
+    const vec3 darkBase = vec3(0.036, 0.048, 0.072);
+    const vec3 darkMid  = vec3(0.076, 0.116, 0.190);
+    const vec3 darkDeep = vec3(0.155, 0.285, 0.485);
+    const vec3 darkSeam = vec3(0.052, 0.080, 0.122);
 
-  // Blend cleanly across the advancing eclipse wave, lighting the iridescent boundary rim
-  vec3 col = mix(colLight, colDark, eclipseMask);
-  col += oilSpectrum * eclipseRim * 0.16;
+    vec3 darkPigment = mix(darkMid, darkDeep, body * INV_PHI + seams * INV_PHI2);
+    float darkDensity = clamp((0.23 + 0.04 * sunPool) + 0.22 * body + 0.14 * seams, 0.0, 0.62);
+    vec3 colDark = mix(darkBase, darkPigment, darkDensity);
+    colDark += darkSeam * seams;
+    vec3 darkOilTint = mix(vec3(0.046, 0.066, 0.104), oilSpectrum * 0.62, 0.80);
+    colDark = mix(colDark, darkOilTint, oilMask * 0.58);
+    colDark += vec3(0.022, 0.036, 0.058) * sunPool * (0.42 + 0.58 * sw);
+
+    col = eclipseMask >= 0.9999 ? colDark : mix(col, colDark, eclipseMask);
+    col += oilSpectrum * eclipseRim * 0.16;
+  }
 
   // Specular highlights along cursor wake, harmonic ripple & sunlit caustics
   float specular = clamp(wakeCrest * 0.18 * uTrailEnergy + rippleCrest * 0.26 + sunPool * seams * 0.16, 0.0, 0.36);

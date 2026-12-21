@@ -3,7 +3,7 @@
  * Edit availability, featured specimens, capabilities, and contact details here.
  */
 export const STUDIO_CONFIG = {
-  studioName: 'Meniscus Dev',
+  studioName: 'Meniscus / dev',
   subtitle: 'Full-spectrum web engineering, interactive shaders & sovereign systems',
   datumLabel: 'dev.meniscus.space · φ 1.618',
   publicSiteUrl: 'https://dev.meniscus.space',

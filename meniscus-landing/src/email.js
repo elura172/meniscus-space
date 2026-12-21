@@ -10,6 +10,27 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+export function sanitizeHeaderText(str) {
+  return String(str || '')
+    .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+    .trim();
+}
+
+export function resolvePublicSettingDetails(mode) {
+  if (mode === 'online') {
+    return {
+      heading: 'Private Online Room',
+      locationLine: 'Private Online Room · Room link shared upon confirmation from hello@meniscus.space',
+      arrivalNote: 'Once your time is confirmed, you will receive your private online room link and gentle preparation notes.'
+    };
+  }
+  return {
+    heading: 'In-Person Studio',
+    locationLine: 'Quiet Studio · Exact street arrival & entry notes shared upon confirmation from hello@meniscus.space',
+    arrivalNote: 'Once your time is confirmed, you will receive the studio address and arrival notes.'
+  };
+}
+
 export function resolvePrivateSettingDetails(env, mode) {
   if (mode === 'online') {
     const roomUrl =
@@ -35,7 +56,10 @@ export function resolvePrivateSettingDetails(env, mode) {
 export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawManageToken = null, method = 'REQUEST' }) {
   const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
   const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
-  const setting = resolvePrivateSettingDetails(env, booking.mode);
+  const isConfirmed = booking?.status === 'confirmed';
+  const setting = isConfirmed
+    ? resolvePrivateSettingDetails(env, booking.mode)
+    : resolvePublicSettingDetails(booking.mode);
   const manageLink = rawManageToken
     ? `${siteOrigin}/#manage?token=${encodeURIComponent(rawManageToken)}`
     : `${siteOrigin}/#booking`;
@@ -74,17 +98,21 @@ export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawMana
 
 async function dispatchSingleEmail(env, message) {
   const configuredProvider = String(env?.EMAIL_PROVIDER || 'auto').trim().toLowerCase();
-  const fromAddress = String(env?.EMAIL_FROM || 'bookings@meniscus.space').trim();
+  const fromAddress = sanitizeHeaderText(env?.EMAIL_FROM || 'bookings@meniscus.space');
   const resendKey = String(env?.RESEND_API_KEY || '').trim();
   const hasCfEmailBinding = Boolean(env?.EMAIL && typeof env.EMAIL.send === 'function');
+  const safeSubject = sanitizeHeaderText(message.subject);
+  const safeFromName = sanitizeHeaderText(message.fromName) || PRACTICE_CONFIG.practiceName;
+  const safeTo = sanitizeHeaderText(message.to);
+  const safeReplyTo = sanitizeHeaderText(message.replyTo || fromAddress);
 
   // 1. Native Cloudflare Email Service Workers Binding (default when bound & EMAIL_FROM is set)
   if ((configuredProvider === 'cloudflare' || configuredProvider === 'auto') && hasCfEmailBinding && fromAddress) {
     const result = await env.EMAIL.send({
-      to: message.to,
-      from: { email: fromAddress, name: message.fromName },
-      replyTo: message.replyTo,
-      subject: message.subject,
+      to: safeTo,
+      from: { email: fromAddress, name: safeFromName },
+      replyTo: safeReplyTo,
+      subject: safeSubject,
       text: message.text,
       html: message.html,
       attachments: message.attachments.map(att => ({
@@ -106,10 +134,10 @@ async function dispatchSingleEmail(env, message) {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        from: `${message.fromName} <${fromAddress}>`,
-        to: [message.to],
-        reply_to: message.replyTo,
-        subject: message.subject,
+        from: `${safeFromName} <${fromAddress}>`,
+        to: [safeTo],
+        reply_to: safeReplyTo,
+        subject: safeSubject,
         text: message.text,
         html: message.html,
         attachments: message.attachments.map(att => ({
@@ -130,8 +158,8 @@ async function dispatchSingleEmail(env, message) {
   console.info(
     JSON.stringify({
       event: 'sandbox_email_simulated',
-      to: message.to,
-      subject: message.subject,
+      to: safeTo,
+      subject: safeSubject,
       attachments: message.attachments.map(a => a.filename)
     })
   );
@@ -166,22 +194,25 @@ export async function sendBookingNotifications({
   const mimeType = `text/calendar; method=${method}; charset=UTF-8`;
   const icsFilename = `meniscus-${booking.reference_code.toLowerCase()}.ics`;
 
-  const isRequestOnly = booking.payment_provider === 'request' || booking.payment_provider === 'interac';
+  const isRequestOnly =
+    booking.status === 'pending_approval' ||
+    booking.payment_provider === 'request' ||
+    booking.payment_provider === 'interac';
   const actionHeading =
     eventKind === 'rescheduled'
       ? 'Session time updated'
       : eventKind === 'cancelled'
         ? 'Session cancelled'
-        : isRequestOnly
+        : booking.status === 'pending_approval'
           ? 'Session time requested'
           : 'Session confirmed';
 
   const requestPaymentNote =
-    isRequestOnly && eventKind === 'confirmed'
-      ? 'Your chosen window is held on the calendar. Expect a brief personal confirmation from hello@meniscus.space with your private room link or studio address and simple payment details (Interac e-Transfer or card link).'
+    booking.status === 'pending_approval' && eventKind !== 'cancelled'
+      ? 'Your chosen window is held pending personal confirmation. Expect a brief note from hello@meniscus.space with your private room link or studio address and simple payment details (Interac e-Transfer in Canada, or card link).'
       : '';
 
-  const clientSubject = `${actionHeading} · ${booking.session_title} (${booking.reference_code})`;
+  const clientSubject = sanitizeHeaderText(`${actionHeading} · ${booking.session_title} (${booking.reference_code})`);
   const clientTextLines = [
     `${PRACTICE_CONFIG.practiceName} · ${actionHeading}`,
     '',
@@ -258,7 +289,9 @@ export async function sendBookingNotifications({
     </div>
   `.trim();
 
-  const practitionerSubject = `[${booking.reference_code}] ${actionHeading}: ${booking.client_name} · ${booking.session_title}`;
+  const practitionerSubject = sanitizeHeaderText(
+    `[${booking.reference_code}] ${actionHeading}: ${booking.client_name} · ${booking.session_title}`
+  );
   const practitionerText = [
     `${actionHeading.toUpperCase()} · ${booking.reference_code}`,
     '',
@@ -348,7 +381,7 @@ export async function sendBookingNotifications({
 
 export async function sendInquiryNotification({ env, senderName, senderEmail, message }) {
   const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
-  const subjectName = senderName || senderEmail || 'Visitor';
+  const subjectName = sanitizeHeaderText(senderName || senderEmail) || 'Visitor';
   const text = [
     `Correspondence via ${PRACTICE_CONFIG.practiceName}`,
     senderName ? `From: ${senderName}` : null,

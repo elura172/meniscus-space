@@ -29,12 +29,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500&family=Martian+Mono:wght@400&display=swap" rel="stylesheet">
 <link rel="modulepreload" href="meniscus-shader.js">
-<link rel="modulepreload" href="practice.config.js">
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
 <body>
-<a class="skip-link" href="#stage-main">Skip to main content</a>
+<a class="skip-link" href="#surface-epigraph">Skip to main content</a>
 <div class="surface-frame" aria-hidden="true"><canvas id="surface"></canvas></div>
 <div class="page">
   <header class="masthead grid">
@@ -49,12 +48,13 @@
         <p class="practice-sub">Breathwork, restorative movement &amp; vocal resonance</p>
       </div>
       <div class="masthead-right">
-        <button type="button" id="horizon-datum" class="horizon-datum" aria-label="Pulse optical surface">
+        <button type="button" id="horizon-datum" class="horizon-datum" aria-describedby="horizon-datum-hint">
           <span class="datum-rule" aria-hidden="true"></span>
           <span class="datum-label">air.meniscus.space · φ 1.618</span>
         </button>
-        <a class="sibling-link" href="https://meniscus.space" rel="noopener">Index ↗</a>
-        <a class="sibling-link" href="https://dev.meniscus.space" rel="noopener">Dev ↗</a>
+        <span id="horizon-datum-hint" class="sr-only">Pulse optical water surface</span>
+        <a class="sibling-link" href="https://meniscus.space">Index →</a>
+        <a class="sibling-link" href="https://dev.meniscus.space">Dev →</a>
       </div>
     </div>
   </header>
@@ -91,7 +91,7 @@
     </div>
 
     <!-- 00 · Open Water Surface Epigraph -->
-    <section id="surface-epigraph" class="surface-epigraph" aria-label="Practice overview">
+    <section id="surface-epigraph" class="surface-epigraph" aria-label="Practice overview" tabindex="-1">
       <h2 class="epigraph-statement">Quiet ground beneath what the body carries.</h2>
       <p class="epigraph-sub">One-to-one breath &amp; gentle joint-clearing movement, vocal resonance, and warm herbal compress restoration — held online and in person by a single practitioner. Nothing here is rushed or performative; we start from where your breath and nervous system actually are.</p>
       <div class="epigraph-footline">
@@ -140,7 +140,7 @@
                     <a class="text-link" href="#booking" data-book-session="ongoing">Request Breath &amp; Movement <span aria-hidden="true">→</span></a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-label="Fig. I lower-belly vessel partition plate">
+                <button type="button" class="specimen-plate" aria-describedby="plate-hint-1">
                   <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <rect x="26" y="10" width="124" height="76" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.8"/>
                     <line x1="102.6" y1="10" x2="102.6" y2="86" stroke="currentColor" stroke-opacity="0.30" stroke-width="0.8"/>
@@ -151,6 +151,7 @@
                   </svg>
                   <span class="plate-caption">Fig. I · Lower-belly vessel partition</span>
                 </button>
+                <span id="plate-hint-1" class="sr-only">Activate to pulse the water surface</span>
               </div>
             </div>
           </div>
@@ -173,7 +174,7 @@
                     <a class="text-link" href="#booking" data-book-session="initial">Request Vocal Resonance <span aria-hidden="true">→</span></a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-label="Fig. II acoustic breath wave plate">
+                <button type="button" class="specimen-plate" aria-describedby="plate-hint-2">
                   <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <line x1="8" y1="48" x2="172" y2="48" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.85" stroke-dasharray="2 3"/>
                     <path class="meniscus-curve" d="M22 30 C 66 56, 114 56, 158 30" stroke="currentColor" stroke-width="0.95"/>
@@ -185,6 +186,7 @@
                   </svg>
                   <span class="plate-caption">Fig. II · Acoustic breath wave</span>
                 </button>
+                <span id="plate-hint-2" class="sr-only">Activate to pulse the water surface</span>
               </div>
             </div>
           </div>
@@ -207,7 +209,7 @@
                     <a class="text-link" href="#booking" data-book-session="immersion">Request Warm Compress restoration <span aria-hidden="true">→</span></a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-label="Fig. III warmth and tidal contour plate">
+                <button type="button" class="specimen-plate" aria-describedby="plate-hint-3">
                   <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <g class="iso-outer">
                       <ellipse cx="96" cy="48" rx="64" ry="32" transform="rotate(-11 96 48)" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
@@ -223,6 +225,7 @@
                   </svg>
                   <span class="plate-caption">Fig. III · Warmth &amp; tidal contour</span>
                 </button>
+                <span id="plate-hint-3" class="sr-only">Activate to pulse the water surface</span>
               </div>
             </div>
           </div>
@@ -231,7 +234,7 @@
 
       <div class="stage-footer stage-footer-split">
         <a class="text-link" href="#sanctuary" data-dialog="sanctuary">Looking for solo home practice? Open Practice Room →</a>
-        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">→</span></a>
       </div>
     </section>
 
@@ -260,7 +263,7 @@
                     <a class="text-link" href="#sessions" data-dialog="sessions">Explore 1:1 breath, sound &amp; warmth sessions <span aria-hidden="true">→</span></a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-label="Fig. IV Central axis and lateral breath pathways plate">
+                <button type="button" class="specimen-plate" aria-describedby="plate-hint-4">
                   <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <line x1="90" y1="10" x2="90" y2="86" stroke="var(--el-space)" stroke-width="1.15"/>
                     <path class="meniscus-curve" d="M68 14 C 52 36, 52 60, 84 82" stroke="var(--el-water)" stroke-width="0.9"/>
@@ -271,6 +274,7 @@
                   </svg>
                   <span class="plate-caption">Fig. IV · Central axis &amp; lateral pathways</span>
                 </button>
+                <span id="plate-hint-4" class="sr-only">Activate to pulse the water surface</span>
               </div>
             </div>
           </div>
@@ -290,7 +294,7 @@
                 <div class="specimen-copy">
                   <p class="ledger-desc">Work weaves <strong>twenty-four gentle joint-clearing movements</strong>, soft lower-belly <strong>vessel breath retention</strong>, structured <strong>vocal resonance</strong>, and <strong>warm spiced-oil herbal compresses</strong> for deep nervous-system decompression. The forms are taught in plain, accessible language while honoring their roots in traditional Tibetan healing yoga (<em>Né-Jang</em>, <em>Bumpachen</em>, and <em>Hor-mé</em>) in the lineage of Dr. Nida Chenagtsang.</p>
                 </div>
-                <button type="button" class="specimen-plate" aria-label="Fig. V Five elements resonance balance plate">
+                <button type="button" class="specimen-plate" aria-describedby="plate-hint-5">
                   <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <circle cx="90" cy="48" r="32" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.8" stroke-dasharray="2 3"/>
                     <circle cx="90" cy="48" r="14" stroke="var(--el-space)" stroke-opacity="0.55" stroke-width="0.85"/>
@@ -304,6 +308,7 @@
                   </svg>
                   <span class="plate-caption">Fig. V · Five-element balance diagram</span>
                 </button>
+                <span id="plate-hint-5" class="sr-only">Activate to pulse the water surface</span>
               </div>
             </div>
           </div>
@@ -326,7 +331,7 @@
                     <a class="text-link" href="#booking" data-dialog="booking">Open 1:1 booking calendar <span aria-hidden="true">→</span></a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-label="Fig. VI Warm compress locus plate">
+                <button type="button" class="specimen-plate" aria-describedby="plate-hint-6">
                   <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                     <g class="iso-outer">
                       <circle cx="94" cy="48" r="30" stroke="var(--el-earth)" stroke-opacity="0.34" stroke-width="0.8"/>
@@ -342,6 +347,7 @@
                   </svg>
                   <span class="plate-caption">Fig. VI · Warm compress focal ring</span>
                 </button>
+                <span id="plate-hint-6" class="sr-only">Activate to pulse the water surface</span>
               </div>
             </div>
           </div>
@@ -350,7 +356,7 @@
 
       <div class="stage-footer stage-footer-split">
         <span class="lineage-whisper">Forms adapted into plain language from traditional Tibetan healing yoga (Dr. Nida Chenagtsang lineage).</span>
-        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">→</span></a>
       </div>
     </section>
 
@@ -379,7 +385,7 @@
                   <div class="receipt-ledger" id="manage-summary-grid"></div>
                   <div class="ledger-footer-bar receipt-actions">
                     <div class="brief-actions">
-                      <a class="note-action note-release" id="manage-ics-link" href="#booking">Download .ics calendar invite</a>
+                      <button type="button" class="note-action note-release" id="manage-ics-link">Download calendar invite</button>
                       <span class="action-sep" id="manage-resched-sep" aria-hidden="true">·</span>
                       <button type="button" class="note-action" id="manage-open-resched-btn">Choose a new time</button>
                       <span class="action-sep" id="manage-print-sep" aria-hidden="true" hidden>·</span>
@@ -400,7 +406,7 @@
                         <div class="cal-weekdays" aria-hidden="true">
                           <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
                         </div>
-                        <div class="cal-days" id="manage-cal-days" role="grid" aria-label="Available reschedule dates"></div>
+                        <div class="cal-days" id="manage-cal-days" role="group" aria-label="Available reschedule dates"></div>
                       </div>
                       <div class="slot-sheet">
                         <p class="slot-date-heading" id="manage-slot-heading">Select a highlighted date</p>
@@ -421,9 +427,9 @@
                     <div class="matrix-shell-header">
                       <span class="matrix-badge" id="manage-matrix-badge">Practice Thread · Bridged</span>
                       <div class="brief-actions">
-                        <a class="note-action note-release" id="manage-audio-room-link" href="https://meet.jit.si/meniscus-private-sanctuary#config.startWithVideoMuted=true&amp;config.startAudioOnly=true" target="_blank" rel="noopener">Audio Room ↗</a>
+                        <a class="note-action note-release" id="manage-audio-room-link" href="https://meet.jit.si/meniscus-private-sanctuary#config.startWithVideoMuted=true&amp;config.startAudioOnly=true" target="_blank" rel="noopener noreferrer">Audio Room ↗</a>
                         <span class="action-sep" aria-hidden="true">·</span>
-                        <a class="note-action" id="manage-video-room-link" href="https://meet.jit.si/meniscus-private-sanctuary" target="_blank" rel="noopener">Video Room ↗</a>
+                        <a class="note-action" id="manage-video-room-link" href="https://meet.jit.si/meniscus-private-sanctuary" target="_blank" rel="noopener noreferrer">Video Room ↗</a>
                         <span class="action-sep" aria-hidden="true">·</span>
                         <button type="button" class="note-action" id="manage-refresh-thread-btn">Sync</button>
                       </div>
@@ -439,14 +445,17 @@
                       <div class="matrix-message-feed" id="manage-matrix-feed" role="log" aria-live="polite"></div>
 
                       <form class="matrix-compose-form" id="manage-matrix-form" novalidate>
+                        <label class="sr-only" for="manage-matrix-input">Write a note or reflection to your practitioner</label>
                         <input type="text" id="manage-matrix-input" class="matrix-compose-input" placeholder="Write a note or reflection to your practitioner..." required>
                         <button type="submit" class="note-action note-release">Send</button>
                       </form>
+                      <span class="form-status" id="manage-matrix-status" role="status" aria-live="polite"></span>
                     </div>
 
                     <div class="matrix-id-bar">
-                      <span class="matrix-id-status" id="manage-matrix-id-status">Optional: connect your Element ID</span>
+                      <span class="matrix-id-status" id="manage-matrix-id-status" role="status" aria-live="polite">Optional: connect your Element ID</span>
                       <div class="matrix-id-form">
+                        <label class="sr-only" for="manage-matrix-id-input">Element Matrix user ID</label>
                         <input type="text" id="manage-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
                         <button type="button" class="note-action" id="manage-connect-matrix-btn">Connect</button>
                       </div>
@@ -473,7 +482,7 @@
                 <!-- Hairline Step Breadcrumb -->
                 <ol class="booking-steps" id="booking-stepper" aria-label="Booking progress">
                   <li class="is-current" data-step-item="1">
-                    <button type="button" class="step-btn" data-goto-step="1">
+                    <button type="button" class="step-btn" data-goto-step="1" aria-current="step">
                       <span class="step-num">I</span><span>Session</span>
                     </button>
                   </li>
@@ -495,13 +504,13 @@
                 </ol>
 
                 <!-- Step I: Session & Setting -->
-                <div class="booking-step-pane" id="bstep-1">
+                <div class="booking-step-pane" id="bstep-1" tabindex="-1">
                   <div class="mode-selector" role="radiogroup" aria-label="Session setting">
-                    <button type="button" class="mode-option is-selected" role="radio" aria-checked="true" data-select-mode="online">
+                    <button type="button" class="mode-option is-selected" role="radio" aria-checked="true" tabindex="0" data-select-mode="online">
                       <span class="mode-name">Online</span>
                       <span class="mode-meta">Private room · Breath, vocal tone &amp; guided compress</span>
                     </button>
-                    <button type="button" class="mode-option" role="radio" aria-checked="false" data-select-mode="in_person">
+                    <button type="button" class="mode-option" role="radio" aria-checked="false" tabindex="-1" data-select-mode="in_person">
                       <span class="mode-name">In-person</span>
                       <span class="mode-meta">Quiet studio · Direct session &amp; warm herbal compress</span>
                     </button>
@@ -509,19 +518,19 @@
                   <p class="privacy-whisper" id="mode-privacy-note">Standing private room link (plus simple instructions if preparing a warm herbal compress at home) is shared upon confirmation.</p>
 
                   <div class="session-choice-list" id="session-choice-list" role="radiogroup" aria-label="Session offering">
-                    <button type="button" class="session-choice is-selected" role="radio" aria-checked="true" data-select-session="ongoing">
+                    <button type="button" class="session-choice is-selected" role="radio" aria-checked="true" tabindex="0" data-select-session="ongoing">
                       <span class="choice-idx">01</span>
                       <span class="choice-title">Breath &amp; Movement</span>
                       <span class="choice-duration">75 min</span>
                       <span class="choice-price">$165 CAD</span>
                     </button>
-                    <button type="button" class="session-choice" role="radio" aria-checked="false" data-select-session="initial">
+                    <button type="button" class="session-choice" role="radio" aria-checked="false" tabindex="-1" data-select-session="initial">
                       <span class="choice-idx">02</span>
                       <span class="choice-title">Vocal Resonance &amp; Settling</span>
                       <span class="choice-duration">60 min</span>
                       <span class="choice-price">$140 CAD</span>
                     </button>
-                    <button type="button" class="session-choice" role="radio" aria-checked="false" data-select-session="immersion">
+                    <button type="button" class="session-choice" role="radio" aria-checked="false" tabindex="-1" data-select-session="immersion">
                       <span class="choice-idx">03</span>
                       <span class="choice-title">Warm Compress &amp; Deep Restoration</span>
                       <span class="choice-duration">90 min</span>
@@ -536,7 +545,7 @@
                 </div>
 
                 <!-- Step II: Custom Meniscus Hairline Calendar & Time Picker -->
-                <div class="booking-step-pane" id="bstep-2" hidden>
+                <div class="booking-step-pane" id="bstep-2" tabindex="-1" hidden>
                   <div class="calendar-split">
                     <div class="cal-sheet">
                       <div class="cal-header">
@@ -547,7 +556,7 @@
                       <div class="cal-weekdays" aria-hidden="true">
                         <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
                       </div>
-                      <div class="cal-days" id="cal-days-grid" role="grid" aria-label="Available dates"></div>
+                      <div class="cal-days" id="cal-days-grid" role="group" aria-label="Available dates"></div>
                     </div>
 
                     <div class="slot-sheet">
@@ -568,21 +577,21 @@
                 </div>
 
                 <!-- Step III: Distilled Cotton-Paper Intake -->
-                <div class="booking-step-pane" id="bstep-3" hidden>
+                <div class="booking-step-pane" id="bstep-3" tabindex="-1" hidden>
                   <p class="selection-ribbon" id="intake-selection-ribbon"></p>
 
                   <form class="intake-form" id="intake-form" novalidate>
                     <div class="field-trio">
                       <label class="cotton-field">
-                        <span class="field-label">Your name</span>
+                        <span class="field-label">Your name <span class="optional-tag">(required)</span></span>
                         <input type="text" id="intake-name" name="name" autocomplete="name" required placeholder="Full or preferred name">
                       </label>
                       <label class="cotton-field">
-                        <span class="field-label">Email address</span>
-                        <input type="email" id="intake-email" name="email" autocomplete="email" required placeholder="For confirmation &amp; .ics">
+                        <span class="field-label">Email address <span class="optional-tag">(required)</span></span>
+                        <input type="email" id="intake-email" name="email" autocomplete="email" required placeholder="For confirmation &amp; calendar invite">
                       </label>
                       <label class="cotton-field">
-                        <span class="field-label">Phone / Signal <span class="optional-tag">(opt)</span></span>
+                        <span class="field-label">Phone / Signal <span class="optional-tag">(optional)</span></span>
                         <input type="tel" id="intake-phone" name="phone" autocomplete="tel" placeholder="+1 ...">
                       </label>
                     </div>
@@ -593,22 +602,22 @@
                         <span class="optional-tag">(optional)</span>
                       </span>
                       <div class="nejang-element-bar" id="intake-humor-bar" role="group" aria-label="Somatic focus">
-                        <button type="button" class="nejang-pill" data-nejang-element="wind" data-intake-tag="Air / Nervous System (sleep, restlessness, racing mind)">Air · Restlessness &amp; Sleep</button>
-                        <button type="button" class="nejang-pill" data-nejang-element="fire" data-intake-tag="Heat / Tension (inflammation, intensity, upper-body heat)">Heat · Intensity &amp; Tension</button>
-                        <button type="button" class="nejang-pill" data-nejang-element="water" data-intake-tag="Heaviness / Cold (sluggish circulation, fatigue, stagnation)">Cold · Heaviness &amp; Fatigue</button>
-                        <button type="button" class="nejang-pill" data-nejang-element="space" data-intake-tag="Recovery / Grounding (burnout, grief, shock, life transition)">Recovery · Burnout &amp; Grief</button>
+                        <button type="button" class="nejang-pill" data-nejang-element="wind" data-intake-tag="Air / Nervous System (sleep, restlessness, racing mind)" aria-pressed="false">Air · Restlessness &amp; Sleep</button>
+                        <button type="button" class="nejang-pill" data-nejang-element="fire" data-intake-tag="Heat / Tension (inflammation, intensity, upper-body heat)" aria-pressed="false">Heat · Intensity &amp; Tension</button>
+                        <button type="button" class="nejang-pill" data-nejang-element="water" data-intake-tag="Heaviness / Cold (sluggish circulation, fatigue, stagnation)" aria-pressed="false">Cold · Heaviness &amp; Fatigue</button>
+                        <button type="button" class="nejang-pill" data-nejang-element="space" data-intake-tag="Recovery / Grounding (burnout, grief, shock, life transition)" aria-pressed="false">Recovery · Burnout &amp; Grief</button>
                       </div>
                     </div>
 
                     <label class="cotton-field">
-                      <span class="field-label">Intention &amp; Care Notes <span class="optional-tag">(include any warm-oil / spice sensitivities)</span></span>
-                      <textarea id="intake-intention" rows="2" required placeholder="Share what is asking for care in your body or breath, plus any sensitivities (nutmeg, cumin, sesame) or pacing notes..."></textarea>
+                      <span class="field-label" id="intake-intention-label">Intention &amp; Care Notes <span class="optional-tag">(required · min 4 chars)</span></span>
+                      <textarea id="intake-intention" rows="2" minlength="4" required placeholder="Share what is asking for care in your body or breath, plus any pacing or accessibility notes..."></textarea>
                     </label>
 
                     <label class="policy-check">
                       <input type="checkbox" id="intake-policy" required>
                       <span class="check-mark" aria-hidden="true"></span>
-                      <span class="policy-copy">I understand breathwork, vocal resonance &amp; warm-compress sessions are integrative complementary care and agree to the 24-hour rescheduling boundary.</span>
+                      <span class="policy-copy">I understand breathwork, vocal resonance &amp; warm-compress sessions are integrative complementary care and agree to the 24-hour rescheduling boundary <span class="optional-tag">(required)</span>.</span>
                     </label>
 
                     <div class="ledger-footer-bar">
@@ -623,13 +632,17 @@
                 </div>
 
                 <!-- Step IV: Request-to-Book Confirmation or Inline Stripe Payment Element -->
-                <div class="booking-step-pane" id="bstep-4" hidden>
+                <div class="booking-step-pane" id="bstep-4" tabindex="-1" hidden>
                   <div id="payment-checkout-wrap">
                     <p class="selection-ribbon" id="payment-selection-ribbon"></p>
+                    <p class="hold-countdown-bar" id="hold-countdown-bar" hidden>
+                      <span id="hold-countdown-text">Time slot held · 15:00 remaining</span>
+                      <button type="button" class="note-action note-release" id="hold-expired-reselect-btn" hidden>Select a new time →</button>
+                    </p>
 
                     <div id="payment-method-bar" class="nejang-element-bar" role="radiogroup" aria-label="Payment method" style="margin-bottom:var(--space-md);" hidden>
-                      <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" data-pay-method="stripe" data-nejang-element="water">Card / Apple Pay</button>
-                      <button type="button" class="nejang-pill" role="radio" aria-checked="false" data-pay-method="interac" data-nejang-element="earth">Request &amp; pay via e-Transfer</button>
+                      <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" tabindex="0" data-pay-method="stripe" data-nejang-element="water">Card / Apple Pay</button>
+                      <button type="button" class="nejang-pill" role="radio" aria-checked="false" tabindex="-1" data-pay-method="interac" data-nejang-element="earth">Request &amp; pay via Interac e-Transfer (Canada)</button>
                     </div>
 
                     <div id="stripe-element-shell" class="payment-shell" hidden>
@@ -638,7 +651,7 @@
 
                     <div id="sandbox-payment-shell" class="sandbox-notice" hidden>
                       <p class="sandbox-kicker">Time Slot Held · Request to Book</p>
-                      <p class="sandbox-desc">Your chosen window is temporarily held on the calendar. Submit below to request this session and download a tentative <code>.ics</code> calendar invite. You’ll receive a brief personal confirmation from <strong>hello@meniscus.space</strong> with your private room link or studio address and simple payment details (Interac e-Transfer or card link).</p>
+                      <p class="sandbox-desc">Your chosen window is temporarily held on the calendar. Submit below to send your session request and download a tentative calendar invite. You’ll receive a brief personal confirmation from <strong>hello@meniscus.space</strong> with your private room link or studio address and simple payment details (Interac e-Transfer in Canada or card link).</p>
                     </div>
 
                     <div class="ledger-footer-bar">
@@ -654,13 +667,13 @@
                   <!-- Confirmed Request / Receipt -->
                   <div id="booking-confirmed-wrap" hidden>
                     <p class="confirmed-kicker" id="confirmed-kicker">Time Requested</p>
-                    <h4 class="confirmed-heading" id="confirmed-heading">Your requested time is held.</h4>
+                    <h4 class="confirmed-heading" id="confirmed-heading" tabindex="-1">Your requested time is held.</h4>
                     <div class="receipt-ledger" id="confirmed-receipt-grid"></div>
                     <div class="ledger-footer-bar receipt-actions">
                       <div class="brief-actions">
                         <a class="note-action note-release" id="confirmed-manage-link" href="#booking">View or reschedule reservation →</a>
-                        <span class="action-sep" aria-hidden="true">·</span>
-                        <a class="note-action" id="confirmed-ics-link" href="#booking">Download .ics calendar invite</a>
+                        <span class="action-sep" id="confirmed-ics-sep" aria-hidden="true">·</span>
+                        <button type="button" class="note-action" id="confirmed-ics-link">Download calendar invite</button>
                         <span class="action-sep" aria-hidden="true">·</span>
                         <button type="button" class="note-action" id="book-another-btn">New request</button>
                       </div>
@@ -694,9 +707,9 @@
                     <input type="email" id="brief-email" autocomplete="email" placeholder="Where to write back">
                   </label>
                 </div>
-                <label class="brief-field">
-                  <span class="sr-only">Write a question, greeting, or note</span>
-                  <textarea id="brief-note" rows="2" placeholder="Ask a question about sessions, accessibility, or timing..."></textarea>
+                <label class="cotton-field brief-field">
+                  <span class="field-label">Message <span class="optional-tag">(required · min 3 chars)</span></span>
+                  <textarea id="brief-note" rows="2" minlength="3" required placeholder="Ask a question about sessions, accessibility, or timing..."></textarea>
                 </label>
                 <div class="ledger-footer-bar">
                   <div class="brief-actions">
@@ -723,14 +736,17 @@
                 <div class="matrix-feed-section">
                   <div class="matrix-message-feed" id="inquiry-matrix-feed" role="log" aria-live="polite"></div>
                   <form class="matrix-compose-form" id="inquiry-matrix-form" novalidate>
+                    <label class="sr-only" for="inquiry-matrix-input">Reply to correspondence thread</label>
                     <input type="text" id="inquiry-matrix-input" class="matrix-compose-input" placeholder="Reply to this thread..." required>
                     <button type="submit" class="note-action note-release">Send reply</button>
                   </form>
+                  <span class="form-status" id="inquiry-matrix-status" role="status" aria-live="polite"></span>
                 </div>
 
                 <div class="matrix-id-bar">
-                  <span class="matrix-id-status" id="inquiry-matrix-id-status">Optional: connect your Element ID</span>
+                  <span class="matrix-id-status" id="inquiry-matrix-id-status" role="status" aria-live="polite">Optional: connect your Element ID</span>
                   <div class="matrix-id-form">
+                    <label class="sr-only" for="inquiry-matrix-id-input">Element Matrix user ID</label>
                     <input type="text" id="inquiry-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
                     <button type="button" class="note-action" id="inquiry-connect-matrix-btn">Connect</button>
                   </div>
@@ -743,7 +759,7 @@
 
       <div class="stage-footer stage-footer-split">
         <span class="lineage-whisper">Or write directly anytime to <a class="text-link" href="mailto:hello@meniscus.space">hello@meniscus.space</a>.</span>
-        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">→</span></a>
       </div>
     </section>
 
@@ -784,9 +800,9 @@
                   </div>
 
                   <div class="nejang-element-bar" id="waitlist-mode-bar" role="radiogroup" aria-label="Preferred group format">
-                    <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" data-waitlist-mode="Either (Online or In-person)" data-nejang-element="space">Either</button>
-                    <button type="button" class="nejang-pill" role="radio" aria-checked="false" data-waitlist-mode="Online circle" data-nejang-element="water">Online circle</button>
-                    <button type="button" class="nejang-pill" role="radio" aria-checked="false" data-waitlist-mode="In-person studio" data-nejang-element="earth">In-person studio</button>
+                    <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" tabindex="0" data-waitlist-mode="Either (Online or In-person)" data-nejang-element="space">Either</button>
+                    <button type="button" class="nejang-pill" role="radio" aria-checked="false" tabindex="-1" data-waitlist-mode="Online circle" data-nejang-element="water">Online circle</button>
+                    <button type="button" class="nejang-pill" role="radio" aria-checked="false" tabindex="-1" data-waitlist-mode="In-person studio" data-nejang-element="earth">In-person studio</button>
                   </div>
 
                   <div class="ledger-footer-bar" style="margin-top:var(--space-xs); padding-bottom:var(--space-xs);">
@@ -851,6 +867,7 @@
                     <button type="button" class="note-action" id="nejang-timer-reset">Reset</button>
                   </div>
                   <span class="form-status" id="nejang-timer-status">30:00 remaining</span>
+                  <span class="sr-only" id="nejang-timer-live" role="status" aria-live="polite"></span>
                 </div>
               </div>
             </div>
@@ -863,7 +880,7 @@
             <span class="ledger-idx">03</span>
             <span class="ledger-title">The Twenty-Four Movements (Né-Jang)</span>
             <span class="ledger-domain">Gentle Seated Sequence · Plain English &amp; Traditional Notes</span>
-            <span class="ledger-year"><number-flow id="nejang-abodes-count-flow">10 Movements</number-flow></span>
+            <span class="ledger-year"><number-flow id="nejang-abodes-count-flow">24 Movements</number-flow></span>
             <span class="ledger-toggle-icon" aria-hidden="true">+</span>
           </button>
           <div class="ledger-drawer" id="sanctuary-panel-3" role="region" aria-labelledby="sanctuary-trig-3">
@@ -871,14 +888,18 @@
               <div class="drawer-stack">
                 <div class="nejang-filter-bar">
                   <div class="nejang-element-bar" role="group" aria-label="Filter 24 movements">
-                    <button type="button" class="nejang-pill is-selected" data-nejang-group="head">Head, Neck &amp; Senses (1–9, 14)</button>
-                    <button type="button" class="nejang-pill" data-nejang-group="torso">Shoulders, Chest &amp; Core (10–16)</button>
-                    <button type="button" class="nejang-pill" data-nejang-group="lower">Hips, Legs &amp; Whole Body (17–24)</button>
-                    <button type="button" class="nejang-pill" data-nejang-group="all">All 24</button>
+                    <button type="button" class="nejang-pill is-selected" data-nejang-group="head" aria-pressed="true">Head, Neck &amp; Senses (1–9, 14)</button>
+                    <button type="button" class="nejang-pill" data-nejang-group="torso" aria-pressed="false">Shoulders, Chest &amp; Core (10–16)</button>
+                    <button type="button" class="nejang-pill" data-nejang-group="lower" aria-pressed="false">Hips, Legs &amp; Whole Body (17–24)</button>
+                    <button type="button" class="nejang-pill" data-nejang-group="all" aria-pressed="false">All 24</button>
                   </div>
-                  <button type="button" class="note-action" id="nejang-toggle-tibetan" style="font-size:var(--text-xs);">
-                    Show traditional root notes
-                  </button>
+                  <div class="brief-actions">
+                    <span class="lineage-whisper" id="nejang-filter-count" aria-live="polite">Showing 10 of 24</span>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action" id="nejang-toggle-tibetan" aria-pressed="false" style="font-size:var(--text-xs);">
+                      Show traditional root notes
+                    </button>
+                  </div>
                 </div>
 
                 <div class="nejang-abodes-ledger" id="nejang-abodes-ledger"></div>
@@ -934,7 +955,7 @@
 
       <div class="stage-footer stage-footer-split">
         <span class="lineage-whisper">Forms adapted into plain language from traditional Tibetan healing yoga (Dr. Nida Chenagtsang lineage).</span>
-        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">↗</span></a>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">→</span></a>
       </div>
     </section>
   </main>
@@ -942,24 +963,25 @@
   <footer class="colophon grid">
     <p class="copyright">© 2026 Meniscus · air.meniscus.space</p>
     <div class="colophon-meta">
-      <a class="sibling-link" href="https://meniscus.space" rel="noopener">meniscus.space</a>
-      <a class="sibling-link" href="https://dev.meniscus.space" rel="noopener">dev.meniscus.space</a>
-      <p class="shortcut-hint" aria-hidden="true">
-        <span data-key="s">S</span> · <span data-key="p">P</span> · <span data-key="b">B</span> · <span data-key="n">N</span> · <span data-key="r">R</span> · <span data-key="escape">Esc</span>
+      <a class="sibling-link" href="https://meniscus.space">meniscus.space →</a>
+      <a class="sibling-link" href="https://dev.meniscus.space">dev.meniscus.space →</a>
+      <button type="button" class="note-action shortcut-toggle" id="shortcut-toggle-btn" aria-pressed="false">Shortcuts: off</button>
+      <p class="shortcut-hint is-disabled" id="shortcut-hint" aria-hidden="true">
+        <span data-key="s">S</span> sessions · <span data-key="p">P</span> approach · <span data-key="b">B</span> booking · <span data-key="n">N</span> practice · <span data-key="r">R</span> breathe · <span data-key="escape">Esc</span>
       </p>
     </div>
   </footer>
 </div>
 
 <!-- Frameless Somatic Breath Pacer Overlay (4s Inhale · 2s Vessel Hold · 6s Exhale) -->
-<aside id="breath-overlay" class="breath-overlay" role="region" aria-label="Guided 4-2-6 breath pacer" hidden>
+<aside id="breath-overlay" class="breath-overlay" role="dialog" aria-modal="true" aria-label="Guided 4-2-6 breath pacer" tabindex="-1" hidden>
   <div class="breath-vessel" id="breath-vessel">
     <svg class="breath-ring-svg" viewBox="0 0 220 220" aria-hidden="true">
       <circle class="breath-ring-outer" cx="110" cy="110" r="98" fill="none" stroke="currentColor" stroke-opacity="0.20" stroke-width="0.9" stroke-dasharray="2 4"/>
       <circle class="breath-ring-live" id="breath-ring-live" cx="110" cy="110" r="64" fill="none" stroke="currentColor" stroke-width="1.05"/>
     </svg>
     <div class="breath-readout">
-      <span class="breath-phase" id="breath-phase-label">Inhale</span>
+      <span class="breath-phase" id="breath-phase-label" aria-live="polite" aria-atomic="true">Inhale</span>
       <span class="breath-count" id="breath-count-label">4</span>
     </div>
   </div>

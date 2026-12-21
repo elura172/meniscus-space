@@ -33,7 +33,7 @@
 <script src="app.js" type="module"></script>
 </head>
 <body>
-<a class="skip-link" href="#stage-main">Skip to main content</a>
+<a class="skip-link" href="#portal-stage">Skip to main content</a>
 <div class="surface-frame" aria-hidden="true"><canvas id="surface"></canvas></div>
 
 <div class="page">
@@ -48,10 +48,11 @@
         <p class="practice">Meniscus</p>
         <p class="practice-sub">Independent practice · Breath, movement &amp; web engineering</p>
       </div>
-      <button type="button" id="horizon-datum" class="horizon-datum" aria-label="Pulse water surface">
+      <button type="button" id="horizon-datum" class="horizon-datum" aria-describedby="horizon-datum-hint">
         <span class="datum-rule" aria-hidden="true"></span>
         <span class="datum-label">meniscus.space · φ 1.618</span>
       </button>
+      <span id="horizon-datum-hint" class="sr-only">Pulse water surface</span>
     </div>
   </header>
 
@@ -61,12 +62,12 @@
         <a href="https://air.meniscus.space" data-wing-nav="air">
           <span class="nav-idx">01</span>
           <span>air</span>
-          <span class="nav-arrow" aria-hidden="true">↗</span>
+          <span class="nav-arrow" aria-hidden="true">→</span>
         </a>
         <a href="https://dev.meniscus.space" data-wing-nav="dev">
           <span class="nav-idx">02</span>
           <span>dev</span>
-          <span class="nav-arrow" aria-hidden="true">↗</span>
+          <span class="nav-arrow" aria-hidden="true">→</span>
         </a>
       </nav>
 
@@ -76,42 +77,47 @@
       </aside>
     </div>
 
-    <section class="portal-stage" aria-label="Meniscus doorways">
+    <section class="portal-stage" id="portal-stage" tabindex="-1" aria-label="Meniscus doorways">
       <p class="portal-kicker">00 / Threshold</p>
       <h2 class="portal-statement">Two surfaces, one practice.</h2>
       <p class="portal-sub">
         <em>mēniskos</em> — the quiet curve where air meets water. One independent practice, tended by one pair of hands across two rooms: somatic breath, movement &amp; vocal resonance on one side, and full-spectrum web engineering on the other. Different materials, same attention to what holds.
       </p>
 
-      <div class="doorway-ledger" id="doorway-ledger" role="list">
-        <a class="doorway-row" href="https://air.meniscus.space" data-wing="air" role="listitem">
-          <span class="doorway-idx">01</span>
-          <span class="doorway-title">
-            <span class="doorway-name"><span class="polarity-dot polarity-air" aria-hidden="true"></span>Meniscus / air</span>
-            <span class="doorway-host">air.meniscus.space</span>
-          </span>
-          <span class="doorway-desc">
-            One-to-one breath &amp; restorative movement, vocal resonance, warm herbal compress care, and a calm self-guided practice room.
-          </span>
-          <span class="doorway-enter" aria-hidden="true">Enter ↗</span>
-        </a>
+      <ul class="doorway-ledger" id="doorway-ledger">
+        <li>
+          <a class="doorway-row" href="https://air.meniscus.space" data-wing="air">
+            <span class="doorway-idx">01</span>
+            <span class="doorway-title">
+              <span class="doorway-name"><span class="polarity-dot polarity-air" aria-hidden="true"></span>Meniscus / air</span>
+              <span class="doorway-host">air.meniscus.space</span>
+            </span>
+            <span class="doorway-desc">
+              One-to-one breath &amp; restorative movement, vocal resonance, warm herbal compress care, and a calm self-guided practice room.
+            </span>
+            <span class="doorway-enter" aria-hidden="true">Enter →</span>
+          </a>
+        </li>
 
-        <a class="doorway-row" href="https://dev.meniscus.space" data-wing="dev" role="listitem">
-          <span class="doorway-idx">02</span>
-          <span class="doorway-title">
-            <span class="doorway-name"><span class="polarity-dot polarity-dev" aria-hidden="true"></span>Meniscus / dev</span>
-            <span class="doorway-host">dev.meniscus.space</span>
-          </span>
-          <span class="doorway-desc">
-            Full-spectrum web engineering, custom WebGL shaders, Cloudflare edge apps, Next.js &amp; Rust systems, and bespoke studio &amp; artist sites.
-          </span>
-          <span class="doorway-enter" aria-hidden="true">Enter ↗</span>
-        </a>
-      </div>
+        <li>
+          <a class="doorway-row" href="https://dev.meniscus.space" data-wing="dev">
+            <span class="doorway-idx">02</span>
+            <span class="doorway-title">
+              <span class="doorway-name"><span class="polarity-dot polarity-dev" aria-hidden="true"></span>Meniscus / dev</span>
+              <span class="doorway-host">dev.meniscus.space</span>
+            </span>
+            <span class="doorway-desc">
+              Full-spectrum web engineering, custom WebGL shaders, Cloudflare edge apps, Next.js &amp; Rust systems, and bespoke studio &amp; artist sites.
+            </span>
+            <span class="doorway-enter" aria-hidden="true">Enter →</span>
+          </a>
+        </li>
+      </ul>
 
       <div class="portal-footline">
         <a class="text-link" href="mailto:hello@meniscus.space">hello@meniscus.space</a>
         <button type="button" class="note-action" id="copy-email-btn">Copy</button>
+        <span class="sr-only" id="copy-email-status" role="status" aria-live="polite"></span>
       </div>
     </section>
   </main>
@@ -119,7 +125,8 @@
   <footer class="colophon grid">
     <p class="copyright">© 2026 Meniscus</p>
     <div class="colophon-meta">
-      <p class="shortcut-hint" aria-hidden="true">
+      <button type="button" class="note-action shortcut-toggle" id="shortcut-toggle-btn" aria-pressed="false">Shortcuts: off</button>
+      <p class="shortcut-hint is-disabled" id="shortcut-hint" aria-hidden="true">
         <span data-key="a">A</span> air · <span data-key="d">D</span> dev
       </p>
     </div>

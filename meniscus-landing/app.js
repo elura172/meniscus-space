@@ -14,6 +14,133 @@ function updateNumberFlow(el, numValue, { prefix = '', suffix = '', format = und
   }
 }
 
+function setFieldError(fieldEl, statusId) {
+  if (!fieldEl) return;
+  fieldEl.setAttribute('aria-invalid', 'true');
+  if (statusId) fieldEl.setAttribute('aria-describedby', statusId);
+}
+
+function clearFieldError(fieldEl) {
+  if (!fieldEl) return;
+  fieldEl.removeAttribute('aria-invalid');
+  fieldEl.removeAttribute('aria-describedby');
+}
+
+function syncRadioGroup(groupEl, activeEl) {
+  if (!groupEl) return;
+  const radios = [...groupEl.querySelectorAll('[role="radio"]')];
+  if (radios.length === 0) return;
+  const fallbackFirst = !activeEl || !radios.includes(activeEl);
+  radios.forEach((btn, idx) => {
+    const active = btn === activeEl;
+    btn.classList.toggle('is-selected', active);
+    btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    btn.tabIndex = active || (fallbackFirst && idx === 0) ? 0 : -1;
+  });
+}
+
+function initRadioGroup(groupEl, onSelect) {
+  if (!groupEl) return;
+  const radios = [...groupEl.querySelectorAll('[role="radio"]')];
+  if (radios.length === 0) return;
+  const current = radios.find(r => r.getAttribute('aria-checked') === 'true' || r.classList.contains('is-selected')) || radios[0];
+  syncRadioGroup(groupEl, current);
+
+  radios.forEach(btn => {
+    btn.addEventListener('click', () => {
+      syncRadioGroup(groupEl, btn);
+      onSelect(btn);
+    });
+  });
+
+  groupEl.addEventListener('keydown', event => {
+    const target = event.target?.closest('[role="radio"]');
+    const idx = radios.indexOf(target);
+    if (idx === -1) return;
+    let next = -1;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (idx + 1) % radios.length;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (idx - 1 + radios.length) % radios.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = radios.length - 1;
+    if (next === -1) return;
+    event.preventDefault();
+    syncRadioGroup(groupEl, radios[next]);
+    radios[next].focus();
+    onSelect(radios[next]);
+  });
+}
+
+async function downloadAuthenticatedIcs(token, refCode, statusEl) {
+  if (!token) {
+    if (statusEl) statusEl.textContent = 'Check your confirmation email for your calendar invite.';
+    return;
+  }
+  try {
+    const res = await fetch('/api/bookings/ics', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (!res.ok) {
+      if (statusEl) statusEl.textContent = 'Could not download calendar invite.';
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `meniscus-${refCode || 'session'}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch {
+    if (statusEl) statusEl.textContent = 'Could not reach booking service for calendar invite.';
+  }
+}
+
+const AVAILABILITY_CACHE_TTL_MS = 60_000;
+const availabilityCache = new Map();
+function clearAvailabilityCache() {
+  availabilityCache.clear();
+}
+
+const SHORTCUTS_STORAGE_KEY = 'meniscus.shortcuts_enabled';
+let shortcutsEnabled = false;
+try {
+  shortcutsEnabled = localStorage.getItem(SHORTCUTS_STORAGE_KEY) === 'true';
+} catch {}
+
+function syncShortcutUi() {
+  const toggleBtn = document.querySelector('#shortcut-toggle-btn');
+  const hintEl = document.querySelector('#shortcut-hint');
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-pressed', shortcutsEnabled ? 'true' : 'false');
+    toggleBtn.textContent = shortcutsEnabled ? 'Shortcuts: on' : 'Shortcuts: off';
+  }
+  if (hintEl) {
+    hintEl.classList.toggle('is-disabled', !shortcutsEnabled);
+  }
+}
+syncShortcutUi();
+
+let lazyLoadBookingConfig = null;
+let lazyLoadSavedInquiry = null;
+let lazyLoadSanctuary = null;
+let bookingViewInitialized = false;
+let sanctuaryViewInitialized = false;
+
+function ensureBookingDataLoaded() {
+  if (bookingViewInitialized) return;
+  bookingViewInitialized = true;
+  lazyLoadBookingConfig?.();
+  lazyLoadSavedInquiry?.();
+}
+
+function ensureSanctuaryDataLoaded() {
+  if (sanctuaryViewInitialized) return;
+  sanctuaryViewInitialized = true;
+  lazyLoadSanctuary?.();
+}
+
 const PHI = 1.618034;
 const INV_PHI = 0.618034;
 const INV_PHI2 = 0.381966;
@@ -31,7 +158,7 @@ const canvas = document.querySelector('#surface');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
 
-let raf = 0, time = 12, lastDraw = 0, lost = false, draw = null;
+let raf = 0, time = 12, lastDraw = 0, lost = false, draw = null, syncViewport = null;
 
 const TRAIL_NODES = 6;
 const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
@@ -62,6 +189,8 @@ let breathBlend = 0;
 let breathPhaseVal = 0.5;
 let lastBreathStage = '';
 let lastBreathCycle = 0;
+let breathIntervalId = 0;
+let breathReturnFocus = null;
 
 // Pure Web Audio API Harmonic Resonator (Five Vocal Resonance Tones + Soft Singing Bowl)
 let audioCtx = null;
@@ -74,7 +203,7 @@ const TONE_RESONATORS = {
 };
 
 function ensureAudioContext(){
-  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const Ctx = window.AudioContext;
   if(!Ctx) return null;
   if(!audioCtx) audioCtx = new Ctx();
   if(audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
@@ -175,6 +304,53 @@ function paintStaticIfReduced(){
   if(reduced.matches && draw && !lost) draw();
 }
 
+function updateBreathReadout(now){
+  const elapsedSec = Math.max(0, (now - breathStartMs) / 1000);
+  const cycleSec = 12.0;
+  const cycleNum = Math.floor(elapsedSec / cycleSec) + 1;
+  const tIn = elapsedSec % cycleSec;
+  let stage = 'Inhale';
+  let remaining = 4;
+  if(tIn < 4.0){
+    stage = 'Inhale';
+    remaining = Math.ceil(4.0 - tIn);
+    breathPhaseVal = 0.5 - 0.5 * Math.cos((tIn / 4.0) * Math.PI);
+  } else if(tIn < 6.0){
+    stage = 'Hold softly';
+    remaining = Math.ceil(6.0 - tIn);
+    breathPhaseVal = 1.0;
+  } else {
+    stage = 'Exhale';
+    remaining = Math.ceil(12.0 - tIn);
+    breathPhaseVal = 0.5 + 0.5 * Math.cos(((tIn - 6.0) / 6.0) * Math.PI);
+  }
+  const ringEl = document.querySelector('#breath-ring-live');
+  if(ringEl){
+    if(reduced.matches){
+      ringEl.style.transform = '';
+    } else {
+      const sc = 0.72 + breathPhaseVal * 0.62;
+      ringEl.style.transform = `scale(${sc.toFixed(4)})`;
+    }
+  }
+  const phaseEl = document.querySelector('#breath-phase-label');
+  const countEl = document.querySelector('#breath-count-label');
+  const cycleEl = document.querySelector('#breath-cycle-label');
+  if(phaseEl && phaseEl.textContent !== stage) phaseEl.textContent = stage;
+  if(countEl && countEl.textContent !== String(remaining)) countEl.textContent = String(remaining);
+  if(cycleEl && lastBreathCycle !== cycleNum){
+    lastBreathCycle = cycleNum;
+    cycleEl.textContent = `Breath ${cycleNum} · 4 · 2 · 6`;
+  }
+  if(lastBreathStage !== stage){
+    lastBreathStage = stage;
+    if(breathSoundEnabled){
+      const toneKey = stage === 'Inhale' ? 'earth' : stage === 'Hold softly' ? 'wind' : 'water';
+      playResonantTone(toneKey, { peakGain: 0.048, duration: 3.6 });
+    }
+  }
+}
+
 // Single VSync-locked requestAnimationFrame loop with clean cadence divider (30fps active / 15fps ambient)
 function loop(now){
   if(reduced.matches || document.hidden || lost || !draw) return;
@@ -244,46 +420,7 @@ function loop(now){
   breathBlend += (breathTargetBlend - breathBlend) * Math.min(1, dt * 3.0);
   if(breathBlend < 0.002) breathBlend = 0;
   if(breathActive){
-    const elapsedSec = Math.max(0, (now - breathStartMs) / 1000);
-    const cycleSec = 12.0;
-    const cycleNum = Math.floor(elapsedSec / cycleSec) + 1;
-    const tIn = elapsedSec % cycleSec;
-    let stage = 'Inhale';
-    let remaining = 4;
-    if(tIn < 4.0){
-      stage = 'Inhale';
-      remaining = Math.ceil(4.0 - tIn);
-      breathPhaseVal = 0.5 - 0.5 * Math.cos((tIn / 4.0) * Math.PI);
-    } else if(tIn < 6.0){
-      stage = 'Hold softly';
-      remaining = Math.ceil(6.0 - tIn);
-      breathPhaseVal = 1.0;
-    } else {
-      stage = 'Exhale';
-      remaining = Math.ceil(12.0 - tIn);
-      breathPhaseVal = 0.5 + 0.5 * Math.cos(((tIn - 6.0) / 6.0) * Math.PI);
-    }
-    const ringEl = document.querySelector('#breath-ring-live');
-    if(ringEl){
-      const sc = 0.72 + breathPhaseVal * 0.62;
-      ringEl.style.transform = `scale(${sc.toFixed(4)})`;
-    }
-    const phaseEl = document.querySelector('#breath-phase-label');
-    const countEl = document.querySelector('#breath-count-label');
-    const cycleEl = document.querySelector('#breath-cycle-label');
-    if(phaseEl && phaseEl.textContent !== stage) phaseEl.textContent = stage;
-    if(countEl && countEl.textContent !== String(remaining)) countEl.textContent = String(remaining);
-    if(cycleEl && lastBreathCycle !== cycleNum){
-      lastBreathCycle = cycleNum;
-      cycleEl.textContent = `Breath ${cycleNum} · 4 · 2 · 6`;
-    }
-    if(lastBreathStage !== stage){
-      lastBreathStage = stage;
-      if(breathSoundEnabled){
-        const toneKey = stage === 'Inhale' ? 'earth' : stage === 'Hold softly' ? 'wind' : 'water';
-        playResonantTone(toneKey, { peakGain: 0.048, duration: 3.6 });
-      }
-    }
+    updateBreathReadout(now);
   }
 
   draw();
@@ -303,6 +440,7 @@ function resize(paint = true){
   const scale = Math.min(1, 680 / Math.max(w, h), Math.sqrt(240000 / (w * h)));
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
+  if(syncViewport && !lost) syncViewport();
   document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
   if(paint && draw && !lost) draw();
   syncRailLock();
@@ -344,9 +482,13 @@ function setup(){
     'uRes', 'uTime', 'uTrail[0]', 'uTrailEnergy', 'uSwell', 'uRipple', 'uOptics', 'uBreath'
   ].map(n => [n, gl.getUniformLocation(program, n)]));
 
-  draw = () => {
+  syncViewport = () => {
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.uniform2f(u.uRes, canvas.width, canvas.height);
+  };
+  syncViewport();
+
+  draw = () => {
     gl.uniform1f(u.uTime, time);
     gl.uniform2fv(u['uTrail[0]'], trail);
     gl.uniform1f(u.uTrailEnergy, trailEnergy);
@@ -477,17 +619,17 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
 
 const titles = {
   sessions: 'Sessions',
-  practice: 'Practice',
+  practice: 'Approach',
   booking: 'Booking',
   sanctuary: 'Practice Room',
   work: 'Sessions',
-  about: 'Practice',
+  about: 'Approach',
   contact: 'Booking'
 };
 const stageViews = {
-  sessions: document.querySelector('#sessions-view') || document.querySelector('#work-view'),
-  practice: document.querySelector('#practice-view') || document.querySelector('#about-view'),
-  booking: document.querySelector('#booking-view') || document.querySelector('#contact-view'),
+  sessions: document.querySelector('#sessions-view'),
+  practice: document.querySelector('#practice-view'),
+  booking: document.querySelector('#booking-view'),
   sanctuary: document.querySelector('#sanctuary-view')
 };
 let currentView = 'index';
@@ -642,7 +784,11 @@ try {
 
 noteField?.addEventListener('input', () => {
   syncNoteControls();
-  if(briefStatus && briefStatus.textContent) briefStatus.textContent = '';
+  clearFieldError(noteField);
+  if(briefStatus && briefStatus.textContent){
+    briefStatus.textContent = '';
+    briefStatus.classList.remove('is-error');
+  }
   try { sessionStorage.setItem('meniscus.note', noteField.value); } catch {}
 });
 
@@ -674,7 +820,7 @@ function applyViewCommit(id){
     if(section) section.hidden = (key !== id);
   });
   document.body.classList.toggle('has-stage', isStage);
-  if(id === 'contact') syncNoteControls();
+  if(id === 'booking') syncNoteControls();
   syncRailLock();
 
   if(didChange && hasBooted){
@@ -692,6 +838,8 @@ function renderView(id){
 
   // Immediate 0ms chrome, title, rail filament & fluid swell response
   syncStageTide();
+  if(id === 'booking') ensureBookingDataLoaded();
+  if(id === 'sanctuary') ensureSanctuaryDataLoaded();
 
   document.title = id === 'index'
     ? 'Meniscus / air · Breathwork, restorative movement & vocal resonance'
@@ -718,28 +866,56 @@ function renderView(id){
 function setBreathPacer(open){
   const overlay = document.querySelector('#breath-overlay');
   const toggleBtn = document.querySelector('#breath-toggle-btn');
-  breathActive = Boolean(open);
+  const pageEl = document.querySelector('.page');
+  const skipEl = document.querySelector('.skip-link');
+  const nextActive = Boolean(open);
+  if(nextActive === breathActive) return;
+
+  breathActive = nextActive;
   document.body.classList.toggle('is-breathing', breathActive);
   if(overlay) overlay.hidden = !breathActive;
+  if(pageEl) pageEl.inert = breathActive;
+  if(skipEl) skipEl.inert = breathActive;
   if(toggleBtn) toggleBtn.setAttribute('aria-pressed', breathActive ? 'true' : 'false');
+
+  clearInterval(breathIntervalId);
+  breathIntervalId = 0;
+
   if(breathActive){
+    breathReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : toggleBtn;
     breathStartMs = performance.now();
     lastBreathStage = '';
     lastBreathCycle = 0;
     targetSwell = PHI;
     triggerCapillaryDrop(innerWidth * 0.5, innerHeight * 0.5, 0.65);
+    updateBreathReadout(breathStartMs);
     if(reduced.matches){
-      const phaseEl = document.querySelector('#breath-phase-label');
-      const countEl = document.querySelector('#breath-count-label');
-      if(phaseEl) phaseEl.textContent = '4 · 2 · 6';
-      if(countEl) countEl.textContent = '—';
+      breathIntervalId = setInterval(() => {
+        if(breathActive) updateBreathReadout(performance.now());
+      }, 250);
     }
+    requestAnimationFrame(() => {
+      (document.querySelector('#breath-close-btn') || overlay)?.focus({ preventScroll: true });
+    });
   } else {
     syncStageTide();
+    const returnEl = breathReturnFocus && document.contains(breathReturnFocus) ? breathReturnFocus : toggleBtn;
+    breathReturnFocus = null;
+    requestAnimationFrame(() => returnEl?.focus({ preventScroll: true }));
   }
 }
 
 document.addEventListener('click', event => {
+  const shortcutToggle = event.target.closest('#shortcut-toggle-btn');
+  if(shortcutToggle){
+    event.preventDefault();
+    shortcutsEnabled = !shortcutsEnabled;
+    try { localStorage.setItem(SHORTCUTS_STORAGE_KEY, String(shortcutsEnabled)); } catch {}
+    syncShortcutUi();
+    dropFromElement(shortcutToggle, 0.34);
+    return;
+  }
+
   const breathToggle = event.target.closest('#breath-toggle-btn');
   if(breathToggle){
     event.preventDefault();
@@ -751,7 +927,6 @@ document.addEventListener('click', event => {
   if(breathClose){
     event.preventDefault();
     setBreathPacer(false);
-    document.querySelector('#breath-toggle-btn')?.focus({ preventScroll: true });
     return;
   }
 
@@ -785,7 +960,7 @@ document.addEventListener('click', event => {
   const skipLink = event.target.closest('.skip-link');
   if(skipLink){
     event.preventDefault();
-    const target = stageViews[committedView]?.querySelector('h2') || document.querySelector('#stage-main');
+    const target = stageViews[committedView]?.querySelector('h2') || document.querySelector('#surface-epigraph');
     target?.focus({ preventScroll: true });
     return;
   }
@@ -890,9 +1065,13 @@ document.addEventListener('click', event => {
   if(clearBtn && noteField){
     event.preventDefault();
     noteField.value = '';
+    clearFieldError(noteField);
     try { sessionStorage.removeItem('meniscus.note'); } catch {}
     syncNoteControls();
-    if(briefStatus) briefStatus.textContent = '';
+    if(briefStatus){
+      briefStatus.textContent = '';
+      briefStatus.classList.remove('is-error');
+    }
     noteField.focus();
     return;
   }
@@ -908,18 +1087,24 @@ document.addEventListener('submit', async event => {
   const emailEl = form.querySelector('#brief-email');
   const note = noteField?.value.trim() || '';
 
+  clearFieldError(noteField);
   dropFromElement(btn || form, 0.82);
 
   if(!note || note.length < 3){
-    noteField?.focus();
+    setFieldError(noteField, 'brief-status');
     if(briefStatus){
-      briefStatus.textContent = 'Write a few words first.';
-      setTimeout(() => { if(briefStatus.textContent === 'Write a few words first.') briefStatus.textContent = ''; }, 2400);
+      briefStatus.classList.add('is-error');
+      briefStatus.textContent = 'Write at least 3 characters first.';
     }
+    noteField?.focus();
     return;
   }
 
-  if(briefStatus) briefStatus.textContent = 'Sending note...';
+  if(btn) btn.disabled = true;
+  if(briefStatus){
+    briefStatus.classList.remove('is-error');
+    briefStatus.textContent = 'Sending note...';
+  }
   try {
     const res = await fetch('/api/inquiries', {
       method: 'POST',
@@ -932,10 +1117,14 @@ document.addEventListener('submit', async event => {
     });
     const data = await res.json();
     if(!res.ok){
-      if(briefStatus) briefStatus.textContent = data.error || 'Could not send note.';
+      if(briefStatus){
+        briefStatus.classList.add('is-error');
+        briefStatus.textContent = data.error || 'Could not send note.';
+      }
       return;
     }
     if(noteField) noteField.value = '';
+    clearFieldError(noteField);
     try {
       sessionStorage.removeItem('meniscus.note');
       if(data.inquiryToken) localStorage.setItem('meniscus.inquiry_token', data.inquiryToken);
@@ -943,6 +1132,7 @@ document.addEventListener('submit', async event => {
     syncNoteControls();
     const isMatrixLive = data.matrix?.thread?.bridgeMode === 'matrix_live';
     if(briefStatus){
+      briefStatus.classList.remove('is-error');
       briefStatus.textContent = isMatrixLive
         ? 'Correspondence thread opened below'
         : 'Note received — expect a reply from hello@meniscus.space';
@@ -951,7 +1141,12 @@ document.addEventListener('submit', async event => {
       window.__renderInquiryMatrixState(data.matrix, data.inquiryToken);
     }
   } catch {
-    if(briefStatus) briefStatus.textContent = 'Could not send right now — please email hello@meniscus.space.';
+    if(briefStatus){
+      briefStatus.classList.add('is-error');
+      briefStatus.textContent = 'Could not send right now — please email hello@meniscus.space.';
+    }
+  } finally {
+    if(btn) btn.disabled = false;
   }
 });
 
@@ -964,6 +1159,26 @@ function flashShortcutKey(keyName){
 
 window.addEventListener('keydown', event => {
   if(event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+
+  // Focus trap inside modal breath pacer overlay
+  if(breathActive && event.key === 'Tab'){
+    const overlay = document.querySelector('#breath-overlay');
+    const focusables = overlay
+      ? [...overlay.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
+      : [];
+    if(focusables.length > 0){
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if(event.shiftKey && (document.activeElement === first || document.activeElement === overlay)){
+        event.preventDefault();
+        last.focus();
+      } else if(!event.shiftKey && document.activeElement === last){
+        event.preventDefault();
+        first.focus();
+      }
+      return;
+    }
+  }
 
   // Arrow-key / Home / End roving focus inside .work-ledger and .index-links
   const navItem = event.target?.closest('.ledger-trigger, .index-links [data-dialog]');
@@ -986,6 +1201,8 @@ window.addEventListener('keydown', event => {
     }
   }
 
+  const inFormControl = Boolean(event.target?.closest('input, textarea, select, [contenteditable="true"]'));
+
   if(event.key === 'Escape'){
     if(breathActive){
       event.preventDefault();
@@ -993,6 +1210,7 @@ window.addEventListener('keydown', event => {
       setBreathPacer(false);
       return;
     }
+    if(inFormControl) return;
     if(currentView !== 'index'){
       event.preventDefault();
       flashShortcutKey('escape');
@@ -1001,7 +1219,8 @@ window.addEventListener('keydown', event => {
     }
     return;
   }
-  if(event.target?.closest('input, textarea, [contenteditable="true"]')) return;
+
+  if(!shortcutsEnabled || inFormControl) return;
   const key = event.key.toLowerCase();
   if(key === 'r'){
     event.preventDefault();
@@ -1073,14 +1292,6 @@ function syncHash(){
 // ============================================================================
 // 04 / SANCTUARY — NÉ-JANG TWENTY-FOUR ABODES, KUN-YÉ TIMER & LUNAR LHA TIDE
 // ============================================================================
-const NEJANG_CODEX_NAMES = {
-  space: ['Clear Sky', 'Morning Star', 'Quiet Horizon', 'Silver Mist', 'Open Vault', 'Still Ether'],
-  wind: ['Cedar Wind', 'Reed Whisper', 'Mountain Breeze', 'Aspen Leaf', 'High Meadow', 'Soft Gale'],
-  fire: ['Amber Hearth', 'Sun Stone', 'Warm Cinnabar', 'Dawn Ember', 'Golden Lamp', 'Saffron Flame'],
-  water: ['Still Water', 'Snow Melt', 'River Stone', 'Deep Well', 'Silver Brook', 'Morning Dew'],
-  earth: ['Quiet Moss', 'Canyon Pine', 'Golden Root', 'Wild Sage', 'Warm Clay', 'Mountain Lichen']
-};
-
 const NEJANG_ABODES = [
   { n: 1, group: 'head', el: 'water', flower: 'Ears · Kidneys', title: 'Warming the Two Ears', cue: 'With the opposite hand, massage every ridge of the right ear (including the tragus) and fold it gently; exhale and switch to the left.', benefit: 'Nourishes the kidneys, spine, bladder, and memory; balances phlegm (beken).', tibetan: 'དང་པོ་རྣ་བ་གཡས་པ་མཉེ།། རྣ་བ་གཡོན་པའང་དེ་བཞིན་ནོ།།', buton: 'First: Massage the right ear, then in the same way the left. Pacifies wind in the muscles and skin.' },
   { n: 2, group: 'head', el: 'fire', flower: 'Eyes · Liver', title: 'Gazing into the Four Directions', cue: 'Open the eyes wide; look up and down, right and left, then circle clockwise and counter-clockwise while holding the vase breath.', benefit: 'Balances the liver, gallbladder, vision, and fiery bile (treepa).', tibetan: 'གཉིས་པ་མིག་གཉིས་རབ་ཏུ་བསྒྲལ། །ཕྱོགས་བཞི་དག་ཏུ་དྲང་པར་བྱ།།', buton: 'Second: Opening the two eyes widely, gaze into the four directions. Heals the eyes and balances lacrimation.' },
@@ -1144,45 +1355,45 @@ const NEJANG_LHA_STATIONS = [
 function initSanctuaryNejang(){
   const abodesLedger = document.querySelector('#nejang-abodes-ledger');
   const abodesCountFlow = document.querySelector('#nejang-abodes-count-flow');
+  const filterCountEl = document.querySelector('#nejang-filter-count');
   if(!abodesLedger) return;
+
+  updateNumberFlow(abodesCountFlow, NEJANG_ABODES.length, { suffix: ' Movements' });
 
   function renderAbodes(group = 'head'){
     const list = group === 'all'
       ? NEJANG_ABODES
       : NEJANG_ABODES.filter(a => a.group === group || (group === 'head' && a.n === 14));
-    updateNumberFlow(abodesCountFlow, list.length, { suffix: ' Movements' });
+    if(filterCountEl) filterCountEl.textContent = `Showing ${list.length} of ${NEJANG_ABODES.length}`;
     abodesLedger.innerHTML = list.map((a, idx) => `
-      <div class="nejang-abode-row ${idx === 0 ? 'is-open' : ''}" data-element="${a.el}" tabindex="0" role="button" aria-expanded="${idx === 0 ? 'true' : 'false'}">
-        <div class="nejang-abode-head">
+      <div class="nejang-abode-row ${idx === 0 ? 'is-open' : ''}" data-element="${a.el}">
+        <button type="button" class="nejang-abode-head" aria-expanded="${idx === 0 ? 'true' : 'false'}" aria-controls="nejang-abode-detail-${a.n}">
           <span class="nejang-abode-num">${String(a.n).padStart(2, '0')}</span>
           <span class="nejang-abode-title">${a.title}</span>
           <span class="nejang-abode-flower">${a.flower}</span>
           <span class="nejang-abode-toggle" aria-hidden="true">+</span>
-        </div>
-        <div class="nejang-abode-detail">
+        </button>
+        <div class="nejang-abode-detail" id="nejang-abode-detail-${a.n}" ${idx === 0 ? '' : 'hidden'}>
           <p class="nejang-abode-cue">${a.cue}</p>
           <span class="nejang-abode-benefit">${a.benefit}</span>
           <div class="nejang-abode-tibetan">
-            <div class="nejang-abode-tibetan-script">${a.tibetan}</div>
+            <div class="nejang-abode-tibetan-script" lang="bo">${a.tibetan}</div>
             <div>${a.buton}</div>
           </div>
         </div>
       </div>
     `).join('');
 
-    abodesLedger.querySelectorAll('.nejang-abode-row').forEach(row => {
-      const toggleRow = () => {
+    abodesLedger.querySelectorAll('.nejang-abode-head').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const row = btn.closest('.nejang-abode-row');
+        const detail = row?.querySelector('.nejang-abode-detail');
+        if(!row) return;
         const opening = !row.classList.contains('is-open');
         row.classList.toggle('is-open', opening);
-        row.setAttribute('aria-expanded', opening ? 'true' : 'false');
-        dropFromElement(row, 0.28);
-      };
-      row.addEventListener('click', toggleRow);
-      row.addEventListener('keydown', e => {
-        if(e.key === 'Enter' || e.key === ' '){
-          e.preventDefault();
-          toggleRow();
-        }
+        btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        if(detail) detail.hidden = !opening;
+        dropFromElement(btn, 0.28);
       });
     });
   }
@@ -1190,9 +1401,12 @@ function initSanctuaryNejang(){
 
   // Filter buttons
   document.querySelectorAll('[data-nejang-group]').forEach(btn => {
-    btn.addEventListener('click', event => {
-      document.querySelectorAll('[data-nejang-group]').forEach(b => b.classList.remove('is-selected'));
-      btn.classList.add('is-selected');
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-nejang-group]').forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
       renderAbodes(btn.dataset.nejangGroup);
       dropFromElement(btn, 0.35);
     });
@@ -1202,6 +1416,7 @@ function initSanctuaryNejang(){
   const tibBtn = document.querySelector('#nejang-toggle-tibetan');
   tibBtn?.addEventListener('click', () => {
     const showing = abodesLedger.classList.toggle('show-tibetan');
+    tibBtn.setAttribute('aria-pressed', showing ? 'true' : 'false');
     tibBtn.textContent = showing ? 'Hide traditional root notes' : 'Show traditional root notes';
     dropFromElement(tibBtn, 0.32);
   });
@@ -1210,31 +1425,42 @@ function initSanctuaryNejang(){
   const waitlistForm = document.querySelector('#circle-waitlist-form');
   const waitlistStatus = document.querySelector('#waitlist-status');
   const waitlistSubmit = document.querySelector('#waitlist-submit-btn');
+  const waitlistEmailEl = document.querySelector('#waitlist-email');
+  const waitlistModeBar = document.querySelector('#waitlist-mode-bar');
   let selectedWaitlistMode = 'Either (Online or In-person)';
 
-  document.querySelectorAll('[data-waitlist-mode]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      selectedWaitlistMode = btn.dataset.waitlistMode || 'Either (Online or In-person)';
-      document.querySelectorAll('[data-waitlist-mode]').forEach(b => {
-        const active = b === btn;
-        b.classList.toggle('is-selected', active);
-        b.setAttribute('aria-checked', active ? 'true' : 'false');
-      });
-      dropFromElement(btn, 0.34);
-    });
+  initRadioGroup(waitlistModeBar, btn => {
+    selectedWaitlistMode = btn.dataset.waitlistMode || 'Either (Online or In-person)';
+    dropFromElement(btn, 0.34);
+  });
+
+  waitlistEmailEl?.addEventListener('input', () => {
+    clearFieldError(waitlistEmailEl);
+    if(waitlistStatus){
+      waitlistStatus.textContent = '';
+      waitlistStatus.classList.remove('is-error');
+    }
   });
 
   waitlistForm?.addEventListener('submit', async event => {
     event.preventDefault();
     const wlName = document.querySelector('#waitlist-name')?.value.trim() || '';
-    const wlEmail = document.querySelector('#waitlist-email')?.value.trim() || '';
+    const wlEmail = waitlistEmailEl?.value.trim() || '';
+    clearFieldError(waitlistEmailEl);
     if(!wlEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(wlEmail)){
-      if(waitlistStatus) waitlistStatus.textContent = 'Please enter a valid email address.';
-      document.querySelector('#waitlist-email')?.focus();
+      setFieldError(waitlistEmailEl, 'waitlist-status');
+      if(waitlistStatus){
+        waitlistStatus.classList.add('is-error');
+        waitlistStatus.textContent = 'Please enter a valid email address.';
+      }
+      waitlistEmailEl?.focus();
       return;
     }
     if(waitlistSubmit) waitlistSubmit.disabled = true;
-    if(waitlistStatus) waitlistStatus.textContent = 'Adding you to the waitlist...';
+    if(waitlistStatus){
+      waitlistStatus.classList.remove('is-error');
+      waitlistStatus.textContent = 'Adding you to the waitlist...';
+    }
     dropFromElement(waitlistSubmit || waitlistForm, 0.52);
 
     try {
@@ -1249,86 +1475,25 @@ function initSanctuaryNejang(){
       });
       const data = await res.json().catch(() => ({}));
       if(!res.ok){
-        if(waitlistStatus) waitlistStatus.textContent = data.error || 'Could not save right now.';
+        if(waitlistStatus){
+          waitlistStatus.classList.add('is-error');
+          waitlistStatus.textContent = data.error || 'Could not save right now.';
+        }
         return;
       }
       waitlistForm.reset();
-      if(waitlistStatus) waitlistStatus.textContent = 'On the list — you’ll hear from hello@meniscus.space when the next circle opens.';
+      clearFieldError(waitlistEmailEl);
+      if(waitlistStatus){
+        waitlistStatus.classList.remove('is-error');
+        waitlistStatus.textContent = 'On the list — you’ll hear from hello@meniscus.space when the next circle opens.';
+      }
     } catch {
-      if(waitlistStatus) waitlistStatus.textContent = 'Could not reach server — email hello@meniscus.space to join.';
+      if(waitlistStatus){
+        waitlistStatus.classList.add('is-error');
+        waitlistStatus.textContent = 'Could not reach server — email hello@meniscus.space to join.';
+      }
     } finally {
       if(waitlistSubmit) waitlistSubmit.disabled = false;
-    }
-  });
-
-  // Nature Codex Name Whisperer & Persistence
-  const nameInput = document.querySelector('#nejang-codex-name');
-  const intentionInput = document.querySelector('#nejang-codex-intention');
-  const attuneStatus = document.querySelector('#nejang-attune-status');
-  const attuneBox = document.querySelector('.sanctuary-attune-box');
-
-  function setElementTheme(elKey){
-    if(attuneBox && elKey) attuneBox.dataset.activeElement = elKey;
-    document.querySelectorAll('[data-nejang-element]').forEach(b => {
-      b.classList.toggle('is-selected', b.dataset.nejangElement === elKey);
-    });
-  }
-
-  try {
-    const savedName = localStorage.getItem('meniscus.codex_name');
-    const savedIntention = localStorage.getItem('meniscus.codex_intention');
-    const savedEl = localStorage.getItem('meniscus.codex_element');
-    if(savedName && nameInput) nameInput.value = savedName;
-    if(savedIntention && intentionInput) intentionInput.value = savedIntention;
-    if(savedEl) setElementTheme(savedEl);
-    if(savedName && attuneStatus) attuneStatus.textContent = `Attuned as ${savedName}`;
-  } catch {}
-
-  function pickCodexName(pool){
-    return pool[Math.floor(Math.random() * pool.length)];
-  }
-
-  document.querySelector('#nejang-whisper-btn')?.addEventListener('click', event => {
-    const keys = Object.keys(NEJANG_CODEX_NAMES);
-    const randomEl = keys[Math.floor(Math.random() * keys.length)];
-    if(nameInput) nameInput.value = pickCodexName(NEJANG_CODEX_NAMES[randomEl]);
-    setElementTheme(randomEl);
-    try { localStorage.setItem('meniscus.codex_element', randomEl); } catch {}
-    dropFromElement(event.currentTarget, 0.38);
-  });
-
-  document.querySelectorAll('[data-nejang-element]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const elKey = btn.dataset.nejangElement;
-      const pool = NEJANG_CODEX_NAMES[elKey] || NEJANG_CODEX_NAMES.earth;
-      if(nameInput) nameInput.value = pickCodexName(pool);
-      setElementTheme(elKey);
-      try { localStorage.setItem('meniscus.codex_element', elKey); } catch {}
-      dropFromElement(btn, 0.36);
-    });
-  });
-
-  document.querySelector('#nejang-seal-btn')?.addEventListener('click', async event => {
-    if(nameInput && !nameInput.value.trim()){
-      nameInput.value = pickCodexName(Object.values(NEJANG_CODEX_NAMES).flat());
-    }
-    const cleanName = (nameInput?.value || 'Quiet Moss').trim();
-    const cleanIntention = (intentionInput?.value || '').trim();
-    const activeEl = attuneBox?.dataset.activeElement || 'earth';
-    try {
-      localStorage.setItem('meniscus.codex_name', cleanName);
-      localStorage.setItem('meniscus.codex_intention', cleanIntention);
-    } catch {}
-    navigator.clipboard?.writeText(cleanName).catch(() => {});
-    if(attuneStatus){
-      attuneStatus.textContent = `Checking in as “${cleanName}”...`;
-    }
-    dropFromElement(event.currentTarget, 0.65);
-
-    if(typeof window.__checkInToMatrixSanctuary === 'function'){
-      await window.__checkInToMatrixSanctuary(cleanName, activeEl, cleanIntention, attuneStatus);
-    } else if(attuneStatus){
-      attuneStatus.textContent = `Sealed “${cleanName}” in Sanctuary`;
     }
   });
 
@@ -1338,8 +1503,15 @@ function initSanctuaryNejang(){
   const timerMinFlow = document.querySelector('#nejang-timer-min-flow');
   const timerSecFlow = document.querySelector('#nejang-timer-sec-flow');
   const timerStatus = document.querySelector('#nejang-timer-status');
+  const timerLive = document.querySelector('#nejang-timer-live');
   const timerStartBtn = document.querySelector('#nejang-timer-start');
   const timerResetBtn = document.querySelector('#nejang-timer-reset');
+
+  function announceTimer(msg){
+    if(!timerLive) return;
+    timerLive.textContent = '';
+    requestAnimationFrame(() => { timerLive.textContent = msg; });
+  }
 
   function syncTimerFlows(sec){
     const m = Math.floor(sec / 60);
@@ -1363,19 +1535,30 @@ function initSanctuaryNejang(){
       clearInterval(timerId);
       timerId = 0;
       timerStartBtn.textContent = 'Resume 30m warm-up timer';
+      announceTimer(`Warm-up timer paused with ${fmtTime(timerSec)} remaining.`);
     } else {
+      const isFresh = timerSec === 30 * 60;
+      if(timerSec === 0){
+        timerSec = 30 * 60;
+        syncTimerFlows(timerSec);
+      }
       timerStartBtn.textContent = 'Pause timer';
+      announceTimer(isFresh ? '30-minute warm-up timer started.' : `Warm-up timer resumed with ${fmtTime(timerSec)} remaining.`);
       timerId = setInterval(() => {
         if(timerSec > 0){
           timerSec--;
           const t = fmtTime(timerSec);
           syncTimerFlows(timerSec);
           if(timerStatus) timerStatus.textContent = `${t} remaining`;
+          if(timerSec > 0 && timerSec % 300 === 0){
+            announceTimer(`${Math.round(timerSec / 60)} minutes remaining in warm-up.`);
+          }
         } else {
           clearInterval(timerId);
           timerId = 0;
           timerStartBtn.textContent = 'Warm-up complete';
           if(timerStatus) timerStatus.textContent = '30m warm-up (Ku Nye) complete';
+          announceTimer('30-minute warm-up complete.');
           playResonantTone('earth', { peakGain: 0.075, duration: 5.2 });
           setTimeout(() => playResonantTone('space', { peakGain: 0.055, duration: 4.8 }), 420);
         }
@@ -1391,6 +1574,7 @@ function initSanctuaryNejang(){
     syncTimerFlows(timerSec);
     if(timerStatus) timerStatus.textContent = '30:00 remaining';
     if(timerStartBtn) timerStartBtn.textContent = 'Start 30m warm-up timer';
+    announceTimer('Warm-up timer reset to 30 minutes.');
     dropFromElement(timerResetBtn, 0.32);
   });
 
@@ -1446,6 +1630,12 @@ function initBookingFlow(){
   let selectedDateYmd = null;
   let selectedSlotUtc = null;
   let activeHold = null;
+  let confirmedManageToken = '';
+  let confirmedRefCode = '';
+  let holdCountdownTimer = 0;
+  let calAbortCtrl = null;
+  let calSeq = 0;
+  let configPromise = null;
 
   const rowSummary = document.querySelector('#booking-row-summary');
   const rowPriceFlow = document.querySelector('#booking-price-flow');
@@ -1453,6 +1643,8 @@ function initBookingFlow(){
   const privacyNote = document.querySelector('#mode-privacy-note');
   const toStep2Btn = document.querySelector('#to-step-2-btn');
   const toStep3Btn = document.querySelector('#to-step-3-btn');
+  const calPrevBtn = document.querySelector('#cal-prev-btn');
+  const calNextBtn = document.querySelector('#cal-next-btn');
   const calMonthLabel = document.querySelector('#cal-month-label');
   const calDaysGrid = document.querySelector('#cal-days-grid');
   const slotDateHeading = document.querySelector('#slot-date-heading');
@@ -1461,7 +1653,15 @@ function initBookingFlow(){
   const step2Status = document.querySelector('#step2-status');
   const intakeRibbon = document.querySelector('#intake-selection-ribbon');
   const paymentRibbon = document.querySelector('#payment-selection-ribbon');
+  const holdCountdownBar = document.querySelector('#hold-countdown-bar');
+  const holdCountdownText = document.querySelector('#hold-countdown-text');
+  const holdExpiredReselectBtn = document.querySelector('#hold-expired-reselect-btn');
   const intakeForm = document.querySelector('#intake-form');
+  const intakeNameEl = document.querySelector('#intake-name');
+  const intakeEmailEl = document.querySelector('#intake-email');
+  const intakeIntentionEl = document.querySelector('#intake-intention');
+  const intakeIntentionLabel = document.querySelector('#intake-intention-label');
+  const intakePolicyEl = document.querySelector('#intake-policy');
   const intakeStatus = document.querySelector('#intake-status');
   const stripeShell = document.querySelector('#stripe-element-shell');
   const sandboxShell = document.querySelector('#sandbox-payment-shell');
@@ -1473,6 +1673,7 @@ function initBookingFlow(){
   const confirmedWrap = document.querySelector('#booking-confirmed-wrap');
   const receiptGrid = document.querySelector('#confirmed-receipt-grid');
   const icsLink = document.querySelector('#confirmed-ics-link');
+  const icsSep = document.querySelector('#confirmed-ics-sep');
   const manageLinkEl = document.querySelector('#confirmed-manage-link');
 
   let stripePublishableKey = null;
@@ -1482,18 +1683,24 @@ function initBookingFlow(){
   const step4Label = document.querySelector('#step-4-label');
   const submitIntakeBtn = document.querySelector('#submit-intake-btn');
 
-  fetch('/api/config')
-    .then(r => r.ok ? r.json() : null)
-    .then(cfg => {
-      if(cfg?.payment?.stripePublishableKey){
-        stripePublishableKey = cfg.payment.stripePublishableKey;
-        if(step4Label) step4Label.textContent = 'Payment';
-        if(submitIntakeBtn) submitIntakeBtn.innerHTML = 'Hold time &amp; continue to payment <span aria-hidden="true">→</span>';
-        if(confirmPaymentBtn) confirmPaymentBtn.textContent = 'Pay & confirm session';
-      }
-      window.__meniscusMatrixLive = cfg?.matrix?.mode === 'matrix_live';
-    })
-    .catch(() => {});
+  function loadSiteConfigOnce(){
+    if(configPromise) return configPromise;
+    configPromise = fetch('/api/config')
+      .then(r => r.ok ? r.json() : null)
+      .then(cfg => {
+        if(cfg?.payment?.stripePublishableKey){
+          stripePublishableKey = cfg.payment.stripePublishableKey;
+          if(step4Label) step4Label.textContent = 'Payment';
+          if(submitIntakeBtn) submitIntakeBtn.innerHTML = 'Hold time &amp; continue to payment <span aria-hidden="true">→</span>';
+          if(confirmPaymentBtn) confirmPaymentBtn.textContent = 'Pay & confirm session';
+        }
+        window.__meniscusMatrixLive = cfg?.matrix?.mode === 'matrix_live';
+        return cfg;
+      })
+      .catch(() => null);
+    return configPromise;
+  }
+  lazyLoadBookingConfig = loadSiteConfigOnce;
 
   async function ensureStripeJsLoaded(){
     if(window.Stripe) return window.Stripe;
@@ -1516,26 +1723,17 @@ function initBookingFlow(){
     }
   }
 
-  document.querySelectorAll('[data-pay-method]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      selectedPayMethod = btn.dataset.payMethod || 'stripe';
-      document.querySelectorAll('[data-pay-method]').forEach(b => {
-        const active = b === btn;
-        b.classList.toggle('is-selected', active);
-        b.setAttribute('aria-checked', active ? 'true' : 'false');
-      });
-      syncPayMethodView(Boolean(activeHold?.paymentMode === 'stripe' && stripePublishableKey && stripePaymentElement));
-      dropFromElement(btn, 0.35);
-    });
+  initRadioGroup(paymentMethodBar, btn => {
+    selectedPayMethod = btn.dataset.payMethod || 'stripe';
+    syncPayMethodView(Boolean(activeHold?.paymentMode === 'stripe' && stripePublishableKey && stripePaymentElement));
+    dropFromElement(btn, 0.35);
   });
 
   async function mountStripeElementIfReady(){
+    await loadSiteConfigOnce();
     selectedPayMethod = 'stripe';
-    document.querySelectorAll('[data-pay-method]').forEach(b => {
-      const active = b.dataset.payMethod === 'stripe';
-      b.classList.toggle('is-selected', active);
-      b.setAttribute('aria-checked', active ? 'true' : 'false');
-    });
+    const stripeRadio = paymentMethodBar?.querySelector('[data-pay-method="stripe"]');
+    syncRadioGroup(paymentMethodBar, stripeRadio);
     if(activeHold?.paymentMode === 'stripe' && stripePublishableKey && activeHold?.clientSecret){
       try {
         const StripeCtor = await ensureStripeJsLoaded();
@@ -1568,6 +1766,20 @@ function initBookingFlow(){
   const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
   if(tzCaption) tzCaption.textContent = `Times shown in ${clientTz}`;
 
+  function syncIntentionPrompt(){
+    const needsCompressHint = selectedSession === 'immersion' || selectedMode === 'in_person';
+    if(intakeIntentionLabel){
+      intakeIntentionLabel.innerHTML = needsCompressHint
+        ? 'Intention &amp; Care Notes <span class="optional-tag">(required · min 4 chars · note any warm-oil / spice sensitivities)</span>'
+        : 'Intention &amp; Care Notes <span class="optional-tag">(required · min 4 chars)</span>';
+    }
+    if(intakeIntentionEl){
+      intakeIntentionEl.placeholder = needsCompressHint
+        ? 'Share what is asking for care in your body or breath, plus any sensitivities (nutmeg, cumin, sesame) or pacing notes...'
+        : 'Share what is asking for care in your body or breath, plus any pacing or accessibility notes...';
+    }
+  }
+
   function syncHeaderSummary(){
     const s = SESSION_META[selectedSession] || SESSION_META.initial;
     const m = MODE_META[selectedMode] || MODE_META.online;
@@ -1575,6 +1787,7 @@ function initBookingFlow(){
     updateNumberFlow(rowPriceFlow, s.priceNum, { prefix: '$', suffix: ' CAD' });
     updateNumberFlow(durationFlow, s.durationMin, { suffix: 'm session' });
     if(privacyNote) privacyNote.textContent = m.note;
+    syncIntentionPrompt();
   }
 
   function formatRibbonText(){
@@ -1587,7 +1800,80 @@ function initBookingFlow(){
     return `${s.title} (${m.label}) · ${dateFmt} at ${timeFmt} · ${s.price}`;
   }
 
-  function goToStep(stepNum){
+  function stopHoldCountdown(){
+    clearInterval(holdCountdownTimer);
+    holdCountdownTimer = 0;
+    if(holdCountdownBar){
+      holdCountdownBar.hidden = true;
+      holdCountdownBar.classList.remove('is-expired');
+    }
+    if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = true;
+  }
+
+  function startHoldCountdown(expiresAtIso){
+    stopHoldCountdown();
+    if(!expiresAtIso || !holdCountdownBar || !holdCountdownText) return;
+    const expiresMs = Date.parse(expiresAtIso);
+    if(Number.isNaN(expiresMs)) return;
+    holdCountdownBar.hidden = false;
+
+    const tick = () => {
+      const leftSec = Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000));
+      if(leftSec <= 0){
+        clearInterval(holdCountdownTimer);
+        holdCountdownTimer = 0;
+        holdCountdownBar.classList.add('is-expired');
+        holdCountdownText.textContent = 'This temporary hold expired — please choose a fresh time.';
+        if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = false;
+        if(confirmPaymentBtn) confirmPaymentBtn.disabled = true;
+        clearAvailabilityCache();
+        return;
+      }
+      const m = String(Math.floor(leftSec / 60)).padStart(2, '0');
+      const s = String(leftSec % 60).padStart(2, '0');
+      holdCountdownText.textContent = `Time slot held · ${m}:${s} remaining`;
+    };
+    tick();
+    holdCountdownTimer = setInterval(tick, 1000);
+  }
+
+  function releaseActiveHold(){
+    stopHoldCountdown();
+    if(!activeHold?.bookingId || !activeHold?.manageToken){
+      activeHold = null;
+      return;
+    }
+    const { bookingId, manageToken } = activeHold;
+    activeHold = null;
+    clearAvailabilityCache();
+    fetch('/api/bookings/release', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookingId, manageToken }),
+      keepalive: true
+    }).catch(() => {});
+  }
+
+  function syncStepperLocks(){
+    const maxAllowed = activeHold ? 4 : (selectedSlotUtc ? 3 : 2);
+    [1, 2, 3, 4].forEach(n => {
+      const li = document.querySelector(`[data-step-item="${n}"]`);
+      const btn = li?.querySelector('.step-btn');
+      if(!btn) return;
+      const shouldEnable = n === 1 || n <= currentStep || (n === 2 && currentStep >= 2) || (n === 3 && Boolean(selectedSlotUtc)) || (n === 4 && Boolean(activeHold));
+      if(shouldEnable && n <= Math.max(currentStep, maxAllowed)){
+        btn.removeAttribute('disabled');
+      } else {
+        btn.setAttribute('disabled', '');
+      }
+    });
+  }
+
+  function goToStep(stepNum, { moveFocus = false } = {}){
+    const leavingCheckout = currentStep === 4 && stepNum < 4 && checkoutWrap && !checkoutWrap.hidden && activeHold;
+    if(leavingCheckout){
+      releaseActiveHold();
+    }
     currentStep = stepNum;
     [1, 2, 3, 4].forEach(n => {
       const pane = document.querySelector(`#bstep-${n}`);
@@ -1599,9 +1885,11 @@ function initBookingFlow(){
         li.classList.toggle('is-complete', n < stepNum);
       }
       if(btn){
-        if(n <= stepNum) btn.removeAttribute('disabled');
+        if(n === stepNum) btn.setAttribute('aria-current', 'step');
+        else btn.removeAttribute('aria-current');
       }
     });
+    syncStepperLocks();
 
     if(stepNum === 2){
       loadMonthAvailability();
@@ -1611,11 +1899,25 @@ function initBookingFlow(){
       if(paymentRibbon) paymentRibbon.textContent = formatRibbonText();
       if(checkoutWrap) checkoutWrap.hidden = false;
       if(confirmedWrap) confirmedWrap.hidden = true;
+      if(confirmPaymentBtn) confirmPaymentBtn.disabled = false;
+      if(activeHold?.holdExpiresAt) startHoldCountdown(activeHold.holdExpiresAt);
       mountStripeElementIfReady();
+    }
+
+    if(moveFocus){
+      const pane = document.querySelector(`#bstep-${stepNum}`);
+      requestAnimationFrame(() => pane?.focus({ preventScroll: true }));
     }
   }
 
-  // Direct jump from 01 Sessions ("Reserve initial session ->")
+  holdExpiredReselectBtn?.addEventListener('click', () => {
+    releaseActiveHold();
+    selectedSlotUtc = null;
+    if(toStep3Btn) toStep3Btn.disabled = true;
+    goToStep(2, { moveFocus: true });
+  });
+
+  // Direct jump from 01 Sessions ("Request Breath & Movement ->")
   document.querySelectorAll('[data-book-session]').forEach(link => {
     link.addEventListener('click', event => {
       event.preventDefault();
@@ -1624,7 +1926,7 @@ function initBookingFlow(){
         selectSessionOption(sId);
       }
       openStage('booking', false);
-      goToStep(1);
+      goToStep(1, { moveFocus: true });
     });
   });
 
@@ -1633,84 +1935,136 @@ function initBookingFlow(){
     btn.addEventListener('click', () => {
       const target = Number(btn.dataset.gotoStep);
       if(target && !btn.disabled){
-        goToStep(target);
+        goToStep(target, { moveFocus: true });
         dropFromElement(btn, 0.35);
       }
     });
   });
 
   // Mode selection (Online / In-person)
-  document.querySelectorAll('[data-select-mode]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      selectedMode = btn.dataset.selectMode;
-      document.querySelectorAll('[data-select-mode]').forEach(b => {
-        const active = b.dataset.selectMode === selectedMode;
-        b.classList.toggle('is-selected', active);
-        b.setAttribute('aria-checked', active ? 'true' : 'false');
-      });
-      selectedDateYmd = null;
-      selectedSlotUtc = null;
-      if(toStep3Btn) toStep3Btn.disabled = true;
-      syncHeaderSummary();
-      dropFromElement(btn, 0.38);
-    });
+  const modeSelectorEl = document.querySelector('.mode-selector');
+  initRadioGroup(modeSelectorEl, btn => {
+    selectedMode = btn.dataset.selectMode || 'online';
+    selectedDateYmd = null;
+    selectedSlotUtc = null;
+    if(activeHold) releaseActiveHold();
+    if(toStep3Btn) toStep3Btn.disabled = true;
+    syncHeaderSummary();
+    syncStepperLocks();
+    dropFromElement(btn, 0.38);
   });
 
   // Session choice selection
+  const sessionChoiceListEl = document.querySelector('#session-choice-list');
   function selectSessionOption(sId){
     selectedSession = sId;
-    document.querySelectorAll('[data-select-session]').forEach(b => {
-      const active = b.dataset.selectSession === selectedSession;
-      b.classList.toggle('is-selected', active);
-      b.setAttribute('aria-checked', active ? 'true' : 'false');
-    });
+    const matchBtn = sessionChoiceListEl?.querySelector(`[data-select-session="${sId}"]`);
+    syncRadioGroup(sessionChoiceListEl, matchBtn);
     selectedDateYmd = null;
     selectedSlotUtc = null;
+    if(activeHold) releaseActiveHold();
     if(toStep3Btn) toStep3Btn.disabled = true;
     syncHeaderSummary();
+    syncStepperLocks();
   }
 
-  document.querySelectorAll('[data-select-session]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      selectSessionOption(btn.dataset.selectSession);
-      dropFromElement(btn, 0.38);
-    });
+  initRadioGroup(sessionChoiceListEl, btn => {
+    selectSessionOption(btn.dataset.selectSession || 'ongoing');
+    dropFromElement(btn, 0.38);
   });
 
   toStep2Btn?.addEventListener('click', () => {
-    goToStep(2);
+    goToStep(2, { moveFocus: true });
     dropFromElement(toStep2Btn, 0.45);
   });
 
   toStep3Btn?.addEventListener('click', () => {
     if(selectedSlotUtc){
-      goToStep(3);
+      goToStep(3, { moveFocus: true });
       dropFromElement(toStep3Btn, 0.45);
     }
   });
 
-  // Calendar Month Rendering & Availability Fetch
+  // Calendar Month Rendering & Availability Fetch (with AbortController, 60s cache & past-month bounds)
   function getMonthStr(d){
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   }
 
-  async function loadMonthAvailability(){
+  function isAtOrBeforeCurrentMonth(d){
+    const now = new Date();
+    return d.getFullYear() < now.getFullYear() || (d.getFullYear() === now.getFullYear() && d.getMonth() <= now.getMonth());
+  }
+
+  function syncCalPrevBounds(){
+    if(calPrevBtn) calPrevBtn.disabled = isAtOrBeforeCurrentMonth(currentMonthDate);
+  }
+
+  function renderStep2Error(msg){
+    if(!step2Status) return;
+    step2Status.textContent = '';
+    step2Status.classList.add('is-error');
+    step2Status.append(document.createTextNode(`${msg} `));
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'note-action note-release';
+    retryBtn.textContent = 'Retry';
+    retryBtn.addEventListener('click', () => loadMonthAvailability({ forceRefresh: true }));
+    step2Status.append(retryBtn);
+  }
+
+  async function loadMonthAvailability({ forceRefresh = false } = {}){
+    syncCalPrevBounds();
     const monthStr = getMonthStr(currentMonthDate);
     if(calMonthLabel){
       calMonthLabel.textContent = currentMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     }
-    try {
-      const res = await fetch(`/api/availability?session=${encodeURIComponent(selectedSession)}&mode=${encodeURIComponent(selectedMode)}&month=${encodeURIComponent(monthStr)}`);
-      if(res.ok){
-        const data = await res.json();
-        monthAvailability = data.days || {};
-      } else {
-        monthAvailability = {};
+    const cacheKey = `${selectedSession}|${selectedMode}|${monthStr}`;
+    const cached = !forceRefresh ? availabilityCache.get(cacheKey) : null;
+    if(cached && (Date.now() - cached.at) < AVAILABILITY_CACHE_TTL_MS){
+      monthAvailability = cached.days;
+      if(step2Status){
+        step2Status.classList.remove('is-error');
+        step2Status.textContent = Object.keys(monthAvailability).length === 0 ? 'No openings in this month — try the next month.' : '';
       }
-    } catch {
-      monthAvailability = {};
+      renderCalendarDays();
+      return;
     }
-    renderCalendarDays();
+
+    calAbortCtrl?.abort();
+    calAbortCtrl = new AbortController();
+    const reqSeq = ++calSeq;
+
+    if(step2Status){
+      step2Status.classList.remove('is-error');
+      step2Status.textContent = 'Checking openings...';
+    }
+    try {
+      const res = await fetch(
+        `/api/availability?session=${encodeURIComponent(selectedSession)}&mode=${encodeURIComponent(selectedMode)}&month=${encodeURIComponent(monthStr)}`,
+        { signal: calAbortCtrl.signal }
+      );
+      if(reqSeq !== calSeq) return;
+      if(!res.ok){
+        monthAvailability = {};
+        renderCalendarDays();
+        renderStep2Error('Could not load openings.');
+        return;
+      }
+      const data = await res.json();
+      if(reqSeq !== calSeq) return;
+      monthAvailability = data.days || {};
+      availabilityCache.set(cacheKey, { at: Date.now(), days: monthAvailability });
+      if(step2Status){
+        step2Status.classList.remove('is-error');
+        step2Status.textContent = Object.keys(monthAvailability).length === 0 ? 'No openings in this month — try the next month.' : '';
+      }
+      renderCalendarDays();
+    } catch (err) {
+      if(err?.name === 'AbortError' || reqSeq !== calSeq) return;
+      monthAvailability = {};
+      renderCalendarDays();
+      renderStep2Error('Connection interrupted while checking openings.');
+    }
   }
 
   function renderCalendarDays(){
@@ -1726,7 +2080,7 @@ function initBookingFlow(){
     }
 
     const availDates = Object.keys(monthAvailability);
-    if(!selectedDateYmd && availDates.length > 0){
+    if((!selectedDateYmd || !monthAvailability[selectedDateYmd]) && availDates.length > 0){
       selectedDateYmd = availDates[0];
     }
 
@@ -1734,9 +2088,12 @@ function initBookingFlow(){
       const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const slots = monthAvailability[ymd] || [];
       const hasSlots = slots.length > 0;
-      const isSelected = ymd === selectedDateYmd;
+      const isSelected = hasSlots && ymd === selectedDateYmd;
+      const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
+        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+      });
       html += `
-        <button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-cal-ymd="${ymd}" ${hasSlots ? '' : 'disabled'}>
+        <button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-cal-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? '' : 'disabled'}>
           ${d}
         </button>
       `;
@@ -1748,7 +2105,12 @@ function initBookingFlow(){
         selectedDateYmd = btn.dataset.calYmd;
         selectedSlotUtc = null;
         if(toStep3Btn) toStep3Btn.disabled = true;
-        renderCalendarDays();
+        calDaysGrid.querySelectorAll('[data-cal-ymd]').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('is-selected', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        syncStepperLocks();
         renderSlotsForSelectedDate();
         dropFromElement(btn, 0.32);
       });
@@ -1769,30 +2131,56 @@ function initBookingFlow(){
     slotDateHeading.textContent = dateObj.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
 
     const slots = monthAvailability[selectedDateYmd] || [];
-    slotListEl.innerHTML = slots.map(s => {
+    const hasSelected = slots.some(s => s.startUtc === selectedSlotUtc);
+    slotListEl.innerHTML = slots.map((s, idx) => {
       const label = new Date(s.startUtc).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
       const isSel = s.startUtc === selectedSlotUtc;
-      return `<button type="button" class="slot-btn ${isSel ? 'is-selected' : ''}" data-slot-utc="${s.startUtc}">${label}</button>`;
+      const tabIdx = isSel || (!hasSelected && idx === 0) ? 0 : -1;
+      return `<button type="button" class="slot-btn ${isSel ? 'is-selected' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" tabindex="${tabIdx}" data-slot-utc="${s.startUtc}">${label}</button>`;
     }).join('');
 
-    slotListEl.querySelectorAll('[data-slot-utc]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        selectedSlotUtc = btn.dataset.slotUtc;
-        slotListEl.querySelectorAll('[data-slot-utc]').forEach(b => b.classList.toggle('is-selected', b === btn));
-        if(toStep3Btn) toStep3Btn.disabled = false;
-        if(step2Status) step2Status.textContent = '';
-        dropFromElement(btn, 0.36);
+    const slotBtns = [...slotListEl.querySelectorAll('[data-slot-utc]')];
+    const activateSlot = btn => {
+      selectedSlotUtc = btn.dataset.slotUtc;
+      slotBtns.forEach(b => {
+        const active = b === btn;
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+        b.tabIndex = active ? 0 : -1;
+      });
+      if(toStep3Btn) toStep3Btn.disabled = false;
+      if(step2Status){
+        step2Status.textContent = '';
+        step2Status.classList.remove('is-error');
+      }
+      syncStepperLocks();
+      dropFromElement(btn, 0.36);
+    };
+
+    slotBtns.forEach((btn, idx) => {
+      btn.addEventListener('click', () => activateSlot(btn));
+      btn.addEventListener('keydown', event => {
+        let next = -1;
+        if(event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (idx + 1) % slotBtns.length;
+        else if(event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (idx - 1 + slotBtns.length) % slotBtns.length;
+        else if(event.key === 'Home') next = 0;
+        else if(event.key === 'End') next = slotBtns.length - 1;
+        if(next === -1) return;
+        event.preventDefault();
+        slotBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
+        slotBtns[next].focus();
       });
     });
   }
 
-  document.querySelector('#cal-prev-btn')?.addEventListener('click', () => {
+  calPrevBtn?.addEventListener('click', () => {
+    if(isAtOrBeforeCurrentMonth(currentMonthDate)) return;
     currentMonthDate.setMonth(currentMonthDate.getMonth() - 1);
     selectedDateYmd = null;
     loadMonthAvailability();
   });
 
-  document.querySelector('#cal-next-btn')?.addEventListener('click', () => {
+  calNextBtn?.addEventListener('click', () => {
     currentMonthDate.setMonth(currentMonthDate.getMonth() + 1);
     selectedDateYmd = null;
     loadMonthAvailability();
@@ -1801,26 +2189,68 @@ function initBookingFlow(){
   // Step III: Elemental & Subtle-Body Focus Pills + Intake Form Submission -> Create Hold Intent
   document.querySelectorAll('#intake-humor-bar [data-intake-tag]').forEach(btn => {
     btn.addEventListener('click', () => {
-      btn.classList.toggle('is-selected');
+      const pressed = btn.classList.toggle('is-selected');
+      btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
       dropFromElement(btn, 0.34);
+    });
+  });
+
+  [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl].forEach(el => {
+    el?.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
+      clearFieldError(el);
+      if(intakeStatus){
+        intakeStatus.textContent = '';
+        intakeStatus.classList.remove('is-error');
+      }
     });
   });
 
   intakeForm?.addEventListener('submit', async event => {
     event.preventDefault();
-    const clientName = document.querySelector('#intake-name')?.value.trim() || '';
-    const clientEmail = document.querySelector('#intake-email')?.value.trim() || '';
+    const clientName = intakeNameEl?.value.trim() || '';
+    const clientEmail = intakeEmailEl?.value.trim() || '';
     const clientPhone = document.querySelector('#intake-phone')?.value.trim() || '';
-    const rawIntention = document.querySelector('#intake-intention')?.value.trim() || '';
+    const rawIntention = intakeIntentionEl?.value.trim() || '';
     const selectedTags = [...document.querySelectorAll('#intake-humor-bar [data-intake-tag].is-selected')]
       .map(b => b.dataset.intakeTag);
     const intakeIntention = selectedTags.length > 0
       ? `[Focus: ${selectedTags.join(' · ')}] ${rawIntention}`
       : rawIntention;
-    const intakeCareNotes = document.querySelector('#intake-care')?.value.trim() || '';
-    const agreedPolicy = Boolean(document.querySelector('#intake-policy')?.checked);
+    const agreedPolicy = Boolean(intakePolicyEl?.checked);
 
-    if(intakeStatus) intakeStatus.textContent = 'Holding time...';
+    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl].forEach(el => clearFieldError(el));
+
+    const failIntake = (el, msg) => {
+      setFieldError(el, 'intake-status');
+      if(intakeStatus){
+        intakeStatus.classList.add('is-error');
+        intakeStatus.textContent = msg;
+      }
+      el?.focus();
+    };
+
+    if(clientName.length < 2){
+      failIntake(intakeNameEl, 'Please share your name.');
+      return;
+    }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)){
+      failIntake(intakeEmailEl, 'Please enter a valid email address for your confirmation and calendar invite.');
+      return;
+    }
+    if(rawIntention.length < 4){
+      failIntake(intakeIntentionEl, 'Please share at least a few words about what is bringing you in.');
+      return;
+    }
+    if(!agreedPolicy){
+      failIntake(intakePolicyEl, 'Please confirm the practice agreement and 24-hour rescheduling boundary.');
+      return;
+    }
+
+    if(submitIntakeBtn) submitIntakeBtn.disabled = true;
+    if(intakeStatus){
+      intakeStatus.classList.remove('is-error');
+      intakeStatus.textContent = 'Holding time...';
+    }
 
     try {
       const res = await fetch('/api/bookings/intent', {
@@ -1834,22 +2264,34 @@ function initBookingFlow(){
           clientEmail,
           clientPhone,
           intakeIntention,
-          intakeCareNotes,
           clientTimezone: clientTz,
           agreedPolicy
         })
       });
       const data = await res.json();
       if(!res.ok){
-        if(intakeStatus) intakeStatus.textContent = data.error || 'Please check your intake fields.';
+        if(intakeStatus){
+          intakeStatus.classList.add('is-error');
+          intakeStatus.textContent = data.error || 'Please check your intake fields.';
+        }
         return;
       }
       activeHold = data;
+      clearAvailabilityCache();
       if(intakeStatus) intakeStatus.textContent = '';
-      goToStep(4);
+      goToStep(4, { moveFocus: true });
     } catch {
-      if(intakeStatus) intakeStatus.textContent = 'Could not reach booking service.';
+      if(intakeStatus){
+        intakeStatus.classList.add('is-error');
+        intakeStatus.textContent = 'Could not reach booking service.';
+      }
+    } finally {
+      if(submitIntakeBtn) submitIntakeBtn.disabled = false;
     }
+  });
+
+  icsLink?.addEventListener('click', () => {
+    downloadAuthenticatedIcs(confirmedManageToken, confirmedRefCode, paymentStatus);
   });
 
   // Step IV: Confirm Request or Stripe Payment
@@ -1866,33 +2308,56 @@ function initBookingFlow(){
     });
     const data = await res.json();
     if(!res.ok){
-      if(paymentStatus) paymentStatus.textContent = data.error || 'Confirmation error.';
+      if(paymentStatus){
+        paymentStatus.classList.add('is-error');
+        paymentStatus.textContent = data.error || 'Confirmation error.';
+      }
       return false;
     }
+    stopHoldCountdown();
+    clearAvailabilityCache();
+    activeHold = null;
+
     const b = data.booking;
+    const isConfirmed = b.status === 'confirmed';
+    const rotated = Boolean(data.tokenRotatedByWebhook);
+    confirmedManageToken = rotated ? '' : (manageToken || '');
+    confirmedRefCode = b.referenceCode || '';
+
     if(checkoutWrap) checkoutWrap.hidden = true;
     if(confirmedWrap) confirmedWrap.hidden = false;
     const confirmedKicker = document.querySelector('#confirmed-kicker');
     const confirmedHeading = document.querySelector('#confirmed-heading');
-    if(paymentMethod === 'stripe'){
+    if(isConfirmed){
       if(confirmedKicker) confirmedKicker.textContent = 'Session Confirmed';
-      if(confirmedHeading) confirmedHeading.textContent = 'Your session time is confirmed.';
+      if(confirmedHeading){
+        confirmedHeading.textContent = rotated
+          ? 'Your session is confirmed — check your email for your private manage link and calendar invite.'
+          : 'Your session time is confirmed.';
+      }
     } else {
-      if(confirmedKicker) confirmedKicker.textContent = 'Time Requested';
-      if(confirmedHeading) confirmedHeading.textContent = 'Your requested time is held — watch for confirmation from hello@meniscus.space.';
+      if(confirmedKicker) confirmedKicker.textContent = 'Request Received · Awaiting Confirmation';
+      if(confirmedHeading){
+        confirmedHeading.textContent = 'Your requested time is held — watch for personal confirmation from hello@meniscus.space.';
+      }
     }
-    if(icsLink && b.icsDownloadPath) icsLink.href = b.icsDownloadPath;
-    if(manageLinkEl && manageToken){
-      manageLinkEl.href = `#manage?token=${encodeURIComponent(manageToken)}`;
-    } else if(manageLinkEl && b.manageUrl){
-      manageLinkEl.href = b.manageUrl;
+
+    if(icsLink) icsLink.hidden = rotated || !confirmedManageToken;
+    if(icsSep) icsSep.hidden = rotated || !confirmedManageToken;
+    if(manageLinkEl){
+      if(rotated || !confirmedManageToken){
+        manageLinkEl.hidden = true;
+      } else {
+        manageLinkEl.hidden = false;
+        manageLinkEl.href = `#manage?token=${encodeURIComponent(confirmedManageToken)}`;
+      }
     }
     try {
-      if(manageToken) localStorage.setItem('meniscus.manage_token', manageToken);
+      if(confirmedManageToken) localStorage.setItem('meniscus.manage_token', confirmedManageToken);
     } catch {}
     if(receiptGrid){
       const dt = new Date(b.startUtc);
-      const settingLine = b.setting?.locationLine || b.setting?.heading || b.mode;
+      const settingLine = b.setting?.locationLine || b.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.';
       receiptGrid.innerHTML = `
         <div class="receipt-cell"><span class="receipt-label">Reference</span><span class="receipt-val">${b.referenceCode}</span></div>
         <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${b.sessionTitle} (${b.priceFormatted})</span></div>
@@ -1900,73 +2365,112 @@ function initBookingFlow(){
         <div class="receipt-cell"><span class="receipt-label">Setting &amp; Next Step</span><span class="receipt-val">${settingLine}</span></div>
       `;
     }
-    if(paymentStatus) paymentStatus.textContent = '';
+    if(paymentStatus){
+      paymentStatus.textContent = '';
+      paymentStatus.classList.remove('is-error');
+    }
+    requestAnimationFrame(() => confirmedHeading?.focus({ preventScroll: true }));
     return true;
   }
 
   confirmPaymentBtn?.addEventListener('click', async () => {
     if(!activeHold) return;
     const useStripePay = activeHold.paymentMode === 'stripe' && selectedPayMethod === 'stripe' && stripeInstance && stripeElements;
-    if(paymentStatus) paymentStatus.textContent = useStripePay ? 'Confirming payment...' : 'Submitting request...';
+    if(paymentStatus){
+      paymentStatus.classList.remove('is-error');
+      paymentStatus.textContent = useStripePay ? 'Confirming payment...' : 'Submitting request...';
+    }
     confirmPaymentBtn.disabled = true;
     try {
       if(useStripePay){
-        const returnUrl = `${location.origin}${location.pathname}?booking_id=${encodeURIComponent(activeHold.bookingId)}&manage_token=${encodeURIComponent(activeHold.manageToken)}#booking`;
+        try {
+          sessionStorage.setItem(`meniscus.hold_token.${activeHold.bookingId}`, activeHold.manageToken);
+        } catch {}
+        const returnUrl = `${location.origin}${location.pathname}?booking_id=${encodeURIComponent(activeHold.bookingId)}#booking`;
         const { error, paymentIntent } = await stripeInstance.confirmPayment({
           elements: stripeElements,
           confirmParams: { return_url: returnUrl },
           redirect: 'if_required'
         });
         if(error){
-          if(paymentStatus) paymentStatus.textContent = error.message || 'Payment could not be completed.';
+          if(paymentStatus){
+            paymentStatus.classList.add('is-error');
+            paymentStatus.textContent = error.message || 'Payment could not be completed.';
+          }
           confirmPaymentBtn.disabled = false;
           return;
         }
         if(paymentIntent && paymentIntent.status !== 'succeeded'){
-          if(paymentStatus) paymentStatus.textContent = `Payment status: ${paymentIntent.status}`;
+          if(paymentStatus){
+            paymentStatus.classList.add('is-error');
+            paymentStatus.textContent = `Payment status: ${paymentIntent.status}`;
+          }
           confirmPaymentBtn.disabled = false;
           return;
         }
       }
 
+      const methodToSend = useStripePay
+        ? 'stripe'
+        : (selectedPayMethod === 'interac' ? 'interac' : 'request');
+
       const ok = await finalizeBookingWithServer({
         bookingId: activeHold.bookingId,
         paymentIntentId: activeHold.paymentIntentId,
         manageToken: activeHold.manageToken,
-        paymentMethod: useStripePay ? 'stripe' : 'request'
+        paymentMethod: methodToSend
       });
       if(ok) dropFromElement(confirmPaymentBtn, 0.75);
     } catch {
-      if(paymentStatus) paymentStatus.textContent = 'Could not finalize request.';
+      if(paymentStatus){
+        paymentStatus.classList.add('is-error');
+        paymentStatus.textContent = 'Could not finalize request.';
+      }
     } finally {
-      confirmPaymentBtn.disabled = false;
+      if(checkoutWrap && !checkoutWrap.hidden && !holdCountdownBar?.classList.contains('is-expired')){
+        confirmPaymentBtn.disabled = false;
+      }
     }
   });
 
-  // Handle post-3DS / Wallet redirect return from Stripe (?booking_id=...&manage_token=...&payment_intent=...)
+  // Handle post-3DS / Wallet redirect return from Stripe (?booking_id=...&payment_intent=...)
   const redirectParams = new URLSearchParams(location.search);
   const redirBookingId = redirectParams.get('booking_id');
-  const redirManageToken = redirectParams.get('manage_token');
   const redirPi = redirectParams.get('payment_intent');
-  if(redirBookingId && redirManageToken && redirPi){
+  if(redirBookingId && redirPi){
+    let redirManageToken = '';
+    try {
+      const storageKey = `meniscus.hold_token.${redirBookingId}`;
+      redirManageToken = sessionStorage.getItem(storageKey) || '';
+      sessionStorage.removeItem(storageKey);
+    } catch {}
+    if(!redirManageToken) redirManageToken = redirectParams.get('manage_token') || '';
     history.replaceState(history.state, '', `${location.pathname}#booking`);
     openStage('booking', true);
     goToStep(4);
     if(paymentStatus) paymentStatus.textContent = 'Verifying Stripe payment...';
-    finalizeBookingWithServer({
-      bookingId: redirBookingId,
-      paymentIntentId: redirPi,
-      manageToken: redirManageToken
-    });
+    if(redirManageToken){
+      finalizeBookingWithServer({
+        bookingId: redirBookingId,
+        paymentIntentId: redirPi,
+        manageToken: redirManageToken,
+        paymentMethod: 'stripe'
+      });
+    } else if(paymentStatus){
+      paymentStatus.textContent = 'Payment submitted — check your email for your confirmation and calendar invite.';
+    }
   }
 
   document.querySelector('#book-another-btn')?.addEventListener('click', () => {
+    stopHoldCountdown();
     activeHold = null;
     selectedSlotUtc = null;
-    goToStep(1);
+    if(toStep3Btn) toStep3Btn.disabled = true;
+    goToStep(1, { moveFocus: true });
   });
 
   syncHeaderSummary();
+  syncStepperLocks();
 }
 
 initBookingFlow();
@@ -2136,19 +2640,28 @@ function initMatrixUiWrapper(){
     return `${m}:${r}`;
   }
 
-  function buildSwissAudioPlayerHtml(mediaUrl, durationMs = 4000){
+  function buildSwissAudioPlayerHtml(mediaUrl, durationMs = 4000, authChannel = 'sanctuary'){
     const totalSec = Math.max(1, Math.round((durationMs || 4000) / 1000));
     const heights = [28, 45, 72, 60, 88, 52, 95, 76, 62, 84, 48, 70, 92, 66, 54, 78, 60, 44, 68, 82, 50, 38, 64, 48, 35, 52, 40, 26];
     const barsHtml = heights
       .map((h, idx) => `<span class="swiss-wave-bar" data-bar-idx="${idx}" style="--bar-h:${h}%"></span>`)
       .join('');
     return `
-      <div class="swiss-audio-player" data-audio-src="${escHtml(mediaUrl)}" data-total-sec="${totalSec}">
+      <div class="swiss-audio-player" data-audio-src="${escHtml(mediaUrl)}" data-total-sec="${totalSec}" data-auth-channel="${escHtml(authChannel)}">
         <button type="button" class="swiss-audio-btn" data-audio-toggle>Play</button>
-        <div class="swiss-audio-track" data-audio-track title="Seek audio transmission">${barsHtml}</div>
+        <div class="swiss-audio-track" data-audio-track role="slider" tabindex="0" aria-label="Seek audio transmission" aria-valuemin="0" aria-valuemax="${totalSec}" aria-valuenow="0" aria-valuetext="0:00 of ${fmtDurSec(totalSec)}" title="Seek audio transmission">${barsHtml}</div>
         <span class="swiss-audio-time" data-audio-time>0:00 / ${fmtDurSec(totalSec)}</span>
       </div>
     `;
+  }
+
+  let activeInquiryToken = '';
+  let activeManageToken = '';
+
+  function getAuthTokenForChannel(channel){
+    if(channel === 'booking') return activeManageToken;
+    if(channel === 'inquiry') return activeInquiryToken;
+    return '';
   }
 
   function mountSwissAudioPlayers(rootEl){
@@ -2156,69 +2669,120 @@ function initMatrixUiWrapper(){
     rootEl.querySelectorAll('.swiss-audio-player:not([data-mounted])').forEach(player => {
       player.dataset.mounted = 'true';
       const src = player.dataset.audioSrc;
+      const authChannel = player.dataset.authChannel || 'sanctuary';
       const fallbackSec = Number(player.dataset.totalSec || 4);
       const toggleBtn = player.querySelector('[data-audio-toggle]');
       const trackEl = player.querySelector('[data-audio-track]');
       const timeEl = player.querySelector('[data-audio-time]');
       const bars = [...player.querySelectorAll('.swiss-wave-bar')];
       let audio = null;
+      let audioLoadPromise = null;
 
       function syncWave(progress, currentSec, durationSec){
+        const dur = Number.isFinite(durationSec) && durationSec > 0 ? durationSec : fallbackSec;
+        const cur = Math.min(dur, Math.max(0, Number(currentSec) || 0));
         const activeCount = Math.round(progress * bars.length);
         bars.forEach((b, idx) => b.classList.toggle('is-active', idx < activeCount));
         if(timeEl){
-          timeEl.textContent = `${fmtDurSec(currentSec)} / ${fmtDurSec(durationSec || fallbackSec)}`;
+          timeEl.textContent = `${fmtDurSec(cur)} / ${fmtDurSec(dur)}`;
+        }
+        if(trackEl){
+          trackEl.setAttribute('aria-valuemax', String(Math.max(1, Math.round(dur))));
+          trackEl.setAttribute('aria-valuenow', String(Math.round(cur)));
+          trackEl.setAttribute('aria-valuetext', `${fmtDurSec(cur)} of ${fmtDurSec(dur)}`);
         }
       }
 
-      function ensureAudio(){
+      async function ensureAudio(){
         if(audio) return audio;
-        audio = new Audio(src);
-        audio.preload = 'metadata';
-        audio.addEventListener('timeupdate', () => {
-          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec;
-          const prog = Math.min(1, Math.max(0, audio.currentTime / dur));
-          syncWave(prog, audio.currentTime, dur);
-        });
-        audio.addEventListener('ended', () => {
-          player.classList.remove('is-playing');
-          if(toggleBtn) toggleBtn.textContent = 'Play';
-          const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec;
-          syncWave(0, 0, dur);
-        });
-        return audio;
+        if(audioLoadPromise) return audioLoadPromise;
+        audioLoadPromise = (async () => {
+          let resolvedSrc = src;
+          const token = getAuthTokenForChannel(authChannel);
+          if(src.startsWith('/api/matrix/media') && token){
+            const res = await fetch(src, { headers: { Authorization: `Bearer ${token}` } });
+            if(!res.ok) throw new Error('Audio unavailable');
+            const blob = await res.blob();
+            resolvedSrc = URL.createObjectURL(blob);
+          }
+          const a = new Audio(resolvedSrc);
+          a.preload = 'metadata';
+          a.addEventListener('timeupdate', () => {
+            const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : fallbackSec;
+            const prog = Math.min(1, Math.max(0, a.currentTime / dur));
+            syncWave(prog, a.currentTime, dur);
+          });
+          a.addEventListener('ended', () => {
+            player.classList.remove('is-playing');
+            if(toggleBtn) toggleBtn.textContent = 'Play';
+            const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : fallbackSec;
+            syncWave(0, 0, dur);
+          });
+          audio = a;
+          return a;
+        })();
+        try {
+          return await audioLoadPromise;
+        } catch (err) {
+          audioLoadPromise = null;
+          throw err;
+        }
       }
 
-      toggleBtn?.addEventListener('click', () => {
-        const a = ensureAudio();
-        if(a.paused){
-          document.querySelectorAll('.swiss-audio-player.is-playing [data-audio-toggle]').forEach(otherBtn => {
-            if(otherBtn !== toggleBtn) otherBtn.click();
-          });
-          a.play().then(() => {
+      async function seekToSeconds(targetSec){
+        try {
+          const a = await ensureAudio();
+          const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : fallbackSec;
+          const clamped = Math.min(dur, Math.max(0, targetSec));
+          a.currentTime = clamped;
+          syncWave(dur > 0 ? clamped / dur : 0, clamped, dur);
+        } catch {}
+      }
+
+      toggleBtn?.addEventListener('click', async () => {
+        try {
+          const a = await ensureAudio();
+          if(a.paused){
+            document.querySelectorAll('.swiss-audio-player.is-playing [data-audio-toggle]').forEach(otherBtn => {
+              if(otherBtn !== toggleBtn) otherBtn.click();
+            });
+            await a.play();
             player.classList.add('is-playing');
             toggleBtn.textContent = 'Pause';
-          }).catch(() => {});
-        } else {
-          a.pause();
-          player.classList.remove('is-playing');
-          toggleBtn.textContent = 'Play';
-        }
-        dropFromElement(toggleBtn, 0.34);
+          } else {
+            a.pause();
+            player.classList.remove('is-playing');
+            toggleBtn.textContent = 'Play';
+          }
+          dropFromElement(toggleBtn, 0.34);
+        } catch {}
       });
 
       trackEl?.addEventListener('click', event => {
-        const a = ensureAudio();
         const rect = trackEl.getBoundingClientRect();
         const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / Math.max(1, rect.width)));
-        const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : fallbackSec;
-        a.currentTime = ratio * dur;
-        syncWave(ratio, a.currentTime, dur);
+        const dur = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec;
+        seekToSeconds(ratio * dur);
+      });
+
+      trackEl?.addEventListener('keydown', event => {
+        const dur = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : fallbackSec;
+        const cur = audio ? audio.currentTime : Number(trackEl.getAttribute('aria-valuenow') || 0);
+        let target = null;
+        if(event.key === 'ArrowRight' || event.key === 'ArrowUp') target = cur + 5;
+        else if(event.key === 'ArrowLeft' || event.key === 'ArrowDown') target = cur - 5;
+        else if(event.key === 'PageUp') target = cur + 15;
+        else if(event.key === 'PageDown') target = cur - 15;
+        else if(event.key === 'Home') target = 0;
+        else if(event.key === 'End') target = dur;
+        if(target === null) return;
+        event.preventDefault();
+        seekToSeconds(target);
       });
     });
   }
 
-  function renderPinnedRxPlates(sectionEl, gridEl, prescriptions = []){
+  function renderPinnedRxPlates(sectionEl, gridEl, prescriptions = [], authChannel = 'sanctuary'){
     if(!sectionEl || !gridEl) return;
     if(!prescriptions || prescriptions.length === 0){
       sectionEl.hidden = true;
@@ -2230,7 +2794,7 @@ function initMatrixUiWrapper(){
       const elKey = rx.rxElement || 'space';
       const kicker = rx.rxSeed || (rx.rxCategory ? `Practice Note · ${rx.rxCategory.toUpperCase()}` : 'Practice Plate');
       const title = rx.rxTitle || 'Practice Note';
-      const audioHtml = rx.mediaUrl ? buildSwissAudioPlayerHtml(rx.mediaUrl, rx.mediaDurationMs) : '';
+      const audioHtml = rx.mediaUrl ? buildSwissAudioPlayerHtml(rx.mediaUrl, rx.mediaDurationMs, authChannel) : '';
       return `
         <div class="matrix-rx-plate" data-element="${escHtml(elKey)}">
           <div class="matrix-rx-head">
@@ -2246,12 +2810,12 @@ function initMatrixUiWrapper(){
     mountSwissAudioPlayers(gridEl);
   }
 
-  function renderMatrixFeed(feedEl, messages = []){
+  function renderMatrixFeed(feedEl, messages = [], authChannel = 'sanctuary'){
     if(!feedEl) return;
     const unpinned = (messages || []).filter(m => !m.isPinned && m.msgType !== 'prescription');
     const stream = unpinned.length > 0 ? unpinned : (messages || []);
     if(stream.length === 0){
-      feedEl.innerHTML = `<p class="ledger-desc" style="font-size:var(--text-xs);">Quiet circle · share a check-in or reflection below.</p>`;
+      feedEl.innerHTML = `<p class="ledger-desc" style="font-size:var(--text-xs);">Quiet thread · share a note or reflection below.</p>`;
       return;
     }
     feedEl.innerHTML = stream.map(m => {
@@ -2260,7 +2824,7 @@ function initMatrixUiWrapper(){
       const titleLine = m.rxTitle && m.msgType !== 'text'
         ? `<div class="matrix-msg-title">${escHtml(m.rxTitle)}</div>`
         : '';
-      const audioHtml = m.mediaUrl ? buildSwissAudioPlayerHtml(m.mediaUrl, m.mediaDurationMs) : '';
+      const audioHtml = m.mediaUrl ? buildSwissAudioPlayerHtml(m.mediaUrl, m.mediaDurationMs, authChannel) : '';
       return `
         <div class="matrix-msg" data-role="${escHtml(role)}">
           <div class="matrix-msg-meta">
@@ -2278,32 +2842,10 @@ function initMatrixUiWrapper(){
   }
 
   // --------------------------------------------------------------------------
-  // A. 04 / SANCTUARY — LIVE MATRIX NÉ-JANG CIRCLE WRAPPER
+  // A. 04 / PRACTICE ROOM — OPTIONAL PINNED AUDIO/PRACTICE PLATE (LAZY-LOADED)
   // --------------------------------------------------------------------------
   const nejangRxSection = document.querySelector('#nejang-rx-section');
   const nejangRxGrid = document.querySelector('#nejang-rx-grid');
-  const nejangFeed = document.querySelector('#nejang-matrix-feed');
-  const nejangBadge = document.querySelector('#nejang-matrix-badge');
-  const nejangPassInput = document.querySelector('#nejang-passcode-input');
-  const nejangAudioRoomLink = document.querySelector('#nejang-audio-room-link');
-  const nejangVideoRoomLink = document.querySelector('#nejang-video-room-link');
-  const nejangIdStatus = document.querySelector('#nejang-matrix-id-status');
-  const nejangStreamDrawer = document.querySelector('#nejang-stream-drawer');
-  const nejangToggleStreamBtn = document.querySelector('#nejang-toggle-stream-btn');
-
-  function setNejangStreamOpen(open){
-    if(!nejangStreamDrawer) return;
-    nejangStreamDrawer.hidden = !open;
-    if(nejangToggleStreamBtn){
-      nejangToggleStreamBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      nejangToggleStreamBtn.textContent = open ? 'Fold stream ↑' : 'Circle stream ↓';
-    }
-  }
-
-  nejangToggleStreamBtn?.addEventListener('click', event => {
-    setNejangStreamOpen(Boolean(nejangStreamDrawer?.hidden));
-    dropFromElement(event.currentTarget, 0.34);
-  });
 
   function applyNejangMatrixState(state){
     if(!state) return;
@@ -2311,21 +2853,9 @@ function initMatrixUiWrapper(){
     const isLive = state.thread?.bridgeMode === 'matrix_live';
     if(nejangWrapper) nejangWrapper.hidden = !isLive;
     if(!isLive) return;
-    if(nejangBadge){
-      nejangBadge.textContent = `Matrix Practice Room · Live (${state.thread.homeserver})`;
-    }
-    if(nejangPassInput){
-      nejangPassInput.hidden = !state.thread?.requiresPasscode;
-    }
-    const ls = state.thread?.liveSanctuary;
-    if(ls){
-      if(nejangAudioRoomLink && ls.audioMantraEmbedUrl) nejangAudioRoomLink.href = ls.audioMantraEmbedUrl;
-      if(nejangVideoRoomLink && ls.directRoomUrl) nejangVideoRoomLink.href = ls.directRoomUrl;
-    }
     const allPinned = state.pinnedPrescriptions || [];
     const audioPlate = allPinned.find(p => p.mediaUrl) || allPinned[allPinned.length - 1];
-    renderPinnedRxPlates(nejangRxSection, nejangRxGrid, audioPlate ? [audioPlate] : []);
-    renderMatrixFeed(nejangFeed, state.messages || []);
+    renderPinnedRxPlates(nejangRxSection, nejangRxGrid, audioPlate ? [audioPlate] : [], 'sanctuary');
   }
 
   async function refreshNejangSanctuary(){
@@ -2337,88 +2867,19 @@ function initMatrixUiWrapper(){
       }
     } catch {}
   }
-
-  window.__checkInToMatrixSanctuary = async (codexName, elementKey, intention, statusEl) => {
-    try {
-      const res = await fetch('/api/matrix/sanctuary/attune', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          codexName,
-          element: elementKey,
-          intention,
-          passcode: nejangPassInput?.value.trim() || ''
-        })
-      });
-      const data = await res.json();
-      if(!res.ok){
-        if(statusEl) statusEl.textContent = data.error || 'Could not check in.';
-        return;
-      }
-      applyNejangMatrixState(data);
-      setNejangStreamOpen(true);
-      if(statusEl){
-        statusEl.textContent = `Checked into Matrix Sanctuary as “${codexName}”`;
-      }
-    } catch {
-      if(statusEl) statusEl.textContent = `Attuned as “${codexName}”`;
-    }
-  };
-
-  document.querySelector('#nejang-refresh-feed-btn')?.addEventListener('click', event => {
-    refreshNejangSanctuary();
-    dropFromElement(event.currentTarget, 0.32);
-  });
-
-  document.querySelector('#nejang-matrix-form')?.addEventListener('submit', async event => {
-    event.preventDefault();
-    const input = document.querySelector('#nejang-matrix-input');
-    const msg = input?.value.trim() || '';
-    if(!msg) return;
-    const codexName = (document.querySelector('#nejang-codex-name')?.value || localStorage.getItem('meniscus.codex_name') || 'Quiet Moss').trim();
-    const activeEl = document.querySelector('.sanctuary-attune-box')?.dataset.activeElement || 'earth';
-    input.value = '';
-    await window.__checkInToMatrixSanctuary(codexName, activeEl, msg, document.querySelector('#nejang-attune-status'));
-  });
-
-  document.querySelector('#nejang-connect-matrix-btn')?.addEventListener('click', async event => {
-    const idInput = document.querySelector('#nejang-matrix-id-input');
-    const matrixUserId = idInput?.value.trim() || '';
-    if(!matrixUserId) return;
-    if(nejangIdStatus) nejangIdStatus.textContent = `Inviting ${matrixUserId} to Sanctuary room...`;
-    try {
-      const res = await fetch('/api/matrix/connect-id', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel: 'sanctuary', matrixUserId })
-      });
-      const data = await res.json();
-      if(!res.ok){
-        if(nejangIdStatus) nejangIdStatus.textContent = data.error || 'Invalid Matrix ID.';
-        return;
-      }
-      if(data.matrix) applyNejangMatrixState(data.matrix);
-      if(nejangIdStatus){
-        nejangIdStatus.textContent = `Connected ${data.matrixUserId} · Room ${data.dedicatedRoomId}`;
-      }
-      dropFromElement(event.currentTarget, 0.42);
-    } catch {
-      if(nejangIdStatus) nejangIdStatus.textContent = 'Could not reach Matrix bridge.';
-    }
-  });
-
-  refreshNejangSanctuary();
+  lazyLoadSanctuary = refreshNejangSanctuary;
 
   // --------------------------------------------------------------------------
   // B. 03 / BOOKING -> 02 CORRESPONDENCE LIVE MATRIX THREAD
   // --------------------------------------------------------------------------
-  let activeInquiryToken = '';
   const inquiryWrapper = document.querySelector('#inquiry-matrix-wrapper');
   const inquiryRxSection = document.querySelector('#inquiry-rx-section');
   const inquiryRxGrid = document.querySelector('#inquiry-rx-grid');
   const inquiryFeed = document.querySelector('#inquiry-matrix-feed');
-  const inquiryTitle = document.querySelector('#inquiry-matrix-title');
   const inquiryIdStatus = document.querySelector('#inquiry-matrix-id-status');
+  const inquiryComposeInput = document.querySelector('#inquiry-matrix-input');
+  const inquiryComposeStatus = document.querySelector('#inquiry-matrix-status');
+  const inquiryIdInput = document.querySelector('#inquiry-matrix-id-input');
 
   function applyInquiryMatrixState(state, rawToken = activeInquiryToken){
     if(!state || !inquiryWrapper) return;
@@ -2426,14 +2887,11 @@ function initMatrixUiWrapper(){
     inquiryWrapper.hidden = !isLive;
     if(!isLive) return;
     if(rawToken) activeInquiryToken = rawToken;
-    if(inquiryTitle && state.thread?.title){
-      inquiryTitle.textContent = state.thread.title;
-    }
     if(inquiryIdStatus && state.thread?.clientMatrixId){
       inquiryIdStatus.textContent = `Linked to ${state.thread.clientMatrixId} (${state.thread.matrixRoomId})`;
     }
-    renderPinnedRxPlates(inquiryRxSection, inquiryRxGrid, state.pinnedPrescriptions || []);
-    renderMatrixFeed(inquiryFeed, state.messages || []);
+    renderPinnedRxPlates(inquiryRxSection, inquiryRxGrid, state.pinnedPrescriptions || [], 'inquiry');
+    renderMatrixFeed(inquiryFeed, state.messages || [], 'inquiry');
   }
 
   window.__renderInquiryMatrixState = applyInquiryMatrixState;
@@ -2442,7 +2900,9 @@ function initMatrixUiWrapper(){
     if(!rawToken) return;
     activeInquiryToken = rawToken;
     try {
-      const res = await fetch(`/api/matrix/thread?channel=inquiry&token=${encodeURIComponent(rawToken)}`);
+      const res = await fetch('/api/matrix/thread?channel=inquiry', {
+        headers: { Authorization: `Bearer ${rawToken}` }
+      });
       if(res.ok){
         const data = await res.json();
         applyInquiryMatrixState(data, rawToken);
@@ -2463,23 +2923,41 @@ function initMatrixUiWrapper(){
     loadInquiryThreadByToken(rawToken);
   };
 
-  try {
-    const savedInqToken = localStorage.getItem('meniscus.inquiry_token');
-    if(savedInqToken) loadInquiryThreadByToken(savedInqToken);
-  } catch {}
+  lazyLoadSavedInquiry = () => {
+    try {
+      const savedInqToken = localStorage.getItem('meniscus.inquiry_token');
+      if(savedInqToken && !activeInquiryToken) loadInquiryThreadByToken(savedInqToken);
+    } catch {}
+  };
 
   document.querySelector('#inquiry-refresh-thread-btn')?.addEventListener('click', event => {
     if(activeInquiryToken) loadInquiryThreadByToken(activeInquiryToken);
     dropFromElement(event.currentTarget, 0.32);
   });
 
+  inquiryComposeInput?.addEventListener('input', () => {
+    clearFieldError(inquiryComposeInput);
+    if(inquiryComposeStatus){
+      inquiryComposeStatus.textContent = '';
+      inquiryComposeStatus.classList.remove('is-error');
+    }
+  });
+
   document.querySelector('#inquiry-matrix-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     if(!activeInquiryToken) return;
-    const input = document.querySelector('#inquiry-matrix-input');
-    const message = input?.value.trim() || '';
-    if(!message) return;
-    input.value = '';
+    const message = inquiryComposeInput?.value.trim() || '';
+    clearFieldError(inquiryComposeInput);
+    if(!message){
+      setFieldError(inquiryComposeInput, 'inquiry-matrix-status');
+      if(inquiryComposeStatus){
+        inquiryComposeStatus.classList.add('is-error');
+        inquiryComposeStatus.textContent = 'Enter a reply before sending.';
+      }
+      inquiryComposeInput?.focus();
+      return;
+    }
+    inquiryComposeInput.value = '';
     try {
       const res = await fetch('/api/matrix/thread/message', {
         method: 'POST',
@@ -2493,15 +2971,34 @@ function initMatrixUiWrapper(){
       if(res.ok){
         const data = await res.json();
         applyInquiryMatrixState(data, activeInquiryToken);
+        if(inquiryComposeStatus){
+          inquiryComposeStatus.classList.remove('is-error');
+          inquiryComposeStatus.textContent = 'Reply sent.';
+        }
+      } else if(inquiryComposeStatus){
+        inquiryComposeStatus.classList.add('is-error');
+        inquiryComposeStatus.textContent = 'Could not send reply.';
       }
-    } catch {}
+    } catch {
+      if(inquiryComposeStatus){
+        inquiryComposeStatus.classList.add('is-error');
+        inquiryComposeStatus.textContent = 'Could not reach correspondence bridge.';
+      }
+    }
   });
+
+  inquiryIdInput?.addEventListener('input', () => clearFieldError(inquiryIdInput));
 
   document.querySelector('#inquiry-connect-matrix-btn')?.addEventListener('click', async event => {
     if(!activeInquiryToken) return;
-    const idInput = document.querySelector('#inquiry-matrix-id-input');
-    const matrixUserId = idInput?.value.trim() || '';
-    if(!matrixUserId) return;
+    const matrixUserId = inquiryIdInput?.value.trim() || '';
+    clearFieldError(inquiryIdInput);
+    if(!matrixUserId){
+      setFieldError(inquiryIdInput, 'inquiry-matrix-id-status');
+      if(inquiryIdStatus) inquiryIdStatus.textContent = 'Enter your Element ID (e.g. @name:matrix.org).';
+      inquiryIdInput?.focus();
+      return;
+    }
     if(inquiryIdStatus) inquiryIdStatus.textContent = `Connecting ${matrixUserId}...`;
     try {
       const res = await fetch('/api/matrix/connect-id', {
@@ -2515,6 +3012,7 @@ function initMatrixUiWrapper(){
       });
       const data = await res.json();
       if(!res.ok){
+        setFieldError(inquiryIdInput, 'inquiry-matrix-id-status');
         if(inquiryIdStatus) inquiryIdStatus.textContent = data.error || 'Could not connect Matrix ID.';
         return;
       }
@@ -2531,7 +3029,6 @@ function initMatrixUiWrapper(){
   // --------------------------------------------------------------------------
   // C. 03 / BOOKING -> 00 1:1 PRIVATE CLIENT SANCTUARY (#manage?token=...)
   // --------------------------------------------------------------------------
-  let activeManageToken = '';
   let activeManagedBooking = null;
   let activeManageMatrixState = null;
   let reschedMonthDate = new Date();
@@ -2539,6 +3036,8 @@ function initMatrixUiWrapper(){
   let reschedAvailability = {};
   let reschedSelectedYmd = null;
   let reschedSelectedUtc = null;
+  let reschedAbortCtrl = null;
+  let reschedSeq = 0;
 
   const manageItem = document.querySelector('#manage-ledger-item');
   const manageRowDomain = document.querySelector('#manage-row-domain');
@@ -2557,6 +3056,13 @@ function initMatrixUiWrapper(){
   const manageAudioRoomLink = document.querySelector('#manage-audio-room-link');
   const manageVideoRoomLink = document.querySelector('#manage-video-room-link');
   const manageIdStatus = document.querySelector('#manage-matrix-id-status');
+  const manageComposeInput = document.querySelector('#manage-matrix-input');
+  const manageComposeStatus = document.querySelector('#manage-matrix-status');
+  const manageIdInput = document.querySelector('#manage-matrix-id-input');
+
+  manageIcsLink?.addEventListener('click', () => {
+    downloadAuthenticatedIcs(activeManageToken, activeManagedBooking?.referenceCode || 'session', manageStatus);
+  });
 
   function applyManagePortalData(booking, matrixState){
     activeManagedBooking = booking;
@@ -2565,13 +3071,12 @@ function initMatrixUiWrapper(){
     if(manageDetailsWrap) manageDetailsWrap.hidden = false;
     if(manageRowDomain) manageRowDomain.textContent = `${booking.sessionTitle} (${booking.mode === 'online' ? 'Online' : 'In-Person'})`;
     if(manageRowRef) manageRowRef.textContent = booking.referenceCode;
-    if(manageIcsLink && booking.icsDownloadPath) manageIcsLink.href = booking.icsDownloadPath;
     if(manageOpenReschedBtn) manageOpenReschedBtn.hidden = !booking.canReschedule;
     if(manageReschedSep) manageReschedSep.hidden = !booking.canReschedule;
 
     if(manageSummaryGrid){
       const dt = new Date(booking.startUtc);
-      const settingLine = booking.setting?.locationLine || booking.setting?.heading || booking.mode;
+      const settingLine = booking.setting?.locationLine || booking.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.';
       manageSummaryGrid.innerHTML = `
         <div class="receipt-cell"><span class="receipt-label">Client &amp; Reference</span><span class="receipt-val">${escHtml(booking.clientName)} · ${escHtml(booking.referenceCode)}</span></div>
         <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escHtml(booking.sessionTitle)} (${escHtml(booking.priceFormatted)})</span></div>
@@ -2594,8 +3099,8 @@ function initMatrixUiWrapper(){
         if(manageAudioRoomLink && ls.audioMantraEmbedUrl) manageAudioRoomLink.href = ls.audioMantraEmbedUrl;
         if(manageVideoRoomLink && ls.directRoomUrl) manageVideoRoomLink.href = ls.directRoomUrl;
       }
-      renderPinnedRxPlates(manageRxSection, manageRxGrid, matrixState.pinnedPrescriptions || []);
-      renderMatrixFeed(manageFeed, matrixState.messages || []);
+      renderPinnedRxPlates(manageRxSection, manageRxGrid, matrixState.pinnedPrescriptions || [], 'booking');
+      renderMatrixFeed(manageFeed, matrixState.messages || [], 'booking');
       if(manageIdStatus && matrixState.thread?.clientMatrixId){
         manageIdStatus.textContent = `Connected to ${matrixState.thread.clientMatrixId} · Room ${matrixState.thread.matrixRoomId}`;
       }
@@ -2620,7 +3125,9 @@ function initMatrixUiWrapper(){
       manageLoadingMsg.textContent = 'Opening reservation details...';
     }
     try {
-      const res = await fetch(`/api/bookings/manage?token=${encodeURIComponent(rawToken)}`);
+      const res = await fetch('/api/bookings/manage', {
+        headers: { Authorization: `Bearer ${rawToken}` }
+      });
       const data = await res.json();
       if(!res.ok){
         if(manageLoadingMsg) manageLoadingMsg.textContent = data.error || 'Could not load reservation.';
@@ -2641,24 +3148,42 @@ function initMatrixUiWrapper(){
   document.querySelector('#manage-refresh-thread-btn')?.addEventListener('click', async event => {
     if(!activeManageToken) return;
     try {
-      const res = await fetch(`/api/matrix/thread?channel=booking&token=${encodeURIComponent(activeManageToken)}`);
+      const res = await fetch('/api/matrix/thread?channel=booking', {
+        headers: { Authorization: `Bearer ${activeManageToken}` }
+      });
       if(res.ok){
         const state = await res.json();
         activeManageMatrixState = state;
-        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || []);
-        renderMatrixFeed(manageFeed, state.messages || []);
+        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || [], 'booking');
+        renderMatrixFeed(manageFeed, state.messages || [], 'booking');
       }
     } catch {}
     dropFromElement(event.currentTarget, 0.32);
   });
 
+  manageComposeInput?.addEventListener('input', () => {
+    clearFieldError(manageComposeInput);
+    if(manageComposeStatus){
+      manageComposeStatus.textContent = '';
+      manageComposeStatus.classList.remove('is-error');
+    }
+  });
+
   document.querySelector('#manage-matrix-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     if(!activeManageToken) return;
-    const input = document.querySelector('#manage-matrix-input');
-    const message = input?.value.trim() || '';
-    if(!message) return;
-    input.value = '';
+    const message = manageComposeInput?.value.trim() || '';
+    clearFieldError(manageComposeInput);
+    if(!message){
+      setFieldError(manageComposeInput, 'manage-matrix-status');
+      if(manageComposeStatus){
+        manageComposeStatus.classList.add('is-error');
+        manageComposeStatus.textContent = 'Enter a message before sending.';
+      }
+      manageComposeInput?.focus();
+      return;
+    }
+    manageComposeInput.value = '';
     try {
       const res = await fetch('/api/matrix/thread/message', {
         method: 'POST',
@@ -2672,17 +3197,36 @@ function initMatrixUiWrapper(){
       if(res.ok){
         const state = await res.json();
         activeManageMatrixState = state;
-        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || []);
-        renderMatrixFeed(manageFeed, state.messages || []);
+        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || [], 'booking');
+        renderMatrixFeed(manageFeed, state.messages || [], 'booking');
+        if(manageComposeStatus){
+          manageComposeStatus.classList.remove('is-error');
+          manageComposeStatus.textContent = 'Message sent.';
+        }
+      } else if(manageComposeStatus){
+        manageComposeStatus.classList.add('is-error');
+        manageComposeStatus.textContent = 'Could not send message.';
       }
-    } catch {}
+    } catch {
+      if(manageComposeStatus){
+        manageComposeStatus.classList.add('is-error');
+        manageComposeStatus.textContent = 'Could not reach practice thread.';
+      }
+    }
   });
+
+  manageIdInput?.addEventListener('input', () => clearFieldError(manageIdInput));
 
   document.querySelector('#manage-connect-matrix-btn')?.addEventListener('click', async event => {
     if(!activeManageToken) return;
-    const idInput = document.querySelector('#manage-matrix-id-input');
-    const matrixUserId = idInput?.value.trim() || '';
-    if(!matrixUserId) return;
+    const matrixUserId = manageIdInput?.value.trim() || '';
+    clearFieldError(manageIdInput);
+    if(!matrixUserId){
+      setFieldError(manageIdInput, 'manage-matrix-id-status');
+      if(manageIdStatus) manageIdStatus.textContent = 'Enter your Element ID (e.g. @name:matrix.org).';
+      manageIdInput?.focus();
+      return;
+    }
     if(manageIdStatus) manageIdStatus.textContent = `Creating private Matrix room with ${matrixUserId}...`;
     try {
       const res = await fetch('/api/matrix/connect-id', {
@@ -2696,13 +3240,14 @@ function initMatrixUiWrapper(){
       });
       const data = await res.json();
       if(!res.ok){
+        setFieldError(manageIdInput, 'manage-matrix-id-status');
         if(manageIdStatus) manageIdStatus.textContent = data.error || 'Could not connect Matrix ID.';
         return;
       }
       if(data.matrix){
         activeManageMatrixState = data.matrix;
-        renderPinnedRxPlates(manageRxSection, manageRxGrid, data.matrix.pinnedPrescriptions || []);
-        renderMatrixFeed(manageFeed, data.matrix.messages || []);
+        renderPinnedRxPlates(manageRxSection, manageRxGrid, data.matrix.pinnedPrescriptions || [], 'booking');
+        renderMatrixFeed(manageFeed, data.matrix.messages || [], 'booking');
       }
       if(manageIdStatus){
         manageIdStatus.textContent = `Invited ${data.matrixUserId} to dedicated Matrix room ${data.dedicatedRoomId}`;
@@ -2714,26 +3259,74 @@ function initMatrixUiWrapper(){
   });
 
   // Self-Serve Rescheduling Calendar inside 00 1:1 Private Client Sanctuary
+  const manageCalPrev = document.querySelector('#manage-cal-prev');
   const manageCalMonth = document.querySelector('#manage-cal-month');
   const manageCalDays = document.querySelector('#manage-cal-days');
   const manageSlotHeading = document.querySelector('#manage-slot-heading');
   const manageSlotList = document.querySelector('#manage-slot-list');
   const manageConfirmReschedBtn = document.querySelector('#manage-confirm-resched-btn');
 
+  function isReschedPastOrCurrent(d){
+    const now = new Date();
+    return d.getFullYear() < now.getFullYear() || (d.getFullYear() === now.getFullYear() && d.getMonth() <= now.getMonth());
+  }
+
+  function renderManageError(msg){
+    if(!manageStatus) return;
+    manageStatus.textContent = '';
+    manageStatus.classList.add('is-error');
+    manageStatus.append(document.createTextNode(`${msg} `));
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'note-action note-release';
+    retryBtn.textContent = 'Retry';
+    retryBtn.addEventListener('click', () => loadReschedMonth());
+    manageStatus.append(retryBtn);
+  }
+
   async function loadReschedMonth(){
     if(!activeManagedBooking) return;
+    if(manageCalPrev) manageCalPrev.disabled = isReschedPastOrCurrent(reschedMonthDate);
     const monthStr = `${reschedMonthDate.getFullYear()}-${String(reschedMonthDate.getMonth() + 1).padStart(2, '0')}`;
     if(manageCalMonth){
       manageCalMonth.textContent = reschedMonthDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     }
-    try {
-      const res = await fetch(`/api/availability?session=${encodeURIComponent(activeManagedBooking.sessionId)}&mode=${encodeURIComponent(activeManagedBooking.mode)}&month=${encodeURIComponent(monthStr)}&manageToken=${encodeURIComponent(activeManageToken)}`);
-      const data = await res.json();
-      reschedAvailability = res.ok ? (data.days || {}) : {};
-    } catch {
-      reschedAvailability = {};
+    reschedAbortCtrl?.abort();
+    reschedAbortCtrl = new AbortController();
+    const reqSeq = ++reschedSeq;
+    if(manageStatus){
+      manageStatus.classList.remove('is-error');
+      manageStatus.textContent = 'Checking reschedule openings...';
     }
-    renderReschedDays();
+    try {
+      const res = await fetch(
+        `/api/availability?session=${encodeURIComponent(activeManagedBooking.sessionId)}&mode=${encodeURIComponent(activeManagedBooking.mode)}&month=${encodeURIComponent(monthStr)}`,
+        {
+          headers: { Authorization: `Bearer ${activeManageToken}` },
+          signal: reschedAbortCtrl.signal
+        }
+      );
+      if(reqSeq !== reschedSeq) return;
+      if(!res.ok){
+        reschedAvailability = {};
+        renderReschedDays();
+        renderManageError('Could not load reschedule openings.');
+        return;
+      }
+      const data = await res.json();
+      if(reqSeq !== reschedSeq) return;
+      reschedAvailability = data.days || {};
+      if(manageStatus){
+        manageStatus.classList.remove('is-error');
+        manageStatus.textContent = Object.keys(reschedAvailability).length === 0 ? 'No openings in this month — try the next month.' : '';
+      }
+      renderReschedDays();
+    } catch (err) {
+      if(err?.name === 'AbortError' || reqSeq !== reschedSeq) return;
+      reschedAvailability = {};
+      renderReschedDays();
+      renderManageError('Connection interrupted while checking openings.');
+    }
   }
 
   function renderReschedDays(){
@@ -2747,13 +3340,19 @@ function initMatrixUiWrapper(){
       html += `<span class="cal-day is-empty" aria-hidden="true"></span>`;
     }
     const availDates = Object.keys(reschedAvailability);
-    if(!reschedSelectedYmd && availDates.length > 0) reschedSelectedYmd = availDates[0];
+    if((!reschedSelectedYmd || !reschedAvailability[reschedSelectedYmd]) && availDates.length > 0){
+      reschedSelectedYmd = availDates[0];
+    }
 
     for(let d = 1; d <= daysInMonth; d++){
       const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-      const hasSlots = (reschedAvailability[ymd] || []).length > 0;
-      const isSelected = ymd === reschedSelectedYmd;
-      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-resched-ymd="${ymd}" ${hasSlots ? '' : 'disabled'}>${d}</button>`;
+      const slots = reschedAvailability[ymd] || [];
+      const hasSlots = slots.length > 0;
+      const isSelected = hasSlots && ymd === reschedSelectedYmd;
+      const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
+        weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
+      });
+      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-resched-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? '' : 'disabled'}>${d}</button>`;
     }
     manageCalDays.innerHTML = html;
     manageCalDays.querySelectorAll('[data-resched-ymd]').forEach(btn => {
@@ -2761,7 +3360,11 @@ function initMatrixUiWrapper(){
         reschedSelectedYmd = btn.dataset.reschedYmd;
         reschedSelectedUtc = null;
         if(manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = true;
-        renderReschedDays();
+        manageCalDays.querySelectorAll('[data-resched-ymd]').forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('is-selected', active);
+          b.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
         renderReschedSlots();
       });
     });
@@ -2778,15 +3381,36 @@ function initMatrixUiWrapper(){
     const [y, m, d] = reschedSelectedYmd.split('-').map(Number);
     manageSlotHeading.textContent = new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
     const slots = reschedAvailability[reschedSelectedYmd] || [];
-    manageSlotList.innerHTML = slots.map(s => {
+    const hasSelected = slots.some(s => s.startUtc === reschedSelectedUtc);
+    manageSlotList.innerHTML = slots.map((s, idx) => {
       const label = new Date(s.startUtc).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-      return `<button type="button" class="slot-btn ${s.startUtc === reschedSelectedUtc ? 'is-selected' : ''}" data-resched-utc="${s.startUtc}">${label}</button>`;
+      const isSel = s.startUtc === reschedSelectedUtc;
+      const tabIdx = isSel || (!hasSelected && idx === 0) ? 0 : -1;
+      return `<button type="button" class="slot-btn ${isSel ? 'is-selected' : ''}" role="option" aria-selected="${isSel ? 'true' : 'false'}" tabindex="${tabIdx}" data-resched-utc="${s.startUtc}">${label}</button>`;
     }).join('');
-    manageSlotList.querySelectorAll('[data-resched-utc]').forEach(btn => {
+
+    const slotBtns = [...manageSlotList.querySelectorAll('[data-resched-utc]')];
+    slotBtns.forEach((btn, idx) => {
       btn.addEventListener('click', () => {
         reschedSelectedUtc = btn.dataset.reschedUtc;
-        manageSlotList.querySelectorAll('[data-resched-utc]').forEach(b => b.classList.toggle('is-selected', b === btn));
+        slotBtns.forEach(b => {
+          const active = b === btn;
+          b.classList.toggle('is-selected', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+          b.tabIndex = active ? 0 : -1;
+        });
         if(manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = false;
+      });
+      btn.addEventListener('keydown', event => {
+        let next = -1;
+        if(event.key === 'ArrowDown' || event.key === 'ArrowRight') next = (idx + 1) % slotBtns.length;
+        else if(event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = (idx - 1 + slotBtns.length) % slotBtns.length;
+        else if(event.key === 'Home') next = 0;
+        else if(event.key === 'End') next = slotBtns.length - 1;
+        if(next === -1) return;
+        event.preventDefault();
+        slotBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
+        slotBtns[next].focus();
       });
     });
   }
@@ -2801,7 +3425,8 @@ function initMatrixUiWrapper(){
     if(manageReschedBench) manageReschedBench.hidden = true;
   });
 
-  document.querySelector('#manage-cal-prev')?.addEventListener('click', () => {
+  manageCalPrev?.addEventListener('click', () => {
+    if(isReschedPastOrCurrent(reschedMonthDate)) return;
     reschedMonthDate.setMonth(reschedMonthDate.getMonth() - 1);
     reschedSelectedYmd = null;
     loadReschedMonth();
@@ -2815,7 +3440,11 @@ function initMatrixUiWrapper(){
 
   manageConfirmReschedBtn?.addEventListener('click', async () => {
     if(!activeManageToken || !reschedSelectedUtc) return;
-    if(manageStatus) manageStatus.textContent = 'Updating reservation...';
+    manageConfirmReschedBtn.disabled = true;
+    if(manageStatus){
+      manageStatus.classList.remove('is-error');
+      manageStatus.textContent = 'Updating reservation...';
+    }
     try {
       const res = await fetch('/api/bookings/reschedule', {
         method: 'POST',
@@ -2827,14 +3456,26 @@ function initMatrixUiWrapper(){
       });
       const data = await res.json();
       if(!res.ok){
-        if(manageStatus) manageStatus.textContent = data.error || 'Could not reschedule.';
+        if(manageStatus){
+          manageStatus.classList.add('is-error');
+          manageStatus.textContent = data.error || 'Could not reschedule.';
+        }
+        manageConfirmReschedBtn.disabled = false;
         return;
       }
+      clearAvailabilityCache();
       if(manageReschedBench) manageReschedBench.hidden = true;
       applyManagePortalData(data.booking, activeManageMatrixState);
-      if(manageStatus) manageStatus.textContent = 'Session time updated';
+      if(manageStatus){
+        manageStatus.classList.remove('is-error');
+        manageStatus.textContent = 'Session time updated';
+      }
     } catch {
-      if(manageStatus) manageStatus.textContent = 'Could not reach booking service.';
+      if(manageStatus){
+        manageStatus.classList.add('is-error');
+        manageStatus.textContent = 'Could not reach booking service.';
+      }
+      manageConfirmReschedBtn.disabled = false;
     }
   });
 }
