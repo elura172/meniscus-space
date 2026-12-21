@@ -10,7 +10,7 @@
   --space-2xl: 89px;
 
   /* Golden Modular Typography Scale (1rem = 14px via html 87.5%) */
-  --text-2xs: 0.7rem;
+  --text-2xs: 0.786rem;
   --text-xs: 0.786rem;
   --text-sm: 0.9rem;
   --text-base: 1rem;
@@ -31,7 +31,7 @@
   --cerulean: oklch(0.76 0.125 232);
   --hairline: oklch(0.96 0.008 242 / 0.18);
   --hairline-strong: oklch(0.96 0.008 242 / 0.56);
-  --reading-scrim: oklch(0.10 0.018 248 / 0.45);
+  --reading-scrim: oklch(0.09 0.018 248 / 0.80);
 
   /* Five Luminous Engineering Discipline OKLCH Signal Tokens */
   --sig-edge: oklch(0.76 0.130 236);
@@ -174,6 +174,17 @@ summary:focus-visible,
   position: sticky;
   top: var(--page-pad-y);
   min-width: 0;
+  isolation: isolate;
+}
+.directory-label::before {
+  content: '';
+  position: absolute;
+  inset: -18px -24px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 32px;
+  background: var(--reading-scrim);
+  filter: blur(22px);
 }
 
 /* Clean Two-Column Swiss Grid: Left Rail (23.6vw = phi^-3) + Main Stage (1fr) */
@@ -200,10 +211,22 @@ summary:focus-visible,
   font-weight: 400;
 }
 .masthead-mark {
+  position: relative;
+  isolation: isolate;
   display: block;
   width: var(--space-2xl);
   height: var(--space-2xl);
   transition: opacity 220ms ease, transform 240ms var(--ease-water);
+}
+.masthead-mark::before {
+  content: '';
+  position: absolute;
+  inset: -16px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  background: var(--reading-scrim);
+  filter: blur(20px);
 }
 .masthead-mark img {
   display: block;
@@ -228,10 +251,23 @@ summary:focus-visible,
   gap: var(--space-md);
 }
 .practice-block {
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   gap: var(--space-3xs);
   line-height: 1.382;
+}
+.practice-block::before,
+.masthead-right::before {
+  content: '';
+  position: absolute;
+  inset: -14px -22px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 28px;
+  background: var(--reading-scrim);
+  filter: blur(20px);
 }
 .masthead .practice {
   font-size: var(--text-base);
@@ -255,6 +291,8 @@ summary:focus-visible,
 }
 
 .masthead-right {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: var(--space-md);
@@ -432,13 +470,19 @@ body.is-tension-hold .datum-rule {
   isolation: isolate;
   width: fit-content;
   max-width: min(58ch, 100%);
-  padding: var(--space-xs) var(--space-sm);
-  margin: calc(var(--space-xs) * -1) calc(var(--space-sm) * -1);
-  border-radius: 12px;
-  background: radial-gradient(ellipse at 36% 42%, var(--reading-scrim) 0%, transparent 80%);
   outline: none;
   animation: stageReveal 440ms var(--ease-water);
   transition: opacity 145ms var(--ease-settle), transform 145ms var(--ease-settle);
+}
+.surface-epigraph::before {
+  content: '';
+  position: absolute;
+  inset: -24px -36px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 36px;
+  background: var(--reading-scrim);
+  filter: blur(26px);
 }
 body.is-tension-hold .surface-epigraph {
   opacity: 0.42;
@@ -522,12 +566,18 @@ body.is-tension-hold .surface-epigraph {
   isolation: isolate;
   max-width: min(860px, 72vw);
   width: 100%;
-  padding: var(--space-xs) var(--space-sm);
-  margin: calc(var(--space-xs) * -1) calc(var(--space-sm) * -1);
-  border-radius: 12px;
-  background: linear-gradient(180deg, var(--reading-scrim), oklch(0.10 0.018 248 / 0.34));
   animation: stageReveal 440ms var(--ease-water);
   transition: opacity 145ms var(--ease-settle), transform 145ms var(--ease-settle);
+}
+.stage-view::before {
+  content: '';
+  position: absolute;
+  inset: -24px -36px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 36px;
+  background: var(--reading-scrim);
+  filter: blur(26px);
 }
 
 .is-veiling,
@@ -1276,17 +1326,32 @@ textarea:focus {
 }
 .colophon > .copyright {
   grid-column: 1;
+  position: relative;
+  isolation: isolate;
   font-size: var(--text-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .colophon-meta {
   grid-column: 2;
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-md);
+}
+.colophon > .copyright::before,
+.colophon-meta::before {
+  content: '';
+  position: absolute;
+  inset: -12px -20px;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 26px;
+  background: var(--reading-scrim);
+  filter: blur(18px);
 }
 .colophon-shortcuts {
   display: inline-flex;
@@ -1382,7 +1447,7 @@ textarea:focus {
   }
   .note-action:hover { color: var(--cerulean); }
   .text-link:hover { color: var(--cerulean); }
-  .colophon:hover .shortcut-hint { opacity: 0.85; }
+  .colophon:hover .shortcut-hint { color: var(--ink); }
 }
 
 @media (pointer: coarse) {
@@ -1466,7 +1531,8 @@ textarea:focus {
   }
   .directory-label,
   .has-stage .directory-label {
-    position: static;
+    position: relative;
+    top: auto;
     width: 100%;
   }
   .rail-status {
@@ -1498,8 +1564,6 @@ textarea:focus {
     grid-column: 1 / -1;
     width: 100%;
     max-width: 100%;
-    padding: var(--space-xs);
-    margin: 0;
   }
   .epigraph-statement { font-size: clamp(2rem, 8.5vw, 2.618rem); }
   .stage-statement { font-size: clamp(1.75rem, 7vw, 2.25rem); }
@@ -1566,12 +1630,14 @@ textarea:focus {
     --cerulean: oklch(0.84 0.135 232);
     --hairline: oklch(0.96 0.008 242 / 0.36);
     --hairline-strong: oklch(0.96 0.008 242 / 0.78);
+    --reading-scrim: oklch(0.06 0.016 248 / 0.90);
   }
 }
 
 @media print {
   html, body { background: #fff; color: #000; }
   .surface-frame, .skip-link, .horizon-datum, .stage-footer, .shortcut-hint { display: none !important; }
+  .masthead-mark::before, .practice-block::before, .masthead-right::before, .directory-label::before, .surface-epigraph::before, .stage-view::before, .colophon > .copyright::before, .colophon-meta::before { display: none !important; }
   .page, .has-stage .page { display: block; min-height: 0; padding: 0; }
   .directory-label { transform: none !important; margin-bottom: 21px; }
   .has-stage .surface-epigraph { display: none !important; }
