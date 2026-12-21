@@ -585,10 +585,12 @@
                       <label class="cotton-field">
                         <span class="field-label">Your name <span class="optional-tag">(required)</span></span>
                         <input type="text" id="intake-name" name="name" autocomplete="name" required placeholder="Full or preferred name">
+                        <span class="field-error" id="intake-name-error" hidden></span>
                       </label>
                       <label class="cotton-field">
                         <span class="field-label">Email address <span class="optional-tag">(required)</span></span>
                         <input type="email" id="intake-email" name="email" autocomplete="email" required placeholder="For confirmation &amp; calendar invite">
+                        <span class="field-error" id="intake-email-error" hidden></span>
                       </label>
                       <label class="cotton-field">
                         <span class="field-label">Phone / Signal <span class="optional-tag">(optional)</span></span>
@@ -612,13 +614,17 @@
                     <label class="cotton-field">
                       <span class="field-label" id="intake-intention-label">Intention &amp; Care Notes <span class="optional-tag">(required · min 4 chars)</span></span>
                       <textarea id="intake-intention" rows="2" minlength="4" required placeholder="Share what is asking for care in your body or breath, plus any pacing or accessibility notes..."></textarea>
+                      <span class="field-error" id="intake-intention-error" hidden></span>
                     </label>
 
-                    <label class="policy-check">
-                      <input type="checkbox" id="intake-policy" required>
-                      <span class="check-mark" aria-hidden="true"></span>
-                      <span class="policy-copy">I understand breathwork, vocal resonance &amp; warm-compress sessions are integrative complementary care and agree to the 24-hour rescheduling boundary <span class="optional-tag">(required)</span>.</span>
-                    </label>
+                    <div class="policy-field">
+                      <label class="policy-check">
+                        <input type="checkbox" id="intake-policy" required>
+                        <span class="check-mark" aria-hidden="true"></span>
+                        <span class="policy-copy">I understand breathwork, vocal resonance &amp; warm-compress sessions are integrative complementary care and agree to the 24-hour rescheduling boundary <span class="optional-tag">(required)</span>.</span>
+                      </label>
+                      <span class="field-error" id="intake-policy-error" hidden></span>
+                    </div>
 
                     <div class="ledger-footer-bar">
                       <div class="brief-actions">
@@ -635,10 +641,12 @@
                 <div class="booking-step-pane" id="bstep-4" tabindex="-1" hidden>
                   <div id="payment-checkout-wrap">
                     <p class="selection-ribbon" id="payment-selection-ribbon"></p>
-                    <p class="hold-countdown-bar" id="hold-countdown-bar" hidden>
-                      <span id="hold-countdown-text">Time slot held · 15:00 remaining</span>
-                      <button type="button" class="note-action note-release" id="hold-expired-reselect-btn" hidden>Select a new time →</button>
-                    </p>
+                    <div class="hold-countdown-bar" id="hold-countdown-bar" hidden>
+                      <span class="hold-countdown-copy" id="hold-countdown-active">Time held for <strong class="hold-countdown-time" id="hold-countdown-timer">15:00</strong></span>
+                      <span class="hold-countdown-copy" id="hold-countdown-expired" role="status" aria-live="polite" hidden>This temporary hold expired — please choose a fresh time.</span>
+                      <button type="button" class="hold-countdown-action" id="hold-release-reselect-btn">Release &amp; pick another time</button>
+                      <button type="button" class="note-action note-release" id="hold-expired-reselect-btn" hidden>Select a new time <span aria-hidden="true">→</span></button>
+                    </div>
 
                     <div id="payment-method-bar" class="nejang-element-bar" role="radiogroup" aria-label="Payment method" style="margin-bottom:var(--space-md);" hidden>
                       <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" tabindex="0" data-pay-method="stripe" data-nejang-element="water">Card / Apple Pay</button>
@@ -656,7 +664,7 @@
 
                     <div class="ledger-footer-bar">
                       <div class="brief-actions">
-                        <button type="button" class="note-action" data-goto-step="3" id="back-to-intake-btn">← Intake</button>
+                        <button type="button" class="note-action" data-goto-step="3" id="back-to-intake-btn">← Release hold &amp; edit intake</button>
                         <span class="action-sep" aria-hidden="true">·</span>
                         <button type="button" class="note-action note-release" id="confirm-payment-btn">Request this time</button>
                       </div>
