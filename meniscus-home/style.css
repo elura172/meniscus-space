@@ -533,18 +533,12 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
   flex-wrap: wrap;
   gap: var(--space-sm) var(--space-md);
 }
-.shortcut-toggle[aria-pressed="true"] {
-  color: var(--cerulean);
-}
 .shortcut-hint {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   letter-spacing: 0.05em;
   color: var(--muted);
   transition: color 200ms ease;
-}
-.shortcut-hint.is-disabled {
-  text-decoration: line-through;
 }
 .shortcut-hint span.is-pressed { color: var(--cerulean); }
 

@@ -103,25 +103,6 @@ function clearAvailabilityCache() {
   availabilityCache.clear();
 }
 
-const SHORTCUTS_STORAGE_KEY = 'meniscus.shortcuts_enabled';
-let shortcutsEnabled = false;
-try {
-  shortcutsEnabled = localStorage.getItem(SHORTCUTS_STORAGE_KEY) === 'true';
-} catch {}
-
-function syncShortcutUi() {
-  const toggleBtn = document.querySelector('#shortcut-toggle-btn');
-  const hintEl = document.querySelector('#shortcut-hint');
-  if (toggleBtn) {
-    toggleBtn.setAttribute('aria-pressed', shortcutsEnabled ? 'true' : 'false');
-    toggleBtn.textContent = shortcutsEnabled ? 'Shortcuts: on' : 'Shortcuts: off';
-  }
-  if (hintEl) {
-    hintEl.classList.toggle('is-disabled', !shortcutsEnabled);
-  }
-}
-syncShortcutUi();
-
 let lazyLoadBookingConfig = null;
 let lazyLoadSavedInquiry = null;
 let lazyLoadSanctuary = null;
@@ -906,16 +887,6 @@ function setBreathPacer(open){
 }
 
 document.addEventListener('click', event => {
-  const shortcutToggle = event.target.closest('#shortcut-toggle-btn');
-  if(shortcutToggle){
-    event.preventDefault();
-    shortcutsEnabled = !shortcutsEnabled;
-    try { localStorage.setItem(SHORTCUTS_STORAGE_KEY, String(shortcutsEnabled)); } catch {}
-    syncShortcutUi();
-    dropFromElement(shortcutToggle, 0.34);
-    return;
-  }
-
   const breathToggle = event.target.closest('#breath-toggle-btn');
   if(breathToggle){
     event.preventDefault();
@@ -1158,10 +1129,12 @@ function flashShortcutKey(keyName){
 }
 
 window.addEventListener('keydown', event => {
-  if(event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
+  if(event.isComposing) return;
+
+  const noMod = !event.metaKey && !event.ctrlKey && !event.altKey;
 
   // Focus trap inside modal breath pacer overlay
-  if(breathActive && event.key === 'Tab'){
+  if(noMod && breathActive && event.key === 'Tab'){
     const overlay = document.querySelector('#breath-overlay');
     const focusables = overlay
       ? [...overlay.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')]
@@ -1181,29 +1154,31 @@ window.addEventListener('keydown', event => {
   }
 
   // Arrow-key / Home / End roving focus inside .work-ledger and .index-links
-  const navItem = event.target?.closest('.ledger-trigger, .index-links [data-dialog]');
-  if(navItem){
-    const group = navItem.closest('.work-ledger, .index-links');
-    const items = group ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')] : [];
-    const idx = items.indexOf(navItem);
-    if(idx !== -1 && items.length > 1){
-      const isHoriz = group.classList.contains('index-links') && innerWidth <= 600;
-      let next = -1;
-      if(event.key === 'ArrowDown' || (isHoriz && event.key === 'ArrowRight')) next = (idx + 1) % items.length;
-      else if(event.key === 'ArrowUp' || (isHoriz && event.key === 'ArrowLeft')) next = (idx - 1 + items.length) % items.length;
-      else if(event.key === 'Home') next = 0;
-      else if(event.key === 'End') next = items.length - 1;
-      if(next !== -1){
-        event.preventDefault();
-        items[next].focus();
-        return;
+  if(noMod){
+    const navItem = event.target?.closest?.('.ledger-trigger, .index-links [data-dialog]');
+    if(navItem){
+      const group = navItem.closest('.work-ledger, .index-links');
+      const items = group ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')] : [];
+      const idx = items.indexOf(navItem);
+      if(idx !== -1 && items.length > 1){
+        const isHoriz = group.classList.contains('index-links') && innerWidth <= 600;
+        let next = -1;
+        if(event.key === 'ArrowDown' || (isHoriz && event.key === 'ArrowRight')) next = (idx + 1) % items.length;
+        else if(event.key === 'ArrowUp' || (isHoriz && event.key === 'ArrowLeft')) next = (idx - 1 + items.length) % items.length;
+        else if(event.key === 'Home') next = 0;
+        else if(event.key === 'End') next = items.length - 1;
+        if(next !== -1){
+          event.preventDefault();
+          items[next].focus();
+          return;
+        }
       }
     }
   }
 
-  const inFormControl = Boolean(event.target?.closest('input, textarea, select, [contenteditable="true"]'));
+  const inFormControl = Boolean(event.target?.closest?.('input, textarea, select, [contenteditable="true"]'));
 
-  if(event.key === 'Escape'){
+  if(noMod && event.key === 'Escape'){
     if(breathActive){
       event.preventDefault();
       flashShortcutKey('escape');
@@ -1220,30 +1195,29 @@ window.addEventListener('keydown', event => {
     return;
   }
 
-  if(!shortcutsEnabled || inFormControl) return;
-  const key = event.key.toLowerCase();
-  if(key === 'r'){
+  // Modifier-gated global shortcuts (Alt+Shift + physical key code, WCAG 2.2 SC 2.1.4)
+  if(inFormControl) return;
+  if(!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+  if(event.code === 'KeyR'){
     event.preventDefault();
     flashShortcutKey('r');
     setBreathPacer(!breathActive);
-    return;
-  }
-  if(key === 's' || key === 'w'){
+  } else if(event.code === 'KeyS'){
     event.preventDefault();
     flashShortcutKey('s');
     dropFromElement(document.querySelector('.index-links [data-dialog="sessions"]'), 0.48);
     openStage('sessions', true);
-  } else if(key === 'p' || key === 'a'){
+  } else if(event.code === 'KeyP'){
     event.preventDefault();
     flashShortcutKey('p');
     dropFromElement(document.querySelector('.index-links [data-dialog="practice"]'), 0.48);
     openStage('practice', true);
-  } else if(key === 'b' || key === 'c'){
+  } else if(event.code === 'KeyB'){
     event.preventDefault();
     flashShortcutKey('b');
     dropFromElement(document.querySelector('.index-links [data-dialog="booking"]'), 0.48);
     openStage('booking', true);
-  } else if(key === 'n'){
+  } else if(event.code === 'KeyN'){
     event.preventDefault();
     flashShortcutKey('n');
     dropFromElement(document.querySelector('.index-links [data-dialog="sanctuary"]'), 0.48);
@@ -2084,35 +2058,55 @@ function initBookingFlow(){
       selectedDateYmd = availDates[0];
     }
 
+    let firstAvailableSeen = false;
     for(let d = 1; d <= daysInMonth; d++){
       const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const slots = monthAvailability[ymd] || [];
       const hasSlots = slots.length > 0;
       const isSelected = hasSlots && ymd === selectedDateYmd;
+      const isTabStop = hasSlots && (isSelected || (!selectedDateYmd && !firstAvailableSeen));
+      if(hasSlots) firstAvailableSeen = true;
       const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
         weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
       });
       html += `
-        <button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-cal-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? '' : 'disabled'}>
+        <button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-cal-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? `tabindex="${isTabStop ? 0 : -1}"` : 'disabled'}>
           ${d}
         </button>
       `;
     }
     calDaysGrid.innerHTML = html;
 
-    calDaysGrid.querySelectorAll('[data-cal-ymd]').forEach(btn => {
+    const availBtns = [...calDaysGrid.querySelectorAll('[data-cal-ymd]:not([disabled])')];
+    if(availBtns.length > 0 && !availBtns.some(b => b.tabIndex === 0)){
+      availBtns[0].tabIndex = 0;
+    }
+
+    availBtns.forEach((btn, idx) => {
       btn.addEventListener('click', () => {
         selectedDateYmd = btn.dataset.calYmd;
         selectedSlotUtc = null;
         if(toStep3Btn) toStep3Btn.disabled = true;
-        calDaysGrid.querySelectorAll('[data-cal-ymd]').forEach(b => {
+        availBtns.forEach(b => {
           const active = b === btn;
           b.classList.toggle('is-selected', active);
           b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          b.tabIndex = active ? 0 : -1;
         });
         syncStepperLocks();
         renderSlotsForSelectedDate();
         dropFromElement(btn, 0.32);
+      });
+      btn.addEventListener('keydown', event => {
+        let next = -1;
+        if(event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (idx + 1) % availBtns.length;
+        else if(event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (idx - 1 + availBtns.length) % availBtns.length;
+        else if(event.key === 'Home') next = 0;
+        else if(event.key === 'End') next = availBtns.length - 1;
+        if(next === -1) return;
+        event.preventDefault();
+        availBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
+        availBtns[next].focus();
       });
     });
 
@@ -3344,28 +3338,47 @@ function initMatrixUiWrapper(){
       reschedSelectedYmd = availDates[0];
     }
 
+    let firstAvailableSeen = false;
     for(let d = 1; d <= daysInMonth; d++){
       const ymd = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const slots = reschedAvailability[ymd] || [];
       const hasSlots = slots.length > 0;
       const isSelected = hasSlots && ymd === reschedSelectedYmd;
+      const isTabStop = hasSlots && (isSelected || (!reschedSelectedYmd && !firstAvailableSeen));
+      if(hasSlots) firstAvailableSeen = true;
       const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
         weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'
       });
-      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-resched-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? '' : 'disabled'}>${d}</button>`;
+      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" data-resched-ymd="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? `tabindex="${isTabStop ? 0 : -1}"` : 'disabled'}>${d}</button>`;
     }
     manageCalDays.innerHTML = html;
-    manageCalDays.querySelectorAll('[data-resched-ymd]').forEach(btn => {
+    const availBtns = [...manageCalDays.querySelectorAll('[data-resched-ymd]:not([disabled])')];
+    if(availBtns.length > 0 && !availBtns.some(b => b.tabIndex === 0)){
+      availBtns[0].tabIndex = 0;
+    }
+    availBtns.forEach((btn, idx) => {
       btn.addEventListener('click', () => {
         reschedSelectedYmd = btn.dataset.reschedYmd;
         reschedSelectedUtc = null;
         if(manageConfirmReschedBtn) manageConfirmReschedBtn.disabled = true;
-        manageCalDays.querySelectorAll('[data-resched-ymd]').forEach(b => {
+        availBtns.forEach(b => {
           const active = b === btn;
           b.classList.toggle('is-selected', active);
           b.setAttribute('aria-pressed', active ? 'true' : 'false');
+          b.tabIndex = active ? 0 : -1;
         });
         renderReschedSlots();
+      });
+      btn.addEventListener('keydown', event => {
+        let next = -1;
+        if(event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (idx + 1) % availBtns.length;
+        else if(event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (idx - 1 + availBtns.length) % availBtns.length;
+        else if(event.key === 'Home') next = 0;
+        else if(event.key === 'End') next = availBtns.length - 1;
+        if(next === -1) return;
+        event.preventDefault();
+        availBtns.forEach((b, i) => { b.tabIndex = i === next ? 0 : -1; });
+        availBtns[next].focus();
       });
     });
     renderReschedSlots();

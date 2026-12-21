@@ -123,6 +123,7 @@ textarea:focus-visible,
 select:focus-visible,
 summary:focus-visible,
 [role="button"]:focus-visible,
+[role="slider"]:focus-visible,
 [tabindex]:not([tabindex="-1"]):focus-visible {
   outline: 2px solid var(--cerulean);
   outline-offset: 3px;
@@ -1101,7 +1102,7 @@ textarea::placeholder {
   color: oklch(0.72 0.014 244);
 }
 
-input:focus,
+input:not([type="range"]):not([type="checkbox"]):focus,
 textarea:focus {
   border-bottom-color: var(--ink);
   background: oklch(0.15 0.022 248 / 0.68);
@@ -1288,29 +1289,12 @@ textarea:focus {
   flex-wrap: wrap;
   gap: var(--space-xs) var(--space-md);
 }
-.colophon-shortcuts {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-.shortcut-toggle {
-  font-family: var(--mono);
-  font-size: var(--text-2xs);
-  color: var(--muted);
-}
-.shortcut-toggle[aria-pressed="true"] {
-  color: var(--cerulean);
-}
 .shortcut-hint {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   letter-spacing: 0.05em;
   color: var(--muted);
   transition: color 200ms ease;
-}
-.shortcut-hint.is-disabled {
-  text-decoration: line-through;
 }
 .shortcut-hint span {
   transition: color 200ms ease;
