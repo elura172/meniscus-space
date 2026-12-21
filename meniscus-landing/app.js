@@ -125,20 +125,28 @@ syncShortcutUi();
 let lazyLoadBookingConfig = null;
 let lazyLoadSavedInquiry = null;
 let lazyLoadSanctuary = null;
-let bookingViewInitialized = false;
-let sanctuaryViewInitialized = false;
+let bookingConfigLoaded = false;
+let savedInquiryLoaded = false;
+let sanctuaryViewLoaded = false;
 
-function ensureBookingDataLoaded() {
-  if (bookingViewInitialized) return;
-  bookingViewInitialized = true;
-  lazyLoadBookingConfig?.();
-  lazyLoadSavedInquiry?.();
+function ensureBookingDataLoaded({ skipSavedInquiry = false } = {}) {
+  if (!bookingConfigLoaded && lazyLoadBookingConfig) {
+    bookingConfigLoaded = true;
+    lazyLoadBookingConfig();
+  }
+  if (skipSavedInquiry) {
+    savedInquiryLoaded = true;
+  } else if (!savedInquiryLoaded && lazyLoadSavedInquiry) {
+    savedInquiryLoaded = true;
+    lazyLoadSavedInquiry();
+  }
 }
 
 function ensureSanctuaryDataLoaded() {
-  if (sanctuaryViewInitialized) return;
-  sanctuaryViewInitialized = true;
-  lazyLoadSanctuary?.();
+  if (!sanctuaryViewLoaded && lazyLoadSanctuary) {
+    sanctuaryViewLoaded = true;
+    lazyLoadSanctuary();
+  }
 }
 
 const PHI = 1.618034;
@@ -829,7 +837,7 @@ function applyViewCommit(id){
   }
 }
 
-function renderView(id){
+function renderView(id, options = {}){
   if(hasBooted && id === currentView && (committedView === id || veilTimer)) return;
   currentView = id;
   releaseTensionHold(false);
@@ -838,7 +846,7 @@ function renderView(id){
 
   // Immediate 0ms chrome, title, rail filament & fluid swell response
   syncStageTide();
-  if(id === 'booking') ensureBookingDataLoaded();
+  if(id === 'booking') ensureBookingDataLoaded(options);
   if(id === 'sanctuary') ensureSanctuaryDataLoaded();
 
   document.title = id === 'index'
@@ -1269,7 +1277,7 @@ function syncHash(){
   }
 
   if(rawBase === 'inquiry' && tokenParam){
-    renderView('booking');
+    renderView('booking', { skipSavedInquiry: true });
     if(typeof window.__openInquiryPortalWithToken === 'function'){
       window.__openInquiryPortalWithToken(tokenParam);
     }
@@ -2858,14 +2866,23 @@ function initMatrixUiWrapper(){
     renderPinnedRxPlates(nejangRxSection, nejangRxGrid, audioPlate ? [audioPlate] : [], 'sanctuary');
   }
 
+  let sanctuaryFetchPromise = null;
   async function refreshNejangSanctuary(){
-    try {
-      const res = await fetch('/api/matrix/sanctuary');
-      if(res.ok){
-        const data = await res.json();
-        applyNejangMatrixState(data);
-      }
-    } catch {}
+    if(sanctuaryFetchPromise) return sanctuaryFetchPromise;
+    sanctuaryFetchPromise = (async () => {
+      try {
+        const res = await fetch('/api/matrix/sanctuary');
+        if(res.ok){
+          const data = await res.json();
+          applyNejangMatrixState(data);
+          return data;
+        }
+      } catch {}
+      return null;
+    })().finally(() => {
+      sanctuaryFetchPromise = null;
+    });
+    return sanctuaryFetchPromise;
   }
   lazyLoadSanctuary = refreshNejangSanctuary;
 
@@ -2896,18 +2913,35 @@ function initMatrixUiWrapper(){
 
   window.__renderInquiryMatrixState = applyInquiryMatrixState;
 
+  let inquiryFetchPromise = null;
+  let inquiryFetchToken = '';
   async function loadInquiryThreadByToken(rawToken){
-    if(!rawToken) return;
+    if(!rawToken) return null;
     activeInquiryToken = rawToken;
-    try {
-      const res = await fetch('/api/matrix/thread?channel=inquiry', {
-        headers: { Authorization: `Bearer ${rawToken}` }
-      });
-      if(res.ok){
-        const data = await res.json();
-        applyInquiryMatrixState(data, rawToken);
+    if(inquiryFetchPromise && inquiryFetchToken === rawToken) return inquiryFetchPromise;
+    inquiryFetchToken = rawToken;
+    const reqPromise = (async () => {
+      try {
+        const res = await fetch('/api/matrix/thread?channel=inquiry', {
+          headers: { Authorization: `Bearer ${rawToken}` }
+        });
+        if(res.ok){
+          const data = await res.json();
+          if(activeInquiryToken === rawToken){
+            applyInquiryMatrixState(data, rawToken);
+          }
+          return data;
+        }
+      } catch {}
+      return null;
+    })().finally(() => {
+      if(inquiryFetchPromise === reqPromise){
+        inquiryFetchPromise = null;
+        inquiryFetchToken = '';
       }
-    } catch {}
+    });
+    inquiryFetchPromise = reqPromise;
+    return reqPromise;
   }
 
   window.__openInquiryPortalWithToken = rawToken => {
