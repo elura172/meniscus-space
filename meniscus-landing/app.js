@@ -103,6 +103,64 @@ function clearAvailabilityCache() {
   availabilityCache.clear();
 }
 
+const SESSION_PREP_CLIENT = {
+  initial: {
+    cat: 'ngakso',
+    title: 'Pre-Session Preparation · Vocal Resonance & Settling',
+    body: 'Keep warm water or herbal tea nearby. If joining online, a quiet space where you can rest your eyes during the five acoustic resonance tones (E · YAM · RAM · BAM · LAM) is ideal.',
+    checklist: [
+      'Keep warm water or mild herbal tea within reach.',
+      'Choose a quiet space where you can rest your eyes and exhale audibly.',
+      'Avoid a heavy meal 60 minutes prior so the diaphragm moves freely.'
+    ]
+  },
+  ongoing: {
+    cat: 'nejang',
+    title: 'Pre-Session Preparation · Breath & Movement (Né-Jang)',
+    body: 'Wear comfortable, unrestrictive clothing for gentle seated joint-clearing movements (Né-Jang) and soft lower-belly vessel breath (Bumpachen).',
+    checklist: [
+      'Wear loose, unrestrictive clothing around the waist and shoulders.',
+      'Prepare a comfortable cushion or upright chair with space to circle your arms.',
+      'Have warm water nearby and let your practitioner know of any dizziness or blood-pressure considerations.'
+    ]
+  },
+  immersion: {
+    cat: 'horme',
+    title: 'Pre-Session Preparation · Warm Herbal Compress (Hor-mé)',
+    body: 'For online sessions, you may optionally prepare 1 tsp freshly ground nutmeg (or cumin) tied in a small cotton square with a small bowl of warm sesame oil so we can work through the tension points together.',
+    checklist: [
+      'In-person: warm spiced-oil compresses and tea are prepared for you — arrive 5 minutes early.',
+      'Online (optional): tie 1 tsp ground nutmeg or cumin in a small cotton cloth beside warm sesame oil.',
+      'Please note any spice, sesame oil, or heat sensitivities during intake so we tailor your compress.'
+    ]
+  }
+};
+
+function escapeHtmlText(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function renderSessionPrepCard(el, sessionId, prepOverride = null) {
+  if (!el) return;
+  const prep = prepOverride || SESSION_PREP_CLIENT[sessionId] || SESSION_PREP_CLIENT.initial;
+  if (!prep) {
+    el.hidden = true;
+    el.innerHTML = '';
+    return;
+  }
+  const items = Array.isArray(prep.checklist) ? prep.checklist : [];
+  el.hidden = false;
+  el.innerHTML = `
+    <span class="session-prep-kicker">${escapeHtmlText(prep.title || 'Session Preparation')}</span>
+    <p class="session-prep-body">${escapeHtmlText(prep.body || '')}</p>
+    ${items.length ? `<ul class="session-prep-list">${items.map(i => `<li>${escapeHtmlText(i)}</li>`).join('')}</ul>` : ''}
+  `;
+}
+
 function getCalendarMonthStr(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
@@ -111,11 +169,28 @@ function formatCalendarMonthLabel(date) {
   return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 }
 
+function formatShortYmdLabel(ymd) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+  if (!m) return String(ymd || '');
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}
+
+function getDefaultMaxBookableMonth(horizonDays = 60, now = new Date()) {
+  const maxDate = new Date(now.getTime() + Math.max(1, horizonDays) * 86_400_000);
+  return getCalendarMonthStr(maxDate);
+}
+
 function isAtOrBeforeCurrentMonth(date, now = new Date()) {
   return (
     date.getFullYear() < now.getFullYear() ||
     (date.getFullYear() === now.getFullYear() && date.getMonth() <= now.getMonth())
   );
+}
+
+function isAtOrAfterMaxMonth(date, maxMonthStr) {
+  if (!maxMonthStr) return false;
+  return getCalendarMonthStr(date) >= maxMonthStr;
 }
 
 /**
@@ -139,9 +214,13 @@ function createAvailabilityCalendarController({
   slotDatasetKey = 'slotUtc',
   slotAttrName = 'data-slot-utc',
   useCache = false,
+  enableAlternateMode = false,
+  enableWaitlist = false,
   loadingStatusText = 'Checking openings...',
   getRequestParams,
   onSelectionChange,
+  onSwitchMode,
+  onOpenWaitlist,
   onDrop
 }) {
   const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
@@ -151,6 +230,11 @@ function createAvailabilityCalendarController({
   let monthDate = new Date();
   monthDate.setDate(1);
   let monthAvailability = {};
+  let maxBookableMonth = getDefaultMaxBookableMonth(60);
+  let nextAvailableDate = null;
+  let alternateMode = null;
+  let alternateModeNextDate = null;
+  let pendingTargetDateYmd = null;
   let selectedDateYmd = null;
   let selectedSlotUtc = null;
   let abortCtrl = null;
@@ -160,12 +244,14 @@ function createAvailabilityCalendarController({
     onSelectionChange?.({
       dateYmd: selectedDateYmd,
       slotUtc: selectedSlotUtc,
-      state
+      state,
+      maxBookableMonth
     });
   }
 
-  function syncPrevBounds() {
+  function syncMonthBounds() {
     if (prevBtn) prevBtn.disabled = isAtOrBeforeCurrentMonth(monthDate);
+    if (nextBtn) nextBtn.disabled = isAtOrAfterMaxMonth(monthDate, maxBookableMonth);
   }
 
   function setLiveStatus(text, { isError = false } = {}) {
@@ -174,7 +260,17 @@ function createAvailabilityCalendarController({
     statusEl.textContent = text;
   }
 
-  function renderRecoveryBlock({ title, copy, isError = false, showRetry = false, showNextMonth = false }) {
+  function renderRecoveryBlock({
+    title,
+    copy,
+    isError = false,
+    showRetry = false,
+    showNextMonth = false,
+    jumpDateYmd = null,
+    altMode = null,
+    altModeDateYmd = null,
+    showWaitlist = false
+  }) {
     if (!recoveryEl) return;
     recoveryEl.hidden = false;
     recoveryEl.classList.toggle('is-error', isError);
@@ -192,7 +288,8 @@ function createAvailabilityCalendarController({
       recoveryEl.appendChild(copyEl);
     }
 
-    if (showRetry || showNextMonth) {
+    const hasActions = showRetry || showNextMonth || jumpDateYmd || (altMode && altModeDateYmd) || showWaitlist;
+    if (hasActions) {
       const actionsEl = document.createElement('div');
       actionsEl.className = 'slot-recovery-actions';
 
@@ -209,7 +306,18 @@ function createAvailabilityCalendarController({
         actionsEl.appendChild(retryBtn);
       }
 
-      if (showNextMonth) {
+      if (jumpDateYmd) {
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button';
+        jumpBtn.className = 'note-action note-release';
+        jumpBtn.dataset.calJumpDate = jumpDateYmd;
+        jumpBtn.textContent = `Jump to next opening (${formatShortYmdLabel(jumpDateYmd)}) →`;
+        jumpBtn.addEventListener('click', () => {
+          jumpToDate(jumpDateYmd);
+          onDrop?.(jumpBtn, 0.34);
+        });
+        actionsEl.appendChild(jumpBtn);
+      } else if (showNextMonth) {
         const nextMonthBtn = document.createElement('button');
         nextMonthBtn.type = 'button';
         nextMonthBtn.className = 'note-action note-release';
@@ -222,6 +330,33 @@ function createAvailabilityCalendarController({
         actionsEl.appendChild(nextMonthBtn);
       }
 
+      if (altMode && altModeDateYmd) {
+        const altLabel = altMode === 'online' ? 'Online' : 'In-person';
+        const altBtn = document.createElement('button');
+        altBtn.type = 'button';
+        altBtn.className = 'note-action';
+        altBtn.dataset.calSwitchMode = altMode;
+        altBtn.textContent = `Switch to ${altLabel} (${formatShortYmdLabel(altModeDateYmd)})`;
+        altBtn.addEventListener('click', () => {
+          onSwitchMode?.(altMode, altModeDateYmd);
+          onDrop?.(altBtn, 0.34);
+        });
+        actionsEl.appendChild(altBtn);
+      }
+
+      if (showWaitlist) {
+        const wlBtn = document.createElement('button');
+        wlBtn.type = 'button';
+        wlBtn.className = 'note-action';
+        wlBtn.dataset.calOpenWaitlist = 'true';
+        wlBtn.textContent = 'Join 1:1 waitlist';
+        wlBtn.addEventListener('click', () => {
+          onOpenWaitlist?.();
+          onDrop?.(wlBtn, 0.34);
+        });
+        actionsEl.appendChild(wlBtn);
+      }
+
       recoveryEl.appendChild(actionsEl);
     }
   }
@@ -229,6 +364,7 @@ function createAvailabilityCalendarController({
   function renderSlotPane() {
     if (!slotListEl || !slotHeadingEl) return;
     const monthLabel = formatCalendarMonthLabel(monthDate);
+    const atMaxMonth = isAtOrAfterMaxMonth(monthDate, maxBookableMonth);
 
     if (state === 'loading') {
       slotHeadingEl.textContent = `${monthLabel} availability`;
@@ -250,10 +386,12 @@ function createAvailabilityCalendarController({
       slotListEl.innerHTML = '';
       renderRecoveryBlock({
         title: `Could not load open times for ${monthLabel}.`,
-        copy: 'Check your connection or try the next month.',
+        copy: atMaxMonth
+          ? 'Check your connection and retry.'
+          : 'Check your connection or try the next month.',
         isError: true,
         showRetry: true,
-        showNextMonth: true
+        showNextMonth: !atMaxMonth
       });
       return;
     }
@@ -262,12 +400,23 @@ function createAvailabilityCalendarController({
       slotHeadingEl.textContent = `${monthLabel} availability`;
       slotListEl.hidden = true;
       slotListEl.innerHTML = '';
+      const hasJump = Boolean(nextAvailableDate);
+      const hasAlt = Boolean(enableAlternateMode && alternateMode && alternateModeNextDate);
+      const copy = hasJump
+        ? `No openings remain in ${monthLabel}. Jump straight to the next available date within the 60-day window.`
+        : atMaxMonth
+          ? 'Bookings open up to 60 days ahead. Join the 1:1 waitlist for cancellation alerts or new windows.'
+          : 'This month is full. Check the next month or join the 1:1 waitlist.';
       renderRecoveryBlock({
         title: `No open times in ${monthLabel}.`,
-        copy: 'This month is full. Check the next month for upcoming openings.',
+        copy,
         isError: false,
         showRetry: false,
-        showNextMonth: true
+        showNextMonth: !atMaxMonth && !hasJump,
+        jumpDateYmd: hasJump ? nextAvailableDate : null,
+        altMode: hasAlt ? alternateMode : null,
+        altModeDateYmd: hasAlt ? alternateModeNextDate : null,
+        showWaitlist: enableWaitlist
       });
       return;
     }
@@ -358,8 +507,13 @@ function createAvailabilityCalendarController({
     if (availDates.length === 0) {
       selectedDateYmd = null;
       selectedSlotUtc = null;
+      pendingTargetDateYmd = null;
     } else {
-      if (!selectedDateYmd || !monthAvailability[selectedDateYmd]) {
+      if (pendingTargetDateYmd && monthAvailability[pendingTargetDateYmd]) {
+        selectedDateYmd = pendingTargetDateYmd;
+        selectedSlotUtc = null;
+        pendingTargetDateYmd = null;
+      } else if (!selectedDateYmd || !monthAvailability[selectedDateYmd]) {
         selectedDateYmd = availDates[0];
         selectedSlotUtc = null;
       } else if (
@@ -368,6 +522,7 @@ function createAvailabilityCalendarController({
       ) {
         selectedSlotUtc = null;
       }
+      pendingTargetDateYmd = null;
     }
 
     for (let d = 1; d <= daysInMonth; d++) {
@@ -424,27 +579,39 @@ function createAvailabilityCalendarController({
     renderSlotPane();
   }
 
-  function applyLoadedAvailability(days) {
-    monthAvailability = days || {};
+  function applyLoadedAvailability(payload) {
+    const days = payload && typeof payload === 'object' && 'days' in payload ? (payload.days || {}) : (payload || {});
+    monthAvailability = days;
+    if (payload?.maxBookableMonth) maxBookableMonth = payload.maxBookableMonth;
+    nextAvailableDate = payload?.nextAvailableDate || null;
+    alternateMode = payload?.alternateMode || null;
+    alternateModeNextDate = payload?.alternateModeNextDate || null;
+
     const hasOpenings = Object.keys(monthAvailability).length > 0;
     state = hasOpenings ? 'ready' : 'empty';
     calSheetEl?.classList.remove('is-loading');
     daysGridEl?.removeAttribute('aria-busy');
+    syncMonthBounds();
     if (hasOpenings) {
       setLiveStatus('');
+    } else if (nextAvailableDate) {
+      setLiveStatus(`No openings in ${formatCalendarMonthLabel(monthDate)} — next opening ${formatShortYmdLabel(nextAvailableDate)}.`);
     } else {
-      setLiveStatus(`No openings in ${formatCalendarMonthLabel(monthDate)} — try the next month.`);
+      setLiveStatus(`No openings in ${formatCalendarMonthLabel(monthDate)} within the 60-day booking window.`);
     }
     renderCalendarGrid();
   }
 
   function applyErrorState(liveMessage) {
     monthAvailability = {};
+    nextAvailableDate = null;
+    alternateModeNextDate = null;
     selectedDateYmd = null;
     selectedSlotUtc = null;
     state = 'error';
     calSheetEl?.classList.remove('is-loading');
     daysGridEl?.removeAttribute('aria-busy');
+    syncMonthBounds();
     setLiveStatus(liveMessage, { isError: true });
     renderCalendarGrid();
   }
@@ -453,7 +620,7 @@ function createAvailabilityCalendarController({
     const reqParams = getRequestParams?.();
     if (!reqParams) return;
 
-    syncPrevBounds();
+    syncMonthBounds();
     const monthStr = getCalendarMonthStr(monthDate);
     const monthLabel = formatCalendarMonthLabel(monthDate);
     if (monthLabelEl) monthLabelEl.textContent = monthLabel;
@@ -465,7 +632,7 @@ function createAvailabilityCalendarController({
         abortCtrl?.abort();
         abortCtrl = null;
         ++reqSeq;
-        applyLoadedAvailability(cached.days);
+        applyLoadedAvailability(cached.payload);
         return;
       }
     }
@@ -496,11 +663,17 @@ function createAvailabilityCalendarController({
       }
       const data = await res.json();
       if (mySeq !== reqSeq) return;
-      const days = data.days || {};
+      const payload = {
+        days: data.days || {},
+        maxBookableMonth: data.maxBookableMonth || maxBookableMonth,
+        nextAvailableDate: data.nextAvailableDate || null,
+        alternateMode: data.alternateMode || null,
+        alternateModeNextDate: data.alternateModeNextDate || null
+      };
       if (useCache) {
-        availabilityCache.set(cacheKey, { at: Date.now(), days });
+        availabilityCache.set(cacheKey, { at: Date.now(), payload });
       }
-      applyLoadedAvailability(days);
+      applyLoadedAvailability(payload);
     } catch (err) {
       if (err?.name === 'AbortError' || mySeq !== reqSeq) return;
       applyErrorState(`Could not load open times for ${monthLabel}.`);
@@ -517,6 +690,7 @@ function createAvailabilityCalendarController({
   }
 
   function goToNextMonth() {
+    if (isAtOrAfterMaxMonth(monthDate, maxBookableMonth)) return;
     monthDate.setMonth(monthDate.getMonth() + 1);
     selectedDateYmd = null;
     selectedSlotUtc = null;
@@ -524,14 +698,27 @@ function createAvailabilityCalendarController({
     loadMonth();
   }
 
+  function jumpToDate(ymd) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
+    if (!m) return;
+    monthDate = new Date(Number(m[1]), Number(m[2]) - 1, 1);
+    pendingTargetDateYmd = ymd;
+    selectedDateYmd = ymd;
+    selectedSlotUtc = null;
+    syncMonthBounds();
+    emitSelection();
+    loadMonth();
+  }
+
   function resetSelection({ resetMonth = false } = {}) {
     selectedDateYmd = null;
     selectedSlotUtc = null;
+    pendingTargetDateYmd = null;
     if (resetMonth) {
       monthDate = new Date();
       monthDate.setDate(1);
     }
-    syncPrevBounds();
+    syncMonthBounds();
     emitSelection();
   }
 
@@ -553,18 +740,20 @@ function createAvailabilityCalendarController({
     onDrop?.(nextBtn, 0.25);
   });
 
-  syncPrevBounds();
+  syncMonthBounds();
 
   return {
     loadMonth,
     goToPrevMonth,
     goToNextMonth,
+    jumpToDate,
     resetSelection,
     abort,
     getState: () => ({
       state,
       selectedDateYmd,
       selectedSlotUtc,
+      maxBookableMonth,
       monthDate: new Date(monthDate.getTime())
     })
   };
@@ -1256,6 +1445,7 @@ const titles = {
   practice: 'Approach',
   booking: 'Booking',
   sanctuary: 'Practice Room',
+  practitioner: 'Practitioner Queue',
   work: 'Sessions',
   about: 'Approach',
   contact: 'Booking'
@@ -1264,7 +1454,8 @@ const stageViews = {
   sessions: document.querySelector('#sessions-view'),
   practice: document.querySelector('#practice-view'),
   booking: document.querySelector('#booking-view'),
-  sanctuary: document.querySelector('#sanctuary-view')
+  sanctuary: document.querySelector('#sanctuary-view'),
+  practitioner: document.querySelector('#practitioner-view')
 };
 let currentView = 'index';
 let committedView = 'index';
@@ -1967,6 +2158,15 @@ function syncHash(){
     return;
   }
 
+  if(rawBase === 'practitioner'){
+    const actionToken = params.get('action_token') || '';
+    renderView('practitioner');
+    if(typeof window.__openPractitionerView === 'function'){
+      window.__openPractitionerView({ actionToken });
+    }
+    return;
+  }
+
   const aliasMap = {
     projects: 'sessions',
     work: 'sessions',
@@ -2387,16 +2587,40 @@ function initBookingFlow(){
   const intakeForm = document.querySelector('#intake-form');
   const intakeNameEl = document.querySelector('#intake-name');
   const intakeEmailEl = document.querySelector('#intake-email');
+  const intakePhoneEl = document.querySelector('#intake-phone');
   const intakeIntentionEl = document.querySelector('#intake-intention');
   const intakeIntentionLabel = document.querySelector('#intake-intention-label');
+  const intakeCareNotesEl = document.querySelector('#intake-care-notes');
+  const screeningBreathGroup = document.querySelector('#screening-breath-group');
+  const screeningCompressGroup = document.querySelector('#screening-compress-group');
   const intakePolicyEl = document.querySelector('#intake-policy');
+  const intakeSignatureEl = document.querySelector('#intake-signature');
+  const intakeDraftBar = document.querySelector('#intake-draft-bar');
+  const intakeDraftStatus = document.querySelector('#intake-draft-status');
+  const intakeClearDraftBtn = document.querySelector('#intake-clear-draft-btn');
   const intakeStatus = document.querySelector('#intake-status');
   const intakeErrorEls = new Map([
     [intakeNameEl, document.querySelector('#intake-name-error')],
     [intakeEmailEl, document.querySelector('#intake-email-error')],
     [intakeIntentionEl, document.querySelector('#intake-intention-error')],
-    [intakePolicyEl, document.querySelector('#intake-policy-error')]
+    [intakePolicyEl, document.querySelector('#intake-policy-error')],
+    [intakeSignatureEl, document.querySelector('#intake-signature-error')]
   ]);
+  const openWaitlistBtn = document.querySelector('#open-waitlist-1to1-btn');
+  const waitlistPanel = document.querySelector('#waitlist-1to1-panel');
+  const waitlistCloseBtn = document.querySelector('#waitlist-1to1-close');
+  const waitlistForm = document.querySelector('#waitlist-1to1-form');
+  const waitlistContextEl = document.querySelector('#waitlist-1to1-context');
+  const waitlistNameEl = document.querySelector('#waitlist-1to1-name');
+  const waitlistEmailEl = document.querySelector('#waitlist-1to1-email');
+  const waitlistPhoneEl = document.querySelector('#waitlist-1to1-phone');
+  const waitlistNotesEl = document.querySelector('#waitlist-1to1-notes');
+  const waitlistTimeBar = document.querySelector('#waitlist-1to1-time');
+  const waitlistSubmitBtn = document.querySelector('#waitlist-1to1-submit');
+  const waitlistStatusEl = document.querySelector('#waitlist-1to1-status');
+  const horizonNoteEl = document.querySelector('#booking-horizon-note');
+  const confirmedPrepCard = document.querySelector('#confirmed-prep-card');
+  let selectedWaitlistTime = 'flexible';
   let isSubmittingIntake = false;
   const stripeShell = document.querySelector('#stripe-element-shell');
   const sandboxShell = document.querySelector('#sandbox-payment-shell');
@@ -2428,6 +2652,14 @@ function initBookingFlow(){
           if(step4Label) step4Label.textContent = 'Payment';
           if(submitIntakeBtn) submitIntakeBtn.innerHTML = 'Hold time &amp; continue to payment <span aria-hidden="true">→</span>';
           if(confirmPaymentBtn) confirmPaymentBtn.textContent = 'Pay & confirm session';
+        }
+        if(Array.isArray(cfg?.sessions)){
+          cfg.sessions.forEach(s => {
+            if(s?.id && s?.prep) SESSION_PREP_CLIENT[s.id] = s.prep;
+          });
+        }
+        if(cfg?.schedule?.horizonDays && horizonNoteEl){
+          horizonNoteEl.textContent = `Bookings open up to ${cfg.schedule.horizonDays} days ahead.`;
         }
         window.__meniscusMatrixLive = cfg?.matrix?.mode === 'matrix_live';
         return cfg;
@@ -2513,7 +2745,230 @@ function initBookingFlow(){
         ? 'Share what is asking for care in your body or breath, plus any sensitivities (nutmeg, cumin, sesame) or pacing notes...'
         : 'Share what is asking for care in your body or breath, plus any pacing or accessibility notes...';
     }
+    if(screeningBreathGroup){
+      screeningBreathGroup.hidden = selectedSession !== 'ongoing';
+    }
+    if(screeningCompressGroup){
+      screeningCompressGroup.hidden = !needsCompressHint;
+    }
+    if(waitlistContextEl){
+      const s = SESSION_META[selectedSession] || SESSION_META.ongoing;
+      const m = MODE_META[selectedMode] || MODE_META.online;
+      waitlistContextEl.textContent = `Join the 1:1 waitlist for ${s.title} (${m.label}). If an opening or cancellation matches, expect a personal note from hello@meniscus.space.`;
+    }
   }
+
+  function getIntakeDraftKey(sessionId = selectedSession){
+    return `meniscus.intake.draft.${sessionId || 'ongoing'}`;
+  }
+
+  function saveIntakeDraft(){
+    try {
+      const focusTags = [...document.querySelectorAll('#intake-humor-bar [data-intake-tag].is-selected')]
+        .map(b => b.dataset.intakeTag);
+      const screeningFlags = [...document.querySelectorAll('#intake-screening-group input[data-screen-flag]:checked')]
+        .map(cb => cb.dataset.screenFlag);
+      const draft = {
+        name: intakeNameEl?.value || '',
+        email: intakeEmailEl?.value || '',
+        phone: intakePhoneEl?.value || '',
+        intention: intakeIntentionEl?.value || '',
+        careNotes: intakeCareNotesEl?.value || '',
+        signature: intakeSignatureEl?.value || '',
+        agreedPolicy: Boolean(intakePolicyEl?.checked),
+        focusTags,
+        screeningFlags,
+        savedAt: Date.now()
+      };
+      const hasContent = Boolean(
+        draft.name.trim() ||
+        draft.email.trim() ||
+        draft.phone.trim() ||
+        draft.intention.trim() ||
+        draft.careNotes.trim() ||
+        draft.signature.trim() ||
+        draft.focusTags.length ||
+        draft.screeningFlags.length
+      );
+      if(!hasContent){
+        sessionStorage.removeItem(getIntakeDraftKey());
+        if(intakeDraftBar) intakeDraftBar.hidden = true;
+        return;
+      }
+      sessionStorage.setItem(getIntakeDraftKey(), JSON.stringify(draft));
+      if(intakeDraftBar) intakeDraftBar.hidden = false;
+      if(intakeDraftStatus) intakeDraftStatus.textContent = 'Draft saved locally in this tab.';
+    } catch {}
+  }
+
+  function clearIntakeDraft(sessionId = selectedSession, { resetFields = false } = {}){
+    try { sessionStorage.removeItem(getIntakeDraftKey(sessionId)); } catch {}
+    if(intakeDraftBar) intakeDraftBar.hidden = true;
+    if(intakeDraftStatus) intakeDraftStatus.textContent = '';
+    if(resetFields){
+      if(intakeNameEl) intakeNameEl.value = '';
+      if(intakeEmailEl) intakeEmailEl.value = '';
+      if(intakePhoneEl) intakePhoneEl.value = '';
+      if(intakeIntentionEl) intakeIntentionEl.value = '';
+      if(intakeCareNotesEl) intakeCareNotesEl.value = '';
+      if(intakeSignatureEl) intakeSignatureEl.value = '';
+      if(intakePolicyEl) intakePolicyEl.checked = false;
+      document.querySelectorAll('#intake-humor-bar [data-intake-tag]').forEach(b => {
+        b.classList.remove('is-selected');
+        b.setAttribute('aria-pressed', 'false');
+      });
+      document.querySelectorAll('#intake-screening-group input[data-screen-flag]').forEach(cb => {
+        cb.checked = false;
+      });
+    }
+  }
+
+  function restoreIntakeDraft(sessionId = selectedSession){
+    try {
+      const raw = sessionStorage.getItem(getIntakeDraftKey(sessionId));
+      if(!raw){
+        if(intakeDraftBar) intakeDraftBar.hidden = true;
+        return;
+      }
+      const draft = JSON.parse(raw);
+      if(!draft || typeof draft !== 'object') return;
+      if(intakeNameEl && typeof draft.name === 'string') intakeNameEl.value = draft.name;
+      if(intakeEmailEl && typeof draft.email === 'string') intakeEmailEl.value = draft.email;
+      if(intakePhoneEl && typeof draft.phone === 'string') intakePhoneEl.value = draft.phone;
+      if(intakeIntentionEl && typeof draft.intention === 'string') intakeIntentionEl.value = draft.intention;
+      if(intakeCareNotesEl && typeof draft.careNotes === 'string') intakeCareNotesEl.value = draft.careNotes;
+      if(intakeSignatureEl && typeof draft.signature === 'string') intakeSignatureEl.value = draft.signature;
+      if(intakePolicyEl) intakePolicyEl.checked = Boolean(draft.agreedPolicy);
+      const tagSet = new Set(Array.isArray(draft.focusTags) ? draft.focusTags : []);
+      document.querySelectorAll('#intake-humor-bar [data-intake-tag]').forEach(b => {
+        const active = tagSet.has(b.dataset.intakeTag);
+        b.classList.toggle('is-selected', active);
+        b.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+      const flagSet = new Set(Array.isArray(draft.screeningFlags) ? draft.screeningFlags : []);
+      document.querySelectorAll('#intake-screening-group input[data-screen-flag]').forEach(cb => {
+        cb.checked = flagSet.has(cb.dataset.screenFlag);
+      });
+      const sTitle = (SESSION_META[sessionId] || SESSION_META.ongoing).title;
+      if(intakeDraftBar) intakeDraftBar.hidden = false;
+      if(intakeDraftStatus) intakeDraftStatus.textContent = `Draft restored for ${sTitle}.`;
+    } catch {}
+  }
+
+  function openWaitlistPanel(){
+    if(!waitlistPanel) return;
+    waitlistPanel.hidden = false;
+    if(waitlistNameEl && !waitlistNameEl.value && intakeNameEl?.value) waitlistNameEl.value = intakeNameEl.value;
+    if(waitlistEmailEl && !waitlistEmailEl.value && intakeEmailEl?.value) waitlistEmailEl.value = intakeEmailEl.value;
+    if(waitlistPhoneEl && !waitlistPhoneEl.value && intakePhoneEl?.value) waitlistPhoneEl.value = intakePhoneEl.value;
+    if(waitlistStatusEl){
+      waitlistStatusEl.textContent = '';
+      waitlistStatusEl.classList.remove('is-error');
+    }
+    syncIntentionPrompt();
+    waitlistNameEl?.focus?.({ preventScroll: true });
+  }
+
+  openWaitlistBtn?.addEventListener('click', () => {
+    if(waitlistPanel?.hidden) openWaitlistPanel();
+    else if(waitlistPanel) waitlistPanel.hidden = true;
+    dropFromElement(openWaitlistBtn, 0.32);
+  });
+
+  waitlistCloseBtn?.addEventListener('click', () => {
+    if(waitlistPanel) waitlistPanel.hidden = true;
+    dropFromElement(waitlistCloseBtn, 0.25);
+  });
+
+  document.querySelectorAll('#waitlist-1to1-days [data-wl-day]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pressed = btn.classList.toggle('is-selected');
+      btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+      dropFromElement(btn, 0.28);
+    });
+  });
+
+  initRadioGroup(waitlistTimeBar, btn => {
+    selectedWaitlistTime = btn.dataset.wlTime || 'flexible';
+    dropFromElement(btn, 0.28);
+  });
+
+  waitlistForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const clientName = waitlistNameEl?.value.trim() || '';
+    const clientEmail = waitlistEmailEl?.value.trim() || '';
+    const clientPhone = waitlistPhoneEl?.value.trim() || '';
+    const notes = waitlistNotesEl?.value.trim() || '';
+    const preferredDays = [...document.querySelectorAll('#waitlist-1to1-days [data-wl-day].is-selected')]
+      .map(b => b.dataset.wlDay);
+
+    clearFieldError(waitlistNameEl);
+    clearFieldError(waitlistEmailEl);
+
+    if(clientName.length < 2){
+      setFieldError(waitlistNameEl, 'waitlist-1to1-status');
+      if(waitlistStatusEl){
+        waitlistStatusEl.classList.add('is-error');
+        waitlistStatusEl.textContent = 'Please share your name (at least 2 characters).';
+      }
+      waitlistNameEl?.focus();
+      return;
+    }
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)){
+      setFieldError(waitlistEmailEl, 'waitlist-1to1-status');
+      if(waitlistStatusEl){
+        waitlistStatusEl.classList.add('is-error');
+        waitlistStatusEl.textContent = 'Please enter a valid email address.';
+      }
+      waitlistEmailEl?.focus();
+      return;
+    }
+
+    if(waitlistSubmitBtn) waitlistSubmitBtn.disabled = true;
+    if(waitlistStatusEl){
+      waitlistStatusEl.classList.remove('is-error');
+      waitlistStatusEl.textContent = 'Saving waitlist request...';
+    }
+    try {
+      const calState = bookingCalendar.getState();
+      const res = await fetch('/api/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: selectedSession,
+          mode: selectedMode,
+          clientName,
+          clientEmail,
+          clientPhone,
+          preferredDays,
+          preferredTime: selectedWaitlistTime,
+          dateWindow: formatCalendarMonthLabel(calState.monthDate),
+          notes
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(waitlistStatusEl){
+          waitlistStatusEl.classList.add('is-error');
+          waitlistStatusEl.textContent = data.error || 'Could not save waitlist request.';
+        }
+        return;
+      }
+      if(waitlistStatusEl){
+        waitlistStatusEl.classList.remove('is-error');
+        waitlistStatusEl.textContent = `Saved — we’ll reach out to ${clientEmail} if a ${data.sessionTitle || '1:1'} opening aligns.`;
+      }
+      if(waitlistNotesEl) waitlistNotesEl.value = '';
+      dropFromElement(waitlistSubmitBtn || waitlistForm, 0.52);
+    } catch {
+      if(waitlistStatusEl){
+        waitlistStatusEl.classList.add('is-error');
+        waitlistStatusEl.textContent = 'Could not reach booking service — please email hello@meniscus.space.';
+      }
+    } finally {
+      if(waitlistSubmitBtn) waitlistSubmitBtn.disabled = false;
+    }
+  });
 
   function syncHeaderSummary(){
     const s = SESSION_META[selectedSession] || SESSION_META.initial;
@@ -2639,6 +3094,8 @@ function initBookingFlow(){
     slotDatasetKey: 'slotUtc',
     slotAttrName: 'data-slot-utc',
     useCache: true,
+    enableAlternateMode: true,
+    enableWaitlist: true,
     loadingStatusText: 'Checking openings...',
     getRequestParams: () => ({
       session: selectedSession,
@@ -2649,6 +3106,23 @@ function initBookingFlow(){
       selectedSlotUtc = slotUtc;
       syncBookingStepState();
     },
+    onSwitchMode: (nextMode, targetYmd) => {
+      if(!MODE_META[nextMode]) return;
+      selectedMode = nextMode;
+      const matchRadio = document.querySelector(`.mode-selector [data-select-mode="${nextMode}"]`);
+      syncRadioGroup(document.querySelector('.mode-selector'), matchRadio);
+      isBookingConfirmed = false;
+      if(activeHold) releaseActiveHold();
+      syncHeaderSummary();
+      syncBookingStepState();
+      if(targetYmd){
+        bookingCalendar.jumpToDate(targetYmd);
+      } else {
+        bookingCalendar.resetSelection();
+        bookingCalendar.loadMonth();
+      }
+    },
+    onOpenWaitlist: () => openWaitlistPanel(),
     onDrop: (el, strength) => dropFromElement(el, strength)
   });
 
@@ -2698,6 +3172,8 @@ function initBookingFlow(){
       bookingCalendar.loadMonth();
     } else if(stepNum === 3){
       if(intakeRibbon) intakeRibbon.textContent = formatRibbonText();
+      syncIntentionPrompt();
+      restoreIntakeDraft(selectedSession);
     } else if(stepNum === 4){
       if(paymentRibbon) paymentRibbon.textContent = formatRibbonText();
       if(checkoutWrap) checkoutWrap.hidden = false;
@@ -2795,13 +3271,35 @@ function initBookingFlow(){
     }
   });
 
-  // Step III: Elemental & Subtle-Body Focus Pills + Intake Form Submission -> Create Hold Intent
+  // Step III: Elemental & Subtle-Body Focus Pills + Screening Checkboxes + Draft Persistence
   document.querySelectorAll('#intake-humor-bar [data-intake-tag]').forEach(btn => {
     btn.addEventListener('click', () => {
       const pressed = btn.classList.toggle('is-selected');
       btn.setAttribute('aria-pressed', pressed ? 'true' : 'false');
+      saveIntakeDraft();
       dropFromElement(btn, 0.34);
     });
+  });
+
+  document.querySelectorAll('#intake-screening-group input[data-screen-flag]').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const flag = cb.dataset.screenFlag;
+      if(cb.checked && flag === 'general:none_noted'){
+        document.querySelectorAll('#intake-screening-group input[data-screen-flag]').forEach(other => {
+          if(other !== cb) other.checked = false;
+        });
+      } else if(cb.checked){
+        const noneBox = document.querySelector('#intake-screening-group input[data-screen-flag="general:none_noted"]');
+        if(noneBox) noneBox.checked = false;
+      }
+      saveIntakeDraft();
+    });
+  });
+
+  intakeClearDraftBtn?.addEventListener('click', () => {
+    clearIntakeDraft(selectedSession, { resetFields: true });
+    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl, intakeSignatureEl].forEach(el => clearIntakeFieldError(el));
+    dropFromElement(intakeClearDraftBtn, 0.28);
   });
 
   function setIntakeFieldError(el, msg){
@@ -2822,9 +3320,10 @@ function initBookingFlow(){
     }
   }
 
-  [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl].forEach(el => {
+  [intakeNameEl, intakeEmailEl, intakePhoneEl, intakeIntentionEl, intakeCareNotesEl, intakePolicyEl, intakeSignatureEl].forEach(el => {
     el?.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
       clearIntakeFieldError(el);
+      saveIntakeDraft();
       if(intakeStatus){
         intakeStatus.textContent = '';
         intakeStatus.classList.remove('is-error');
@@ -2832,14 +3331,32 @@ function initBookingFlow(){
     });
   });
 
+  function buildSerializedCareNotes(consentSignature){
+    const checkedLabels = [...document.querySelectorAll('#intake-screening-group input[data-screen-flag]:checked')]
+      .filter(cb => {
+        const sub = cb.closest('.screening-subgroup');
+        return !sub || !sub.hidden;
+      })
+      .map(cb => cb.dataset.screenLabel || cb.dataset.screenFlag);
+    const freeNotes = intakeCareNotesEl?.value.trim() || '';
+    const lines = [];
+    lines.push(`[Screening] ${checkedLabels.length ? checkedLabels.join('; ') : 'None noted'}`);
+    if(freeNotes){
+      lines.push(`[Care Notes] ${freeNotes}`);
+    }
+    lines.push(`[Consent] Signed: ${consentSignature} · Policy v2026-04 · ${new Date().toISOString()}`);
+    return lines.join('\n');
+  }
+
   intakeForm?.addEventListener('submit', async event => {
     event.preventDefault();
     if(isSubmittingIntake) return;
 
     const clientName = intakeNameEl?.value.trim() || '';
     const clientEmail = intakeEmailEl?.value.trim() || '';
-    const clientPhone = document.querySelector('#intake-phone')?.value.trim() || '';
+    const clientPhone = intakePhoneEl?.value.trim() || '';
     const rawIntention = intakeIntentionEl?.value.trim() || '';
+    const consentSignature = intakeSignatureEl?.value.trim() || '';
     const selectedTags = [...document.querySelectorAll('#intake-humor-bar [data-intake-tag].is-selected')]
       .map(b => b.dataset.intakeTag);
     const intakeIntention = selectedTags.length > 0
@@ -2847,7 +3364,7 @@ function initBookingFlow(){
       : rawIntention;
     const agreedPolicy = Boolean(intakePolicyEl?.checked);
 
-    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl].forEach(el => clearIntakeFieldError(el));
+    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl, intakeSignatureEl].forEach(el => clearIntakeFieldError(el));
 
     const errors = [];
     if(clientName.length < 2){
@@ -2862,6 +3379,9 @@ function initBookingFlow(){
     if(!agreedPolicy){
       errors.push([intakePolicyEl, 'Please confirm the practice agreement and 24-hour rescheduling boundary.']);
     }
+    if(consentSignature.length < 2){
+      errors.push([intakeSignatureEl, 'Please type your full name to sign consent before holding this time.']);
+    }
 
     if(errors.length > 0){
       errors.forEach(([el, msg]) => setIntakeFieldError(el, msg));
@@ -2872,6 +3392,8 @@ function initBookingFlow(){
       errors[0][0]?.focus();
       return;
     }
+
+    const intakeCareNotes = buildSerializedCareNotes(consentSignature);
 
     isSubmittingIntake = true;
     const prevBtnHtml = submitIntakeBtn ? submitIntakeBtn.innerHTML : '';
@@ -2896,6 +3418,7 @@ function initBookingFlow(){
           clientEmail,
           clientPhone,
           intakeIntention,
+          intakeCareNotes,
           clientTimezone: clientTz,
           agreedPolicy
         })
@@ -2952,6 +3475,7 @@ function initBookingFlow(){
     }
     stopHoldCountdown();
     clearAvailabilityCache();
+    clearIntakeDraft(selectedSession);
     activeHold = null;
     isBookingConfirmed = true;
     syncBookingStepState();
@@ -3010,6 +3534,7 @@ function initBookingFlow(){
         <div class="receipt-cell"><span class="receipt-label">Setting &amp; Next Step</span><span class="receipt-val">${settingLine}</span></div>
       `;
     }
+    renderSessionPrepCard(confirmedPrepCard, b.sessionId || selectedSession, b.prep || null);
     if(paymentStatus){
       paymentStatus.textContent = '';
       paymentStatus.classList.remove('is-error');
@@ -3749,6 +4274,7 @@ function initMatrixUiWrapper(){
         <div class="receipt-cell"><span class="receipt-label">Setting &amp; Coordinates</span><span class="receipt-val">${escHtml(settingLine)}</span></div>
       `;
     }
+    renderSessionPrepCard(document.querySelector('#manage-prep-card'), booking.sessionId, booking.prep || null);
 
     const manageMatrixWrapper = document.querySelector('#manage-matrix-wrapper');
     const managePrintBtn = document.querySelector('#manage-print-rx-btn');
@@ -4029,6 +4555,466 @@ function initMatrixUiWrapper(){
 }
 
 initMatrixUiWrapper();
+
+// ============================================================================
+// HIDDEN PRACTITIONER QUEUE & SIGNED EMAIL ACTION INTERSTITIAL (#practitioner)
+// ============================================================================
+function initPractitionerQueue(){
+  const pracView = document.querySelector('#practitioner-view');
+  if(!pracView) return;
+
+  const SESSION_KEY = 'meniscus.practitioner_key';
+  const actionBox = document.querySelector('#prac-action-interstitial');
+  const actionKicker = document.querySelector('#prac-action-kicker');
+  const actionHeading = document.querySelector('#prac-action-heading');
+  const actionExpiry = document.querySelector('#prac-action-expiry');
+  const actionSummary = document.querySelector('#prac-action-summary');
+  const actionIntake = document.querySelector('#prac-action-intake');
+  const actionReasonWrap = document.querySelector('#prac-action-reason-wrap');
+  const actionReasonInput = document.querySelector('#prac-action-reason');
+  const actionConfirmBtn = document.querySelector('#prac-action-confirm-btn');
+  const actionStatus = document.querySelector('#prac-action-status');
+
+  const authBox = document.querySelector('#prac-auth-box');
+  const authForm = document.querySelector('#prac-auth-form');
+  const secretInput = document.querySelector('#prac-secret-input');
+  const authStatus = document.querySelector('#prac-auth-status');
+  const queueWrap = document.querySelector('#prac-queue-wrap');
+  const queueStatus = document.querySelector('#prac-queue-status');
+  const queueList = document.querySelector('#prac-queue-list');
+  const waitlistList = document.querySelector('#prac-waitlist-list');
+  const refreshBtn = document.querySelector('#prac-refresh-btn');
+  const lockBtn = document.querySelector('#prac-lock-btn');
+
+  let activeActionToken = '';
+  let activeActionKind = '';
+  let activeTab = 'pending_approval';
+  let cachedBookings = [];
+  let cachedWaitlist = [];
+  let countdownTimer = 0;
+
+  function getStoredSecret(){
+    try { return sessionStorage.getItem(SESSION_KEY) || ''; } catch { return ''; }
+  }
+  function setStoredSecret(val){
+    try {
+      if(val) sessionStorage.setItem(SESSION_KEY, val);
+      else sessionStorage.removeItem(SESSION_KEY);
+    } catch {}
+  }
+
+  function formatHoldCountdown(expiresIso){
+    if(!expiresIso) return 'No expiry';
+    const diffMs = Date.parse(expiresIso) - Date.now();
+    if(!Number.isFinite(diffMs)) return '';
+    if(diffMs <= 0) return 'Expired';
+    const totalMin = Math.floor(diffMs / 60_000);
+    const hrs = Math.floor(totalMin / 60);
+    const mins = totalMin % 60;
+    return hrs > 0 ? `Expires in ${hrs}h ${mins}m` : `Expires in ${mins}m`;
+  }
+
+  function formatUtcReadable(iso){
+    const d = new Date(iso);
+    if(Number.isNaN(d.getTime())) return String(iso || '');
+    return d.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  async function inspectSignedAction(token){
+    activeActionToken = token;
+    activeActionKind = '';
+    if(!actionBox) return;
+    actionBox.hidden = false;
+    if(actionHeading) actionHeading.textContent = 'Inspecting booking request...';
+    if(actionExpiry) actionExpiry.textContent = '';
+    if(actionSummary) actionSummary.innerHTML = '';
+    if(actionIntake){
+      actionIntake.hidden = true;
+      actionIntake.textContent = '';
+    }
+    if(actionReasonWrap) actionReasonWrap.hidden = true;
+    if(actionConfirmBtn){
+      actionConfirmBtn.disabled = true;
+      actionConfirmBtn.textContent = 'Confirm action';
+    }
+    if(actionStatus){
+      actionStatus.classList.remove('is-error');
+      actionStatus.textContent = '';
+    }
+
+    try {
+      const res = await fetch('/api/practitioner/action', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok || !data.ok){
+        if(actionKicker) actionKicker.textContent = data.expired ? 'Action Link Expired' : 'Invalid Action Link';
+        if(actionHeading) actionHeading.textContent = data.error || 'Could not verify this action link.';
+        return;
+      }
+
+      const b = data.booking;
+      activeActionKind = data.action;
+      if(actionKicker) actionKicker.textContent = data.action === 'approve' ? 'Signed Approval Confirmation' : 'Signed Decline Confirmation';
+      if(actionHeading){
+        actionHeading.textContent = data.canExecute
+          ? `${data.action === 'approve' ? 'Approve' : 'Decline'} ${b.referenceCode} · ${b.clientName}`
+          : `${b.referenceCode} is already ${b.status}`;
+      }
+      if(actionExpiry){
+        actionExpiry.textContent = b.holdExpiresAt
+          ? `Hold status: ${b.status} · ${formatHoldCountdown(b.holdExpiresAt)}`
+          : `Current status: ${b.status}`;
+      }
+      if(actionSummary){
+        actionSummary.innerHTML = `
+          <div class="receipt-cell"><span class="receipt-label">Client</span><span class="receipt-val">${escapeHtmlText(b.clientName)} · ${escapeHtmlText(b.clientEmail)}</span></div>
+          <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escapeHtmlText(b.sessionTitle)} (${b.mode === 'in_person' ? 'In-person' : 'Online'} · ${escapeHtmlText(b.priceFormatted)})</span></div>
+          <div class="receipt-cell"><span class="receipt-label">Requested Time</span><span class="receipt-val">${escapeHtmlText(formatUtcReadable(b.startUtc))}</span></div>
+          <div class="receipt-cell"><span class="receipt-label">Status</span><span class="receipt-val">${escapeHtmlText(b.status)}</span></div>
+        `;
+      }
+      if(actionIntake){
+        const intakeLines = [
+          `Intention: ${b.intakeIntention || '(none)'}`,
+          b.intakeCareNotes ? `\nCare & Screening:\n${b.intakeCareNotes}` : ''
+        ].filter(Boolean).join('\n');
+        actionIntake.textContent = intakeLines;
+        actionIntake.hidden = false;
+      }
+      if(actionReasonWrap) actionReasonWrap.hidden = !(data.canExecute && data.action === 'decline');
+      if(actionConfirmBtn){
+        actionConfirmBtn.disabled = !data.canExecute;
+        actionConfirmBtn.textContent = data.action === 'approve' ? 'Confirm approval & notify client' : 'Confirm decline & notify client';
+      }
+    } catch {
+      if(actionHeading) actionHeading.textContent = 'Could not reach booking service to inspect this link.';
+    }
+  }
+
+  actionConfirmBtn?.addEventListener('click', async () => {
+    if(!activeActionToken || !activeActionKind) return;
+    actionConfirmBtn.disabled = true;
+    if(actionStatus){
+      actionStatus.classList.remove('is-error');
+      actionStatus.textContent = activeActionKind === 'approve' ? 'Approving booking...' : 'Declining booking...';
+    }
+    try {
+      const res = await fetch('/api/practitioner/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: activeActionToken,
+          reason: actionReasonInput?.value.trim() || ''
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(actionStatus){
+          actionStatus.classList.add('is-error');
+          actionStatus.textContent = data.error || 'Could not process action.';
+        }
+        return;
+      }
+      activeActionToken = '';
+      if(actionReasonWrap) actionReasonWrap.hidden = true;
+      if(actionStatus){
+        actionStatus.classList.remove('is-error');
+        actionStatus.textContent = activeActionKind === 'approve'
+          ? `Approved ${data.booking?.referenceCode || ''} — confirmation email & calendar invite dispatched.`
+          : `Declined ${data.referenceCode || ''} — cancellation email dispatched.`;
+      }
+      if(actionHeading){
+        actionHeading.textContent = activeActionKind === 'approve' ? 'Booking approved.' : 'Booking declined.';
+      }
+      try { history.replaceState(null, '', '#practitioner'); } catch {}
+      if(getStoredSecret()) loadPractitionerQueue();
+    } catch {
+      if(actionStatus){
+        actionStatus.classList.add('is-error');
+        actionStatus.textContent = 'Network error while executing action.';
+      }
+    }
+  });
+
+  function renderQueueList(){
+    if(!queueList || !waitlistList) return;
+    const showWaitlist = activeTab === 'waitlist';
+    queueList.hidden = showWaitlist;
+    waitlistList.hidden = !showWaitlist;
+
+    if(showWaitlist){
+      if(!cachedWaitlist.length){
+        waitlistList.innerHTML = `<p class="ledger-desc">No 1:1 waitlist entries yet.</p>`;
+        return;
+      }
+      waitlistList.innerHTML = cachedWaitlist.map(w => `
+        <article class="prac-booking-item">
+          <div class="prac-booking-head">
+            <span class="prac-booking-title">${escapeHtmlText(w.client_name)} · ${escapeHtmlText(w.session_id)} (${w.mode === 'in_person' ? 'In-person' : 'Online'})</span>
+            <span class="prac-booking-meta">${escapeHtmlText(w.status)} · ${escapeHtmlText(formatUtcReadable(w.created_at))}</span>
+          </div>
+          <div class="prac-booking-meta">${escapeHtmlText(w.client_email)}${w.client_phone ? ` · ${escapeHtmlText(w.client_phone)}` : ''} · Days: ${escapeHtmlText(w.preferred_days || 'Any')} · Time: ${escapeHtmlText(w.preferred_time || 'flexible')}</div>
+          ${w.notes ? `<div class="prac-intake-box">${escapeHtmlText(w.notes)}</div>` : ''}
+        </article>
+      `).join('');
+      return;
+    }
+
+    const filtered = cachedBookings.filter(b => b.status === activeTab);
+    if(!filtered.length){
+      queueList.innerHTML = `<p class="ledger-desc">No ${escapeHtmlText(activeTab.replace('_', ' '))} bookings right now.</p>`;
+      return;
+    }
+
+    queueList.innerHTML = filtered.map(b => {
+      const isPending = b.status === 'pending_approval';
+      const expiryHtml = isPending && b.hold_expires_at
+        ? `<span class="prac-expiry-badge" data-prac-expiry="${escapeHtmlText(b.hold_expires_at)}">${escapeHtmlText(formatHoldCountdown(b.hold_expires_at))}</span>`
+        : '';
+      return `
+        <article class="prac-booking-item" data-prac-booking-id="${escapeHtmlText(b.id)}">
+          <div class="prac-booking-head">
+            <span class="prac-booking-title">${escapeHtmlText(b.reference_code)} · ${escapeHtmlText(b.client_name)} — ${escapeHtmlText(b.session_title)}</span>
+            ${expiryHtml}
+          </div>
+          <div class="prac-booking-meta">
+            ${escapeHtmlText(formatUtcReadable(b.start_utc))} · ${b.mode === 'in_person' ? 'In-person' : 'Online'} · ${escapeHtmlText(b.client_email)}${b.client_phone ? ` · ${escapeHtmlText(b.client_phone)}` : ''}
+          </div>
+          <div class="prac-intake-box">Intention: ${escapeHtmlText(b.intake_intention || '(none)')}${b.intake_care_notes ? `\n\nCare & Screening:\n${escapeHtmlText(b.intake_care_notes)}` : ''}</div>
+          ${isPending ? `
+            <div class="brief-actions">
+              <button type="button" class="note-action note-release" data-prac-approve="${escapeHtmlText(b.id)}">Approve</button>
+              <span class="action-sep" aria-hidden="true">·</span>
+              <button type="button" class="note-action" data-prac-toggle-decline="${escapeHtmlText(b.id)}">Decline…</button>
+            </div>
+            <div class="prac-decline-box" data-prac-decline-box="${escapeHtmlText(b.id)}" hidden>
+              <textarea rows="2" class="matrix-compose-input" data-prac-decline-reason="${escapeHtmlText(b.id)}" placeholder="Optional note for cancellation email..."></textarea>
+              <div class="brief-actions">
+                <button type="button" class="note-action note-release" data-prac-confirm-decline="${escapeHtmlText(b.id)}">Confirm decline</button>
+              </div>
+            </div>
+          ` : ''}
+        </article>
+      `;
+    }).join('');
+
+    queueList.querySelectorAll('[data-prac-approve]').forEach(btn => {
+      btn.addEventListener('click', () => handleQueueApprove(btn.dataset.pracApprove, btn));
+    });
+    queueList.querySelectorAll('[data-prac-toggle-decline]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const box = queueList.querySelector(`[data-prac-decline-box="${btn.dataset.pracToggleDecline}"]`);
+        if(box) box.hidden = !box.hidden;
+      });
+    });
+    queueList.querySelectorAll('[data-prac-confirm-decline]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.pracConfirmDecline;
+        const reasonEl = queueList.querySelector(`[data-prac-decline-reason="${id}"]`);
+        handleQueueDecline(id, reasonEl?.value.trim() || '', btn);
+      });
+    });
+  }
+
+  async function handleQueueApprove(bookingId, btn){
+    const secret = getStoredSecret();
+    if(!secret) return;
+    if(btn) btn.disabled = true;
+    if(queueStatus){
+      queueStatus.classList.remove('is-error');
+      queueStatus.textContent = 'Approving hold...';
+    }
+    try {
+      const res = await fetch('/api/practitioner/bookings/approve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${secret}`
+        },
+        body: JSON.stringify({ bookingId })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(queueStatus){
+          queueStatus.classList.add('is-error');
+          queueStatus.textContent = data.error || 'Could not approve booking.';
+        }
+        if(btn) btn.disabled = false;
+        return;
+      }
+      if(queueStatus) queueStatus.textContent = `Approved ${data.booking?.referenceCode || bookingId}.`;
+      await loadPractitionerQueue();
+    } catch {
+      if(queueStatus){
+        queueStatus.classList.add('is-error');
+        queueStatus.textContent = 'Could not reach server.';
+      }
+      if(btn) btn.disabled = false;
+    }
+  }
+
+  async function handleQueueDecline(bookingId, reason, btn){
+    const secret = getStoredSecret();
+    if(!secret) return;
+    if(btn) btn.disabled = true;
+    if(queueStatus){
+      queueStatus.classList.remove('is-error');
+      queueStatus.textContent = 'Declining hold...';
+    }
+    try {
+      const res = await fetch('/api/practitioner/bookings/cancel', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${secret}`
+        },
+        body: JSON.stringify({ bookingId, reason })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(queueStatus){
+          queueStatus.classList.add('is-error');
+          queueStatus.textContent = data.error || 'Could not decline booking.';
+        }
+        if(btn) btn.disabled = false;
+        return;
+      }
+      if(queueStatus) queueStatus.textContent = `Declined ${data.referenceCode || bookingId}.`;
+      await loadPractitionerQueue();
+    } catch {
+      if(queueStatus){
+        queueStatus.classList.add('is-error');
+        queueStatus.textContent = 'Could not reach server.';
+      }
+      if(btn) btn.disabled = false;
+    }
+  }
+
+  function startCountdownRefresh(){
+    clearInterval(countdownTimer);
+    countdownTimer = setInterval(() => {
+      document.querySelectorAll('[data-prac-expiry]').forEach(el => {
+        el.textContent = formatHoldCountdown(el.dataset.pracExpiry);
+      });
+    }, 30_000);
+  }
+
+  function lockPractitionerQueue(){
+    setStoredSecret('');
+    cachedBookings = [];
+    cachedWaitlist = [];
+    clearInterval(countdownTimer);
+    countdownTimer = 0;
+    if(secretInput) secretInput.value = '';
+    if(queueWrap) queueWrap.hidden = true;
+    if(authBox) authBox.hidden = false;
+    if(queueList) queueList.innerHTML = '';
+    if(waitlistList) waitlistList.innerHTML = '';
+    if(authStatus){
+      authStatus.classList.remove('is-error');
+      authStatus.textContent = 'Queue locked and cleared from this tab.';
+    }
+  }
+
+  async function loadPractitionerQueue(candidateSecret = null){
+    const secret = candidateSecret || getStoredSecret();
+    if(!secret){
+      if(authBox) authBox.hidden = false;
+      if(queueWrap) queueWrap.hidden = true;
+      return false;
+    }
+    if(queueStatus){
+      queueStatus.classList.remove('is-error');
+      queueStatus.textContent = 'Loading queue...';
+    }
+    try {
+      const res = await fetch('/api/practitioner/bookings?status=all&limit=100', {
+        headers: { Authorization: `Bearer ${secret}` }
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(res.status === 401 || res.status === 403){
+          setStoredSecret('');
+          if(authBox) authBox.hidden = false;
+          if(queueWrap) queueWrap.hidden = true;
+          if(authStatus){
+            authStatus.classList.add('is-error');
+            authStatus.textContent = data.error || 'Invalid practitioner passcode.';
+          }
+        }
+        return false;
+      }
+      setStoredSecret(secret);
+      cachedBookings = data.bookings || [];
+      cachedWaitlist = data.waitlist || [];
+      if(authBox) authBox.hidden = true;
+      if(queueWrap) queueWrap.hidden = false;
+      if(authStatus) authStatus.textContent = '';
+      const pendingCount = cachedBookings.filter(b => b.status === 'pending_approval').length;
+      if(queueStatus) queueStatus.textContent = `${pendingCount} pending hold${pendingCount === 1 ? '' : 's'} · ${cachedWaitlist.length} waitlist`;
+      renderQueueList();
+      startCountdownRefresh();
+      return true;
+    } catch {
+      if(authStatus){
+        authStatus.classList.add('is-error');
+        authStatus.textContent = 'Could not reach booking service.';
+      }
+      return false;
+    }
+  }
+
+  authForm?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const secret = secretInput?.value.trim() || '';
+    if(!secret){
+      if(authStatus){
+        authStatus.classList.add('is-error');
+        authStatus.textContent = 'Enter your practitioner passcode.';
+      }
+      secretInput?.focus();
+      return;
+    }
+    if(authStatus){
+      authStatus.classList.remove('is-error');
+      authStatus.textContent = 'Verifying...';
+    }
+    const ok = await loadPractitionerQueue(secret);
+    if(ok && secretInput) secretInput.value = '';
+  });
+
+  document.querySelectorAll('#prac-status-tabs [data-prac-tab]').forEach(tab => {
+    tab.addEventListener('click', () => {
+      activeTab = tab.dataset.pracTab || 'pending_approval';
+      document.querySelectorAll('#prac-status-tabs [data-prac-tab]').forEach(t => {
+        const active = t === tab;
+        t.classList.toggle('is-selected', active);
+        t.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      renderQueueList();
+    });
+  });
+
+  refreshBtn?.addEventListener('click', () => loadPractitionerQueue());
+  lockBtn?.addEventListener('click', () => lockPractitionerQueue());
+
+  window.__openPractitionerView = ({ actionToken = '' } = {}) => {
+    if(actionToken){
+      inspectSignedAction(actionToken);
+    } else if(actionBox){
+      actionBox.hidden = true;
+    }
+    if(getStoredSecret()){
+      loadPractitionerQueue();
+    } else {
+      if(authBox) authBox.hidden = false;
+      if(queueWrap) queueWrap.hidden = true;
+    }
+  };
+}
+
+initPractitionerQueue();
 
 try { setup(); } catch(error) { console.error('Meniscus renderer:', error); canvas.hidden = true; }
 window.addEventListener('popstate', syncHash);

@@ -1,6 +1,7 @@
-import { PRACTICE_CONFIG } from '../practice.config.js';
+import { PRACTICE_CONFIG, getSessionPrep } from '../practice.config.js';
 import { buildBookingIcs, utf8ToBase64 } from './ics.js';
 import { formatReadableDateTime } from './time.js';
+import { signPractitionerActionToken } from './crypto.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -64,13 +65,17 @@ export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawMana
     ? `${siteOrigin}/#manage?token=${encodeURIComponent(rawManageToken)}`
     : `${siteOrigin}/#booking`;
 
+  const prep = getSessionPrep(booking.session_id);
   const descriptionLines = [
     `${booking.session_title} (${booking.duration_minutes} min)`,
     `Reference: ${booking.reference_code}`,
     `Setting: ${setting.heading}`,
     `Coordinates: ${setting.locationLine}`,
     '',
-    setting.arrivalNote
+    setting.arrivalNote,
+    '',
+    `${prep.title}:`,
+    prep.body
   ];
 
   if (rawManageToken && method !== 'CANCEL') {
@@ -175,7 +180,8 @@ export async function sendBookingNotifications({
   booking,
   siteOrigin,
   rawManageToken = null,
-  eventKind = 'confirmed' // 'confirmed' | 'rescheduled' | 'cancelled'
+  eventKind = 'confirmed', // 'confirmed' | 'rescheduled' | 'cancelled'
+  declineReason = ''
 }) {
   const method = eventKind === 'cancelled' ? 'CANCEL' : 'REQUEST';
   const artifact = buildBookingCalendarArtifact({
@@ -185,6 +191,8 @@ export async function sendBookingNotifications({
     rawManageToken,
     method
   });
+  const prep = getSessionPrep(booking.session_id);
+  const cleanDeclineReason = String(declineReason || '').trim().slice(0, 600);
 
   const practiceTz = PRACTICE_CONFIG.timezone;
   const clientTz = booking.client_timezone || practiceTz;
@@ -194,10 +202,6 @@ export async function sendBookingNotifications({
   const mimeType = `text/calendar; method=${method}; charset=UTF-8`;
   const icsFilename = `meniscus-${booking.reference_code.toLowerCase()}.ics`;
 
-  const isRequestOnly =
-    booking.status === 'pending_approval' ||
-    booking.payment_provider === 'request' ||
-    booking.payment_provider === 'interac';
   const actionHeading =
     eventKind === 'rescheduled'
       ? 'Session time updated'
@@ -210,6 +214,11 @@ export async function sendBookingNotifications({
   const requestPaymentNote =
     booking.status === 'pending_approval' && eventKind !== 'cancelled'
       ? 'Your chosen window is held pending personal confirmation. Expect a brief note from hello@meniscus.space with your private room link or studio address and simple payment details (Interac e-Transfer in Canada, or card link).'
+      : '';
+
+  const prepChecklistText =
+    eventKind !== 'cancelled'
+      ? `\n${prep.title}\n${prep.body}\n${(prep.checklist || []).map(item => `- ${item}`).join('\n')}`
       : '';
 
   const clientSubject = sanitizeHeaderText(`${actionHeading} · ${booking.session_title} (${booking.reference_code})`);
@@ -225,14 +234,28 @@ export async function sendBookingNotifications({
     '',
     requestPaymentNote,
     eventKind === 'cancelled'
-      ? 'This session has been cancelled and removed from the schedule.'
+      ? (cleanDeclineReason ? `Note from practitioner: ${cleanDeclineReason}\n\nThis session has been cancelled and removed from the schedule.` : 'This session has been cancelled and removed from the schedule.')
       : artifact.setting.arrivalNote,
+    prepChecklistText,
     rawManageToken && eventKind !== 'cancelled'
       ? `\nNeed to adjust your time (24h+ notice)?\n${artifact.manageLink}`
       : '',
     '',
     'A calendar file (.ics) is attached to add or update this time in your calendar.'
   ].filter(Boolean);
+
+  const prepHtmlBlock =
+    eventKind !== 'cancelled'
+      ? `<div style="border-top: 1px solid #d9e1e8; margin: 16px 0; padding-top: 14px;">
+          <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: #216e9c; margin: 0 0 6px 0;">
+            ${escapeHtml(prep.title)}
+          </p>
+          <p style="font-size: 13px; color: #2f3e4b; margin: 0 0 8px 0;">${escapeHtml(prep.body)}</p>
+          <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #2f3e4b;">
+            ${(prep.checklist || []).map(item => `<li style="margin: 0 0 4px 0;">${escapeHtml(item)}</li>`).join('')}
+          </ul>
+        </div>`
+      : '';
 
   const clientHtml = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; color: #19242e; line-height: 1.62; max-width: 540px; padding: 20px 4px;">
@@ -272,9 +295,15 @@ export async function sendBookingNotifications({
           ? `<p style="font-size: 14px; color: #19242e; margin: 0 0 14px 0;">${escapeHtml(requestPaymentNote)}</p>`
           : ''
       }
+      ${
+        eventKind === 'cancelled' && cleanDeclineReason
+          ? `<p style="font-size: 14px; color: #19242e; border-left: 2px solid #216e9c; padding-left: 12px; margin: 0 0 14px 0;">${escapeHtml(cleanDeclineReason)}</p>`
+          : ''
+      }
       <p style="font-size: 14px; color: #2f3e4b; margin: 0 0 16px 0;">
         ${escapeHtml(eventKind === 'cancelled' ? 'This session has been cancelled.' : artifact.setting.arrivalNote)}
       </p>
+      ${prepHtmlBlock}
       ${
         rawManageToken && eventKind !== 'cancelled'
           ? `<p style="font-size: 13px; color: #2f3e4b; margin: 0 0 16px 0;">
@@ -288,6 +317,23 @@ export async function sendBookingNotifications({
       </p>
     </div>
   `.trim();
+
+  // Signed practitioner Approve / Decline action links for pending_approval bookings
+  let approveLink = '';
+  let declineLink = '';
+  const queueLink = `${siteOrigin}/#practitioner`;
+  if (booking.status === 'pending_approval' && eventKind !== 'cancelled') {
+    const secret = String(env?.PRACTITIONER_SECRET || '').trim();
+    if (secret) {
+      const expMs = booking.hold_expires_at ? Date.parse(booking.hold_expires_at) : Date.now() + 48 * 3_600_000;
+      const [approveTok, declineTok] = await Promise.all([
+        signPractitionerActionToken({ bookingId: booking.id, action: 'approve', expMs, secret }),
+        signPractitionerActionToken({ bookingId: booking.id, action: 'decline', expMs, secret })
+      ]);
+      if (approveTok) approveLink = `${siteOrigin}/#practitioner?action_token=${encodeURIComponent(approveTok)}`;
+      if (declineTok) declineLink = `${siteOrigin}/#practitioner?action_token=${encodeURIComponent(declineTok)}`;
+    }
+  }
 
   const practitionerSubject = sanitizeHeaderText(
     `[${booking.reference_code}] ${actionHeading}: ${booking.client_name} · ${booking.session_title}`
@@ -307,11 +353,28 @@ export async function sendBookingNotifications({
     '',
     'CARE & NERVOUS SYSTEM NOTES:',
     booking.intake_care_notes || '(None shared)',
+    approveLink ? `\nAPPROVE THIS REQUEST (opens confirmation step):\n${approveLink}` : null,
+    declineLink ? `\nDECLINE THIS REQUEST (opens confirmation step):\n${declineLink}` : null,
+    booking.status === 'pending_approval' ? `\nPRACTITIONER QUEUE:\n${queueLink}` : null,
     '',
     'Open the attached .ics invite in Proton Mail to add or update this session on Proton Calendar.'
   ]
     .filter(v => v !== null)
     .join('\n');
+
+  const practitionerActionsHtml =
+    booking.status === 'pending_approval' && eventKind !== 'cancelled'
+      ? `<div style="border-top: 1px solid #d9e1e8; margin-top: 16px; padding-top: 14px;">
+          <p style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #546370; margin: 0 0 10px 0;">Practitioner Actions</p>
+          <p style="margin: 0 0 10px 0; font-size: 14px;">
+            ${approveLink ? `<a href="${escapeHtml(approveLink)}" style="display: inline-block; padding: 8px 14px; background: #216e9c; color: #ffffff; text-decoration: none; border-radius: 4px; margin-right: 10px;">Approve Request</a>` : ''}
+            ${declineLink ? `<a href="${escapeHtml(declineLink)}" style="display: inline-block; padding: 8px 14px; border: 1px solid #994636; color: #994636; text-decoration: none; border-radius: 4px;">Decline Request</a>` : ''}
+          </p>
+          <p style="font-size: 12px; color: #546370; margin: 0;">
+            Review all holds in the <a href="${escapeHtml(queueLink)}" style="color: #216e9c; text-decoration: underline;">Practitioner Queue</a>. Links open a safe confirmation step before changing booking state.
+          </p>
+        </div>`
+      : '';
 
   const practitionerHtml = `
     <div style="font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; color: #19242e; line-height: 1.6; max-width: 580px; padding: 16px 4px;">
@@ -334,6 +397,7 @@ export async function sendBookingNotifications({
         <p style="font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: #546370; margin: 0 0 4px 0;">Care &amp; Nervous System Notes</p>
         <p style="font-size: 14px; white-space: pre-wrap; margin: 0;">${escapeHtml(booking.intake_care_notes || 'None shared.')}</p>
       </div>
+      ${practitionerActionsHtml}
     </div>
   `.trim();
 
@@ -412,4 +476,93 @@ export async function sendInquiryNotification({ env, senderName, senderEmail, me
     html,
     attachments: []
   });
+}
+
+export async function sendWaitlistNotifications({ env, entry, sessionTitle, modeLabel, siteOrigin }) {
+  const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
+  const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
+
+  const clientText = [
+    `${PRACTICE_CONFIG.practiceName} · 1:1 Waitlist Request Received`,
+    '',
+    `Session: ${sessionTitle} (${modeLabel})`,
+    entry.preferred_days ? `Preferred days: ${entry.preferred_days}` : null,
+    entry.preferred_time ? `Preferred time of day: ${entry.preferred_time}` : null,
+    entry.date_window ? `Window: ${entry.date_window}` : null,
+    '',
+    'Thank you for leaving your preferred windows. If an opening or cancellation matches, you will receive a personal note from hello@meniscus.space.',
+    `You can also revisit live availability anytime at ${siteOrigin}/#booking.`
+  ]
+    .filter(v => v !== null)
+    .join('\n');
+
+  const clientHtml = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; color: #19242e; line-height: 1.62; max-width: 540px; padding: 16px 4px;">
+      <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #546370; margin: 0 0 8px 0;">
+        ${escapeHtml(PRACTICE_CONFIG.practiceName)} · 1:1 Waitlist
+      </p>
+      <h1 style="font-size: 20px; font-weight: 400; margin: 0 0 14px 0;">Your waitlist preferences are saved.</h1>
+      <p style="font-size: 14px; margin: 0 0 12px 0;">
+        <strong>Session:</strong> ${escapeHtml(sessionTitle)} (${escapeHtml(modeLabel)})<br>
+        ${entry.preferred_days ? `<strong>Preferred days:</strong> ${escapeHtml(entry.preferred_days)}<br>` : ''}
+        ${entry.preferred_time ? `<strong>Time of day:</strong> ${escapeHtml(entry.preferred_time)}<br>` : ''}
+        ${entry.date_window ? `<strong>Window:</strong> ${escapeHtml(entry.date_window)}` : ''}
+      </p>
+      <p style="font-size: 14px; color: #2f3e4b; margin: 0;">
+        If a cancellation or fresh opening aligns, expect a personal note from hello@meniscus.space.
+      </p>
+    </div>
+  `.trim();
+
+  const pracText = [
+    `1:1 WAITLIST REQUEST · ${sessionTitle} (${modeLabel})`,
+    '',
+    `Client: ${entry.client_name} <${entry.client_email}>`,
+    entry.client_phone ? `Phone / Signal: ${entry.client_phone}` : null,
+    `Preferred days: ${entry.preferred_days || 'Any'}`,
+    `Preferred time: ${entry.preferred_time || 'flexible'}`,
+    entry.date_window ? `Date window: ${entry.date_window}` : null,
+    entry.notes ? `\nNotes:\n${entry.notes}` : null
+  ]
+    .filter(v => v !== null)
+    .join('\n');
+
+  const pracHtml = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; color: #19242e; line-height: 1.6; max-width: 560px; padding: 16px 4px;">
+      <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #216e9c; margin: 0 0 6px 0;">
+        1:1 Waitlist Entry
+      </p>
+      <h2 style="font-size: 19px; font-weight: 500; margin: 0 0 12px 0;">${escapeHtml(entry.client_name)} · ${escapeHtml(sessionTitle)}</h2>
+      <p style="font-size: 14px; margin: 0 0 10px 0;">
+        <strong>Setting:</strong> ${escapeHtml(modeLabel)}<br>
+        <strong>Email:</strong> ${escapeHtml(entry.client_email)}<br>
+        ${entry.client_phone ? `<strong>Phone / Signal:</strong> ${escapeHtml(entry.client_phone)}<br>` : ''}
+        <strong>Preferred days:</strong> ${escapeHtml(entry.preferred_days || 'Any')}<br>
+        <strong>Time of day:</strong> ${escapeHtml(entry.preferred_time || 'flexible')}<br>
+        ${entry.date_window ? `<strong>Date window:</strong> ${escapeHtml(entry.date_window)}` : ''}
+      </p>
+      ${entry.notes ? `<p style="font-size: 14px; border-top: 1px solid #d9e1e8; padding-top: 10px; white-space: pre-wrap;">${escapeHtml(entry.notes)}</p>` : ''}
+    </div>
+  `.trim();
+
+  await Promise.allSettled([
+    dispatchSingleEmail(env, {
+      to: entry.client_email,
+      fromName: organizerName,
+      replyTo: organizerEmail,
+      subject: `Waitlist saved · ${sessionTitle} (${PRACTICE_CONFIG.practiceName})`,
+      text: clientText,
+      html: clientHtml,
+      attachments: []
+    }),
+    dispatchSingleEmail(env, {
+      to: organizerEmail,
+      fromName: `${PRACTICE_CONFIG.practiceName} Waitlist`,
+      replyTo: entry.client_email,
+      subject: `[Waitlist] ${entry.client_name} · ${sessionTitle} (${modeLabel})`,
+      text: pracText,
+      html: pracHtml,
+      attachments: []
+    })
+  ]);
 }

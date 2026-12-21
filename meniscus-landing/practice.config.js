@@ -101,6 +101,43 @@ export const PRACTICE_CONFIG = {
     'Sessions are integrative complementary care and not a substitute for medical or crisis treatment. Request a time below; once confirmed by email from hello@meniscus.space, reciprocity is settled via Interac e-Transfer or card link, with self-serve rescheduling open up to 24 hours before our start time.'
 };
 
+export const SESSION_PREP = {
+  initial: {
+    cat: 'ngakso',
+    title: 'Pre-Session Preparation · Vocal Resonance & Settling',
+    body: 'Keep warm water or herbal tea nearby. If joining online, a quiet space where you can rest your eyes during the five acoustic resonance tones (E · YAM · RAM · BAM · LAM) is ideal.',
+    checklist: [
+      'Keep warm water or mild herbal tea within reach.',
+      'Choose a quiet space where you can rest your eyes and exhale audibly.',
+      'Avoid a heavy meal 60 minutes prior so the diaphragm moves freely.'
+    ]
+  },
+  ongoing: {
+    cat: 'nejang',
+    title: 'Pre-Session Preparation · Breath & Movement (Né-Jang)',
+    body: 'Wear comfortable, unrestrictive clothing for gentle seated joint-clearing movements (Né-Jang) and soft lower-belly vessel breath (Bumpachen).',
+    checklist: [
+      'Wear loose, unrestrictive clothing around the waist and shoulders.',
+      'Prepare a comfortable cushion or upright chair with space to circle your arms.',
+      'Have warm water nearby and let your practitioner know of any dizziness or blood-pressure considerations.'
+    ]
+  },
+  immersion: {
+    cat: 'horme',
+    title: 'Pre-Session Preparation · Warm Herbal Compress (Hor-mé)',
+    body: 'For online sessions, you may optionally prepare 1 tsp freshly ground nutmeg (or cumin) tied in a small cotton square with a small bowl of warm sesame oil so we can work through the tension points together.',
+    checklist: [
+      'In-person: warm spiced-oil compresses and tea are prepared for you — arrive 5 minutes early.',
+      'Online (optional): tie 1 tsp ground nutmeg or cumin in a small cotton cloth beside warm sesame oil.',
+      'Please note any spice, sesame oil, or heat sensitivities during intake so we tailor your compress.'
+    ]
+  }
+};
+
+export function getSessionPrep(sessionId) {
+  return SESSION_PREP[sessionId] || SESSION_PREP.initial;
+}
+
 export function getSessionById(sessionId) {
   return PRACTICE_CONFIG.sessions.find(s => s.id === sessionId) || null;
 }

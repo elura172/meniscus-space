@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#0e131a"/>
+  <rect x="24" y="24" width="752" height="452" rx="10" stroke="#e2e8f0" stroke-opacity="0.18"/>
+  <line x1="24" y1="64" x2="776" y2="64" stroke="#e2e8f0" stroke-opacity="0.12"/>
+  <circle cx="48" cy="44" r="4" fill="#34d399"/>
+  <text x="64" y="48" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="11" letter-spacing="1.2">AGEWELLBRIEF.COM · EDITORIAL HEALTHSPAN PUBLICATION</text>
+  <text x="644" y="48" fill="#6ee7b7" font-family="ui-monospace, Menlo, monospace" font-size="10">ASTRO · ZERO-JS</text>
+  <!-- Editorial Edition Layout -->
+  <rect x="52" y="90" width="696" height="356" rx="8" fill="#f8fafc" fill-opacity="0.96"/>
+  <line x1="80" y1="138" x2="720" y2="138" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="80" y="124" fill="#0f172a" font-family="Georgia, serif" font-size="22" font-weight="700">AgeWell Brief</text>
+  <text x="550" y="124" fill="#475569" font-family="ui-monospace, Menlo, monospace" font-size="10">DAILY EDITION · CITATION INDEXED</text>
+  <!-- 3-Column Swiss Edition Grid -->
+  <line x1="306" y1="156" x2="306" y2="420" stroke="#cbd5e1"/>
+  <line x1="518" y1="156" x2="518" y2="420" stroke="#cbd5e1"/>
+  <text x="80" y="176" fill="#0369a1" font-family="ui-monospace, Menlo, monospace" font-size="9">PRIMARY RESEARCH BRIEF</text>
+  <text x="80" y="206" fill="#0f172a" font-family="Georgia, serif" font-size="18">Mitochondrial pacing</text>
+  <text x="80" y="228" fill="#0f172a" font-family="Georgia, serif" font-size="18">&amp; circadian repair</text>
+  <rect x="80" y="248" width="198" height="7" rx="2" fill="#94a3b8" fill-opacity="0.45"/>
+  <rect x="80" y="264" width="182" height="7" rx="2" fill="#94a3b8" fill-opacity="0.45"/>
+  <rect x="80" y="280" width="190" height="7" rx="2" fill="#94a3b8" fill-opacity="0.45"/>
+  <rect x="80" y="314" width="142" height="24" rx="4" fill="#e0f2fe"/>
+  <text x="90" y="330" fill="#0369a1" font-family="ui-monospace, Menlo, monospace" font-size="9">DOI ATTRIBUTION LINKED</text>
+  <text x="328" y="176" fill="#0f766e" font-family="ui-monospace, Menlo, monospace" font-size="9">BIOPHYSICS &amp; METABOLISM</text>
+  <rect x="328" y="196" width="168" height="10" rx="2" fill="#1e293b" fill-opacity="0.75"/>
+  <rect x="328" y="218" width="152" height="7" rx="2" fill="#94a3b8" fill-opacity="0.5"/>
+  <rect x="328" y="234" width="164" height="7" rx="2" fill="#94a3b8" fill-opacity="0.5"/>
+  <line x1="328" y1="264" x2="494" y2="264" stroke="#e2e8f0"/>
+  <text x="328" y="288" fill="#0f766e" font-family="ui-monospace, Menlo, monospace" font-size="9">LIGHTHOUSE PERFORMANCE</text>
+  <text x="328" y="324" fill="#0f172a" font-family="ui-monospace, Menlo, monospace" font-size="26">100 / 100</text>
+  <text x="328" y="346" fill="#475569" font-family="ui-monospace, Menlo, monospace" font-size="9">ZERO-JS DEFAULT · WCAG AA</text>
+  <text x="540" y="176" fill="#475569" font-family="ui-monospace, Menlo, monospace" font-size="9">EDITORIAL SEPARATION</text>
+  <rect x="540" y="196" width="176" height="86" rx="5" fill="#f1f5f9" stroke="#cbd5e1"/>
+  <text x="554" y="222" fill="#0f172a" font-family="ui-monospace, Menlo, monospace" font-size="10">Content Collections</text>
+  <text x="554" y="244" fill="#475569" font-family="system-ui, sans-serif" font-size="11">Strict schema typing &amp;</text>
+  <text x="554" y="262" fill="#475569" font-family="system-ui, sans-serif" font-size="11">instant edge first paint.</text>
+</svg>

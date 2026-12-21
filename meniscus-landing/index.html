@@ -389,6 +389,7 @@
                 <p class="ledger-desc" id="manage-loading-msg">Loading reservation details...</p>
                 <div id="manage-details-wrap" hidden>
                   <div class="receipt-ledger" id="manage-summary-grid"></div>
+                  <div class="session-prep-card" id="manage-prep-card" hidden></div>
                   <div class="ledger-footer-bar receipt-actions">
                     <div class="brief-actions">
                       <button type="button" class="note-action note-release" id="manage-ics-link">Download calendar invite</button>
@@ -577,7 +578,71 @@
                       <div class="slot-list" id="slot-list" role="listbox" aria-label="Available start times"></div>
                       <div class="slot-recovery" id="slot-recovery" hidden></div>
                       <p class="tz-caption" id="tz-caption"></p>
+                      <div class="horizon-waitlist-bar">
+                        <span class="tz-caption booking-horizon-note" id="booking-horizon-note">Bookings open up to 60 days ahead.</span>
+                        <button type="button" class="note-action waitlist-inline-trigger" id="open-waitlist-1to1-btn">Join 1:1 waitlist</button>
+                      </div>
                     </div>
+                  </div>
+
+                  <!-- Inline 1:1 Waitlist Capture Panel -->
+                  <div class="waitlist-1to1-panel" id="waitlist-1to1-panel" hidden>
+                    <div class="waitlist-1to1-head">
+                      <span class="sandbox-kicker">1:1 Waitlist · Cancellation &amp; Opening Notice</span>
+                      <button type="button" class="note-action" id="waitlist-1to1-close">Close</button>
+                    </div>
+                    <p class="sandbox-desc" id="waitlist-1to1-context">Share your preferred days and time window. If an opening or cancellation matches, expect a personal note from hello@meniscus.space.</p>
+                    <form class="intake-form" id="waitlist-1to1-form" novalidate>
+                      <div class="field-trio">
+                        <label class="cotton-field">
+                          <span class="field-label">Your name <span class="optional-tag">(required)</span></span>
+                          <input type="text" id="waitlist-1to1-name" autocomplete="name" required placeholder="Full or preferred name">
+                        </label>
+                        <label class="cotton-field">
+                          <span class="field-label">Email <span class="optional-tag">(required)</span></span>
+                          <input type="email" id="waitlist-1to1-email" autocomplete="email" required placeholder="you@domain.com">
+                        </label>
+                        <label class="cotton-field">
+                          <span class="field-label">Phone / Signal <span class="optional-tag">(optional)</span></span>
+                          <input type="tel" id="waitlist-1to1-phone" autocomplete="tel" placeholder="+1 ...">
+                        </label>
+                      </div>
+
+                      <div class="waitlist-pref-split">
+                        <div class="cotton-field">
+                          <span class="field-label">Preferred days <span class="optional-tag">(optional)</span></span>
+                          <div class="nejang-element-bar" id="waitlist-1to1-days" role="group" aria-label="Preferred weekdays">
+                            <button type="button" class="nejang-pill" data-wl-day="Tue" aria-pressed="false">Tue</button>
+                            <button type="button" class="nejang-pill" data-wl-day="Wed" aria-pressed="false">Wed</button>
+                            <button type="button" class="nejang-pill" data-wl-day="Thu" aria-pressed="false">Thu</button>
+                            <button type="button" class="nejang-pill" data-wl-day="Fri" aria-pressed="false">Fri</button>
+                            <button type="button" class="nejang-pill" data-wl-day="Sat" aria-pressed="false">Sat</button>
+                          </div>
+                        </div>
+
+                        <div class="cotton-field">
+                          <span class="field-label">Time of day</span>
+                          <div class="nejang-element-bar" id="waitlist-1to1-time" role="radiogroup" aria-label="Preferred time of day">
+                            <button type="button" class="nejang-pill is-selected" role="radio" aria-checked="true" tabindex="0" data-wl-time="flexible">Flexible</button>
+                            <button type="button" class="nejang-pill" role="radio" aria-checked="false" tabindex="-1" data-wl-time="morning">Morning</button>
+                            <button type="button" class="nejang-pill" role="radio" aria-checked="false" tabindex="-1" data-wl-time="afternoon">Afternoon</button>
+                            <button type="button" class="nejang-pill" role="radio" aria-checked="false" tabindex="-1" data-wl-time="evening">Evening</button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <label class="cotton-field">
+                        <span class="field-label">Window or pacing notes <span class="optional-tag">(optional)</span></span>
+                        <input type="text" id="waitlist-1to1-notes" placeholder="e.g., After 3pm ET, or open to short-notice cancellations">
+                      </label>
+
+                      <div class="ledger-footer-bar">
+                        <div class="brief-actions">
+                          <button type="submit" class="note-action note-release" id="waitlist-1to1-submit">Save waitlist request</button>
+                        </div>
+                        <span class="form-status" id="waitlist-1to1-status" role="status" aria-live="polite"></span>
+                      </div>
+                    </form>
                   </div>
 
                   <div class="ledger-footer-bar">
@@ -631,6 +696,55 @@
                       <span class="field-error" id="intake-intention-error" hidden></span>
                     </label>
 
+                    <!-- Modality-Specific Contraindication Screening & Care Notes -->
+                    <fieldset class="screening-fieldset" id="intake-screening-group">
+                      <legend class="field-label">Body &amp; Modality Screening <span class="optional-tag">(optional · helps tailor pacing)</span></legend>
+
+                      <div class="screening-subgroup" id="screening-breath-group">
+                        <span class="screening-subkicker">Breath Retention &amp; Joint Movement</span>
+                        <label class="screening-check">
+                          <input type="checkbox" data-screen-flag="breath:pregnancy_or_surgery" data-screen-label="Pregnancy or recent abdominal surgery">
+                          <span>Pregnancy or recent abdominal surgery (we skip breath retention and keep movements soft)</span>
+                        </label>
+                        <label class="screening-check">
+                          <input type="checkbox" data-screen-flag="breath:cardiovascular" data-screen-label="High blood pressure or cardiovascular condition">
+                          <span>High blood pressure or cardiovascular condition</span>
+                        </label>
+                        <label class="screening-check">
+                          <input type="checkbox" data-screen-flag="breath:dizziness" data-screen-label="Dizziness or vertigo with breath holds">
+                          <span>History of fainting, vertigo, or dizziness with breath retention</span>
+                        </label>
+                      </div>
+
+                      <div class="screening-subgroup" id="screening-compress-group" hidden>
+                        <span class="screening-subkicker">Warm Herbal Compress (Hor-mé)</span>
+                        <label class="screening-check">
+                          <input type="checkbox" data-screen-flag="compress:spice_or_oil_allergy" data-screen-label="Sensitivity to nutmeg, cumin, or sesame oil">
+                          <span>Sensitivity or allergy to nutmeg, cumin, or sesame oil</span>
+                        </label>
+                        <label class="screening-check">
+                          <input type="checkbox" data-screen-flag="compress:heat_or_skin" data-screen-label="Heat sensitivity, broken skin, or acute local inflammation">
+                          <span>Heat sensitivity, broken skin, or acute local inflammation</span>
+                        </label>
+                      </div>
+
+                      <div class="screening-subgroup" id="screening-general-group">
+                        <label class="screening-check">
+                          <input type="checkbox" data-screen-flag="general:chair_or_gentle_pacing" data-screen-label="Prefer chair-based or gentle pacing">
+                          <span>Prefer upright chair support or extra-gentle pacing</span>
+                        </label>
+                        <label class="screening-check">
+                          <input type="checkbox" data-screen-flag="general:none_noted" data-screen-label="No contraindications noted">
+                          <span>None of the above apply</span>
+                        </label>
+                      </div>
+                    </fieldset>
+
+                    <label class="cotton-field">
+                      <span class="field-label">Health, Sensitivity &amp; Accessibility Notes <span class="optional-tag">(optional)</span></span>
+                      <textarea id="intake-care-notes" rows="2" placeholder="Injuries, medications, scent/spice sensitivities, or nervous-system pacing preferences..."></textarea>
+                    </label>
+
                     <div class="policy-field">
                       <label class="policy-check">
                         <input type="checkbox" id="intake-policy" required>
@@ -638,6 +752,17 @@
                         <span class="policy-copy">I understand breathwork, vocal resonance &amp; warm-compress sessions are integrative complementary care and agree to the 24-hour rescheduling boundary <span class="optional-tag">(required)</span>.</span>
                       </label>
                       <span class="field-error" id="intake-policy-error" hidden></span>
+
+                      <label class="cotton-field consent-signature-field">
+                        <span class="field-label">Typed consent signature <span class="optional-tag">(required · type your full name)</span></span>
+                        <input type="text" id="intake-signature" name="consentSignature" autocomplete="off" required placeholder="Type your full name to sign">
+                        <span class="field-error" id="intake-signature-error" hidden></span>
+                      </label>
+                    </div>
+
+                    <div class="intake-draft-bar" id="intake-draft-bar" hidden>
+                      <span class="tz-caption" id="intake-draft-status" role="status" aria-live="polite"></span>
+                      <button type="button" class="note-action" id="intake-clear-draft-btn">Clear draft</button>
                     </div>
 
                     <div class="ledger-footer-bar">
@@ -691,6 +816,7 @@
                     <p class="confirmed-kicker" id="confirmed-kicker">Time Requested</p>
                     <h4 class="confirmed-heading" id="confirmed-heading" tabindex="-1">Your requested time is held.</h4>
                     <div class="receipt-ledger" id="confirmed-receipt-grid"></div>
+                    <div class="session-prep-card" id="confirmed-prep-card" hidden></div>
                     <div class="ledger-footer-bar receipt-actions">
                       <div class="brief-actions">
                         <a class="note-action note-release" id="confirmed-manage-link" href="#booking">View or reschedule reservation →</a>
@@ -992,6 +1118,83 @@
 
       <div class="stage-footer stage-footer-split">
         <span class="lineage-whisper">Drag, arrow-step, or tap any plate · Forms adapted from traditional Tibetan healing yoga (Dr. Nida Chenagtsang lineage).</span>
+        <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">→</span></a>
+      </div>
+    </section>
+
+    <!-- Hidden Practitioner Queue & Signed Email Action Stage (direct route #practitioner only; never in public nav) -->
+    <section id="practitioner-view" class="stage-view" aria-labelledby="practitioner-title" hidden>
+      <div class="stage-header">
+        <h2 id="practitioner-title" class="stage-kicker" tabindex="-1">Practitioner / Queue</h2>
+        <h3 class="stage-statement">Hold approvals &amp; session requests.</h3>
+      </div>
+
+      <div class="prac-shell">
+        <!-- Signed Email Action Confirmation Interstitial (GET inspects safely; explicit POST confirms) -->
+        <div class="prac-card" id="prac-action-interstitial" hidden>
+          <p class="sandbox-kicker" id="prac-action-kicker">Signed Email Action</p>
+          <h4 class="confirmed-heading" id="prac-action-heading">Inspecting booking request...</h4>
+          <p class="ledger-desc" id="prac-action-expiry"></p>
+          <div class="receipt-ledger" id="prac-action-summary"></div>
+          <div class="prac-intake-box" id="prac-action-intake" hidden></div>
+
+          <div id="prac-action-reason-wrap" class="cotton-field" hidden>
+            <label class="field-label" for="prac-action-reason">Optional note to include in cancellation email <span class="optional-tag">(optional)</span></label>
+            <textarea id="prac-action-reason" rows="2" placeholder="e.g., That afternoon filled up — feel free to pick another opening on the calendar..."></textarea>
+          </div>
+
+          <div class="ledger-footer-bar">
+            <div class="brief-actions">
+              <button type="button" class="note-action note-release" id="prac-action-confirm-btn" disabled>Confirm action</button>
+              <span class="action-sep" aria-hidden="true">·</span>
+              <a class="note-action" href="#practitioner" id="prac-open-queue-from-action">Open full queue</a>
+            </div>
+            <span class="form-status" id="prac-action-status" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <!-- Session-Scoped Passcode Prompt (sessionStorage only; never localStorage or query strings) -->
+        <div class="prac-card" id="prac-auth-box">
+          <p class="sandbox-kicker">Session-Scoped Access</p>
+          <p class="ledger-desc">Enter your practitioner passcode to review pending holds, confirmed sessions, and 1:1 waitlist requests. The key stays only in this tab’s <code>sessionStorage</code> and clears when you lock or close the tab.</p>
+          <form class="intake-form" id="prac-auth-form" novalidate>
+            <label class="cotton-field">
+              <span class="field-label">Practitioner passcode <span class="optional-tag">(required)</span></span>
+              <input type="password" id="prac-secret-input" autocomplete="current-password" required placeholder="Enter practitioner secret">
+            </label>
+            <div class="ledger-footer-bar">
+              <div class="brief-actions">
+                <button type="submit" class="note-action note-release" id="prac-unlock-btn">Unlock queue</button>
+              </div>
+              <span class="form-status" id="prac-auth-status" role="status" aria-live="polite"></span>
+            </div>
+          </form>
+        </div>
+
+        <!-- Authenticated Queue Workspace -->
+        <div class="prac-queue-wrap" id="prac-queue-wrap" hidden>
+          <div class="prac-toolbar">
+            <div class="nejang-element-bar" id="prac-status-tabs" role="tablist" aria-label="Booking queue filter">
+              <button type="button" class="nejang-pill is-selected" role="tab" aria-selected="true" data-prac-tab="pending_approval">Pending Holds</button>
+              <button type="button" class="nejang-pill" role="tab" aria-selected="false" data-prac-tab="confirmed">Confirmed</button>
+              <button type="button" class="nejang-pill" role="tab" aria-selected="false" data-prac-tab="cancelled">Cancelled</button>
+              <button type="button" class="nejang-pill" role="tab" aria-selected="false" data-prac-tab="waitlist">1:1 Waitlist</button>
+            </div>
+            <div class="brief-actions">
+              <button type="button" class="note-action" id="prac-refresh-btn">Refresh</button>
+              <span class="action-sep" aria-hidden="true">·</span>
+              <button type="button" class="note-action" id="prac-lock-btn">Lock</button>
+            </div>
+          </div>
+
+          <span class="form-status" id="prac-queue-status" role="status" aria-live="polite"></span>
+          <div class="prac-queue-list" id="prac-queue-list"></div>
+          <div class="prac-queue-list" id="prac-waitlist-list" hidden></div>
+        </div>
+      </div>
+
+      <div class="stage-footer stage-footer-split">
+        <span class="lineage-whisper">Direct practitioner route · not linked in public navigation.</span>
         <a class="text-link" href="/" data-surface-home>Return to surface <span aria-hidden="true">→</span></a>
       </div>
     </section>

@@ -156,9 +156,27 @@
         <h3 class="stage-statement">Systems built to hold.</h3>
       </div>
 
-      <div class="work-ledger" role="list">
+      <div class="work-filter-bar" id="work-filter-bar">
+        <div class="work-filter-chips" role="group" aria-label="Filter work by capability">
+          <button type="button" class="work-filter-chip is-selected" data-work-scope="" aria-pressed="true">All</button>
+          <button type="button" class="work-filter-chip" data-work-scope="fullstack" data-tone="edge" aria-pressed="false">Full-Stack &amp; Edge App</button>
+          <button type="button" class="work-filter-chip" data-work-scope="website" data-tone="ui" aria-pressed="false">Bespoke Website</button>
+          <button type="button" class="work-filter-chip" data-work-scope="shader" data-tone="shader" aria-pressed="false">WebGL / Shaders &amp; UI</button>
+          <button type="button" class="work-filter-chip" data-work-scope="ai" data-tone="ai" aria-pressed="false">AI &amp; Sovereign Tools</button>
+          <button type="button" class="work-filter-chip" data-work-scope="retainer" data-tone="rust" aria-pressed="false">Architecture / Retainer</button>
+        </div>
+        <span class="work-filter-count" id="work-filter-count" role="status" aria-live="polite">Showing 6 of 6</span>
+      </div>
+      <span class="sr-only" id="work-link-status" role="status" aria-live="polite"></span>
+
+      <div class="work-empty-state" id="work-empty-state" hidden>
+        <p class="ledger-desc">No showcase entries match that capability filter.</p>
+        <button type="button" class="note-action note-release" id="work-filter-reset">Show all 6 projects</button>
+      </div>
+
+      <div class="work-ledger" id="work-projects-ledger" role="list">
         <!-- 01 · Meniscus Air -->
-        <article class="ledger-item is-expanded" data-study="refraction" role="listitem">
+        <article class="ledger-item is-expanded" data-study="refraction" data-slug="meniscus-air" data-scopes="fullstack shader" role="listitem">
           <button type="button" class="ledger-trigger" id="work-trig-1" aria-expanded="true" aria-controls="work-panel-1">
             <span class="ledger-idx">01</span>
             <span class="ledger-title">Meniscus / air</span>
@@ -174,42 +192,50 @@
                     A complete, zero-SaaS practitioner platform running on a single Cloudflare Worker: D1 SQLite availability ledger, request-to-book &amp; Stripe PaymentIntent checkout, Proton Calendar ICS busy-window sync, Cloudflare Email Service with RFC 5545 calendar invites, a self-guided interactive practice room, and a custom golden-ratio WebGL water shader.
                   </p>
                   <ul class="spec-tags" aria-label="Technologies">
-                    <li>Cloudflare Workers</li>
-                    <li>D1 SQLite</li>
-                    <li>Stripe</li>
-                    <li>WebGL / GLSL</li>
-                    <li>RFC 5545 ICS</li>
-                    <li>Cloudflare Email</li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Cloudflare Workers</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">D1 SQLite</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Stripe</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="shader">WebGL / GLSL</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">RFC 5545 ICS</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Cloudflare Email</button></li>
                   </ul>
                   <div class="specimen-cta">
                     <a class="text-link" href="https://air.meniscus.space" target="_blank" rel="noopener noreferrer">Visit air.meniscus.space ↗</a>
                     <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action copy-project-link-btn" data-copy-slug="meniscus-air">Copy link</button>
+                    <span class="action-sep" aria-hidden="true">·</span>
                     <a class="text-link" href="#inquire" data-inquire-scope="fullstack">Build a sovereign system →</a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
-                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <line x1="8" y1="48" x2="172" y2="48" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.85" stroke-dasharray="2 3"/>
-                    <path class="meniscus-curve" d="M22 30 C 66 56, 114 56, 158 30" stroke="currentColor" stroke-width="0.95"/>
-                    <path d="M22 66 C 66 52, 114 52, 158 66" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.8"/>
-                    <line class="ray-in" x1="46" y1="14" x2="90" y2="49" stroke="var(--sig-edge)" stroke-width="1"/>
-                    <line class="ray-out" x1="90" y1="49" x2="142" y2="82" stroke="var(--sig-ui)" stroke-opacity="0.9" stroke-width="1"/>
-                    <circle cx="90" cy="49" r="2.4" fill="var(--sig-edge)"/>
-                    <line x1="90" y1="20" x2="90" y2="78" stroke="currentColor" stroke-opacity="0.18" stroke-width="0.8"/>
-                  </svg>
-                  <span class="plate-caption-row">
-                    <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
-                    <span class="plate-caption">Fig. I · Edge refraction topology</span>
-                  </span>
-                  <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
-                </button>
+                <div class="specimen-visual-col">
+                  <button type="button" class="work-preview-card" data-preview-slug="meniscus-air" aria-label="Expand Meniscus / air product preview">
+                    <img src="/work/meniscus-air.svg" alt="Preview of air.meniscus.space showing the 60-day booking calendar, time slots, and opaline glass surface" width="800" height="500" loading="lazy" decoding="async">
+                    <span class="work-preview-meta"><span>Live · Product Preview</span><span>Expand ↗</span></span>
+                  </button>
+                  <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
+                    <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                      <line x1="8" y1="48" x2="172" y2="48" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.85" stroke-dasharray="2 3"/>
+                      <path class="meniscus-curve" d="M22 30 C 66 56, 114 56, 158 30" stroke="currentColor" stroke-width="0.95"/>
+                      <path d="M22 66 C 66 52, 114 52, 158 66" stroke="currentColor" stroke-opacity="0.38" stroke-width="0.8"/>
+                      <line class="ray-in" x1="46" y1="14" x2="90" y2="49" stroke="var(--sig-edge)" stroke-width="1"/>
+                      <line class="ray-out" x1="90" y1="49" x2="142" y2="82" stroke="var(--sig-ui)" stroke-opacity="0.9" stroke-width="1"/>
+                      <circle cx="90" cy="49" r="2.4" fill="var(--sig-edge)"/>
+                      <line x1="90" y1="20" x2="90" y2="78" stroke="currentColor" stroke-opacity="0.18" stroke-width="0.8"/>
+                    </svg>
+                    <span class="plate-caption-row">
+                      <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
+                      <span class="plate-caption">Fig. I · Edge refraction topology</span>
+                    </span>
+                    <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </article>
 
         <!-- 02 · Vibrant.U Wellness -->
-        <article class="ledger-item" data-study="archive" role="listitem">
+        <article class="ledger-item" data-study="archive" data-slug="vibrantu-wellness" data-scopes="fullstack website" role="listitem">
           <button type="button" class="ledger-trigger" id="work-trig-2" aria-expanded="false" aria-controls="work-panel-2">
             <span class="ledger-idx">02</span>
             <span class="ledger-title">Vibrant.U Wellness</span>
@@ -225,46 +251,54 @@
                     Full-stack studio website and private client/practitioner portal for holistic facial &amp; somatic care practitioner Lily Yan, built on <strong>Next.js 15</strong>, <strong>Neon Postgres</strong>, and <strong>Drizzle ORM</strong>. Includes passwordless magic-link portal auth, Stripe checkout &amp; webhooks for deposits, gift cards, packages, and shop orders, shared session notes &amp; home-care protocols, and custom breath-paced ambient canvas atmospheres.
                   </p>
                   <ul class="spec-tags" aria-label="Technologies">
-                    <li>Next.js 15 / React 19</li>
-                    <li>Neon Postgres</li>
-                    <li>Drizzle ORM</li>
-                    <li>Stripe Checkout</li>
-                    <li>Magic-Link Portal</li>
-                    <li>Tailwind v4</li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Next.js 15 / React 19</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Neon Postgres</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Drizzle ORM</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Stripe Checkout</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Magic-Link Portal</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Tailwind v4</button></li>
                   </ul>
                   <div class="specimen-cta">
                     <a class="text-link" href="https://vibrantuwellness.com/" target="_blank" rel="noopener noreferrer">Visit vibrantuwellness.com ↗</a>
                     <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action copy-project-link-btn" data-copy-slug="vibrantu-wellness">Copy link</button>
+                    <span class="action-sep" aria-hidden="true">·</span>
                     <a class="text-link" href="#inquire" data-inquire-scope="website">Commission a studio platform →</a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
-                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <line x1="18" y1="68" x2="162" y2="68" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.85"/>
-                    <g class="iso-outer">
-                      <path d="M 38 68 A 52 52 0 0 1 142 68" stroke="currentColor" stroke-opacity="0.28" stroke-width="0.8"/>
-                    </g>
-                    <g class="iso-mid">
-                      <path d="M 54 68 A 36 36 0 0 1 126 68" stroke="var(--sig-ai)" stroke-opacity="0.68" stroke-width="0.88"/>
-                    </g>
-                    <g class="iso-inner">
-                      <path d="M 70 68 A 20 20 0 0 1 110 68" stroke="var(--sig-rust)" stroke-width="0.98"/>
-                      <circle cx="90" cy="68" r="2.4" fill="var(--sig-rust)"/>
-                    </g>
-                  </svg>
-                  <span class="plate-caption-row">
-                    <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
-                    <span class="plate-caption">Fig. II · Rising horizon &amp; breath arc</span>
-                  </span>
-                  <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
-                </button>
+                <div class="specimen-visual-col">
+                  <button type="button" class="work-preview-card" data-preview-slug="vibrantu-wellness" aria-label="Expand Vibrant.U Wellness studio preview">
+                    <img src="/work/vibrantu-wellness.svg" alt="Preview of vibrantuwellness.com studio homepage alongside its passwordless magic-link client portal" width="800" height="500" loading="lazy" decoding="async">
+                    <span class="work-preview-meta"><span>Live · Studio &amp; Portal</span><span>Expand ↗</span></span>
+                  </button>
+                  <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
+                    <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                      <line x1="18" y1="68" x2="162" y2="68" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.85"/>
+                      <g class="iso-outer">
+                        <path d="M 38 68 A 52 52 0 0 1 142 68" stroke="currentColor" stroke-opacity="0.28" stroke-width="0.8"/>
+                      </g>
+                      <g class="iso-mid">
+                        <path d="M 54 68 A 36 36 0 0 1 126 68" stroke="var(--sig-ai)" stroke-opacity="0.68" stroke-width="0.88"/>
+                      </g>
+                      <g class="iso-inner">
+                        <path d="M 70 68 A 20 20 0 0 1 110 68" stroke="var(--sig-rust)" stroke-width="0.98"/>
+                        <circle cx="90" cy="68" r="2.4" fill="var(--sig-rust)"/>
+                      </g>
+                    </svg>
+                    <span class="plate-caption-row">
+                      <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
+                      <span class="plate-caption">Fig. II · Rising horizon &amp; breath arc</span>
+                    </span>
+                    <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </article>
 
         <!-- 03 · Heliophase -->
-        <article class="ledger-item" data-study="proportion" role="listitem">
+        <article class="ledger-item" data-study="proportion" data-slug="heliophase" data-scopes="fullstack retainer" role="listitem">
           <button type="button" class="ledger-trigger" id="work-trig-3" aria-expanded="false" aria-controls="work-panel-3">
             <span class="ledger-idx">03</span>
             <span class="ledger-title">Heliophase</span>
@@ -280,40 +314,48 @@
                     Deterministic protocol runtime and practitioner clinic triage console written in <strong>Rust</strong> (<code>axum</code> + <code>sqlx</code>) with a React/Vite interface. Features Git-style protocol forking, live RFC 5545 <code>.ics</code> subscription feeds, drift-aware schedule shifting, append-only adherence and apothecary supply ledgers, and Telegram webhook control loops.
                   </p>
                   <ul class="spec-tags" aria-label="Technologies">
-                    <li>Rust (Axum / SQLx)</li>
-                    <li>SQLite</li>
-                    <li>React / Vite</li>
-                    <li>RFC 5545 ICS</li>
-                    <li>Telegram Webhooks</li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">Rust (Axum / SQLx)</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">SQLite</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="fullstack">React / Vite</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="retainer">RFC 5545 ICS</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="retainer">Telegram Webhooks</button></li>
                   </ul>
                   <div class="specimen-cta">
-                    <span class="lineage-whisper">Private build · in development</span>
+                    <span class="lineage-whisper">Private build · annotated preview</span>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action copy-project-link-btn" data-copy-slug="heliophase">Copy link</button>
                     <span class="action-sep" aria-hidden="true">·</span>
                     <a class="text-link" href="#inquire" data-inquire-scope="fullstack">Discuss backend &amp; protocol architecture →</a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
-                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <rect x="26" y="10" width="124" height="76" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/>
-                    <line x1="102.6" y1="10" x2="102.6" y2="86" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
-                    <line x1="102.6" y1="57" x2="150" y2="57" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.8"/>
-                    <line x1="120.7" y1="57" x2="120.7" y2="86" stroke="currentColor" stroke-opacity="0.20" stroke-width="0.8"/>
-                    <path class="phi-spiral" pathLength="1" d="M26 86 A 76.6 76.6 0 0 1 102.6 10 A 47.4 47.4 0 0 1 150 57 A 29 29 0 0 1 120.7 86 A 18.1 18.1 0 0 1 102.6 67.9" stroke="var(--sig-rust)" stroke-width="1"/>
-                    <circle class="phi-eye" cx="102.6" cy="57" r="2.3" fill="var(--sig-rust)"/>
-                  </svg>
-                  <span class="plate-caption-row">
-                    <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
-                    <span class="plate-caption">Fig. III · Deterministic phase partition</span>
-                  </span>
-                  <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
-                </button>
+                <div class="specimen-visual-col">
+                  <button type="button" class="work-preview-card" data-preview-slug="heliophase" aria-label="Expand Heliophase annotated architecture preview">
+                    <img src="/work/heliophase.svg" alt="Annotated architecture preview of Heliophase showing deterministic protocol forking, ICS feed sync, and redacted triage queue" width="800" height="500" loading="lazy" decoding="async">
+                    <span class="work-preview-meta"><span>Private · Annotated</span><span>Expand ↗</span></span>
+                  </button>
+                  <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
+                    <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                      <rect x="26" y="10" width="124" height="76" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/>
+                      <line x1="102.6" y1="10" x2="102.6" y2="86" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
+                      <line x1="102.6" y1="57" x2="150" y2="57" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.8"/>
+                      <line x1="120.7" y1="57" x2="120.7" y2="86" stroke="currentColor" stroke-opacity="0.20" stroke-width="0.8"/>
+                      <path class="phi-spiral" pathLength="1" d="M26 86 A 76.6 76.6 0 0 1 102.6 10 A 47.4 47.4 0 0 1 150 57 A 29 29 0 0 1 120.7 86 A 18.1 18.1 0 0 1 102.6 67.9" stroke="var(--sig-rust)" stroke-width="1"/>
+                      <circle class="phi-eye" cx="102.6" cy="57" r="2.3" fill="var(--sig-rust)"/>
+                    </svg>
+                    <span class="plate-caption-row">
+                      <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
+                      <span class="plate-caption">Fig. III · Deterministic phase partition</span>
+                    </span>
+                    <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </article>
 
         <!-- 04 · Troy Benoit Art -->
-        <article class="ledger-item" data-study="archive" role="listitem">
+        <article class="ledger-item" data-study="archive" data-slug="troy-benoit-art" data-scopes="website shader" role="listitem">
           <button type="button" class="ledger-trigger" id="work-trig-4" aria-expanded="false" aria-controls="work-panel-4">
             <span class="ledger-idx">04</span>
             <span class="ledger-title">Troy Benoit Art</span>
@@ -329,45 +371,53 @@
                     Tactile digital monograph and living gallery built in <strong>Next.js</strong> and <strong>Sanity CMS</strong> for visual artist Troy Benoit. Engineered multi-level linework zoom (<code>1× / 1.35× / 1.75×</code>) for inspecting brushwork and screenprints, extracted natural palette swatches per artwork, permanent collector slugs, and private drop-club registration.
                   </p>
                   <ul class="spec-tags" aria-label="Technologies">
-                    <li>Next.js App Router</li>
-                    <li>Sanity CMS</li>
-                    <li>TypeScript</li>
-                    <li>Optical Zoom UI</li>
-                    <li>Editorial Typography</li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Next.js App Router</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Sanity CMS</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">TypeScript</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="shader">Optical Zoom UI</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Editorial Typography</button></li>
                   </ul>
                   <div class="specimen-cta">
-                    <span class="lineage-whisper">Private client preview</span>
+                    <span class="lineage-whisper">Private preview · redacted study</span>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action copy-project-link-btn" data-copy-slug="troy-benoit-art">Copy link</button>
                     <span class="action-sep" aria-hidden="true">·</span>
                     <a class="text-link" href="#inquire" data-inquire-scope="website">Commission an artist or studio site →</a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
-                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <g class="iso-outer">
-                      <ellipse cx="96" cy="48" rx="64" ry="32" transform="rotate(-9 96 48)" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
-                    </g>
-                    <g class="iso-mid">
-                      <ellipse cx="99" cy="48" rx="42" ry="20.5" transform="rotate(-9 99 48)" stroke="var(--sig-ui)" stroke-opacity="0.62" stroke-width="0.85"/>
-                    </g>
-                    <g class="iso-inner">
-                      <ellipse cx="102" cy="48" rx="21" ry="10.5" transform="rotate(-9 102 48)" stroke="var(--sig-edge)" stroke-width="0.95"/>
-                      <line x1="94" y1="48" x2="110" y2="48" stroke="var(--sig-edge)" stroke-width="0.8"/>
-                      <line x1="102" y1="40" x2="102" y2="56" stroke="var(--sig-edge)" stroke-width="0.8"/>
-                    </g>
-                  </svg>
-                  <span class="plate-caption-row">
-                    <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
-                    <span class="plate-caption">Fig. IV · Multi-stage optical loupe</span>
-                  </span>
-                  <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
-                </button>
+                <div class="specimen-visual-col">
+                  <button type="button" class="work-preview-card" data-preview-slug="troy-benoit-art" aria-label="Expand Troy Benoit Art monograph preview">
+                    <img src="/work/troy-benoit-art.svg" alt="Annotated monograph preview of Troy Benoit Art showing multi-stage 1x to 1.75x optical loupe zoom and extracted pigment swatches" width="800" height="500" loading="lazy" decoding="async">
+                    <span class="work-preview-meta"><span>Private · Annotated</span><span>Expand ↗</span></span>
+                  </button>
+                  <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
+                    <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                      <g class="iso-outer">
+                        <ellipse cx="96" cy="48" rx="64" ry="32" transform="rotate(-9 96 48)" stroke="currentColor" stroke-opacity="0.26" stroke-width="0.8"/>
+                      </g>
+                      <g class="iso-mid">
+                        <ellipse cx="99" cy="48" rx="42" ry="20.5" transform="rotate(-9 99 48)" stroke="var(--sig-ui)" stroke-opacity="0.62" stroke-width="0.85"/>
+                      </g>
+                      <g class="iso-inner">
+                        <ellipse cx="102" cy="48" rx="21" ry="10.5" transform="rotate(-9 102 48)" stroke="var(--sig-edge)" stroke-width="0.95"/>
+                        <line x1="94" y1="48" x2="110" y2="48" stroke="var(--sig-edge)" stroke-width="0.8"/>
+                        <line x1="102" y1="40" x2="102" y2="56" stroke="var(--sig-edge)" stroke-width="0.8"/>
+                      </g>
+                    </svg>
+                    <span class="plate-caption-row">
+                      <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
+                      <span class="plate-caption">Fig. IV · Multi-stage optical loupe</span>
+                    </span>
+                    <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </article>
 
         <!-- 05 · AgeWell Brief -->
-        <article class="ledger-item" data-study="proportion" role="listitem">
+        <article class="ledger-item" data-study="proportion" data-slug="agewell-brief" data-scopes="website" role="listitem">
           <button type="button" class="ledger-trigger" id="work-trig-5" aria-expanded="false" aria-controls="work-panel-5">
             <span class="ledger-idx">05</span>
             <span class="ledger-title">AgeWell Brief</span>
@@ -383,40 +433,48 @@
                     High-signal daily longevity and biophysical publication built in <strong>Astro</strong>. Designed for instant first paint, clear primary-source attribution, high-contrast accessible typography, and crisp structural separation between editorial reporting and commercial material.
                   </p>
                   <ul class="spec-tags" aria-label="Technologies">
-                    <li>Astro</li>
-                    <li>Content Collections</li>
-                    <li>Accessible Editorial UI</li>
-                    <li>Zero-JS Default</li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Astro</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Content Collections</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Accessible Editorial UI</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="website">Zero-JS Default</button></li>
                   </ul>
                   <div class="specimen-cta">
                     <a class="text-link" href="https://agewellbrief.com/" target="_blank" rel="noopener noreferrer">Visit agewellbrief.com ↗</a>
                     <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action copy-project-link-btn" data-copy-slug="agewell-brief">Copy link</button>
+                    <span class="action-sep" aria-hidden="true">·</span>
                     <a class="text-link" href="#inquire" data-inquire-scope="website">Discuss an editorial or content platform →</a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
-                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <rect x="40" y="12" width="100" height="72" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/>
-                    <line x1="73.3" y1="12" x2="73.3" y2="84" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
-                    <line x1="106.6" y1="12" x2="106.6" y2="84" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
-                    <line x1="40" y1="36" x2="140" y2="36" stroke="var(--sig-edge)" stroke-opacity="0.55" stroke-width="0.85"/>
-                    <line x1="40" y1="60" x2="140" y2="60" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
-                    <circle class="phi-eye" cx="73.3" cy="36" r="2.5" fill="var(--sig-edge)"/>
-                    <circle cx="106.6" cy="60" r="2.1" fill="var(--sig-ai)"/>
-                  </svg>
-                  <span class="plate-caption-row">
-                    <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
-                    <span class="plate-caption">Fig. V · Modular edition grid</span>
-                  </span>
-                  <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
-                </button>
+                <div class="specimen-visual-col">
+                  <button type="button" class="work-preview-card" data-preview-slug="agewell-brief" aria-label="Expand AgeWell Brief editorial grid preview">
+                    <img src="/work/agewell-brief.svg" alt="Preview of agewellbrief.com three-column Astro editorial grid with citation badges and zero-JS performance layout" width="800" height="500" loading="lazy" decoding="async">
+                    <span class="work-preview-meta"><span>Live · Editorial Grid</span><span>Expand ↗</span></span>
+                  </button>
+                  <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
+                    <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                      <rect x="40" y="12" width="100" height="72" stroke="currentColor" stroke-opacity="0.34" stroke-width="0.8"/>
+                      <line x1="73.3" y1="12" x2="73.3" y2="84" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
+                      <line x1="106.6" y1="12" x2="106.6" y2="84" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
+                      <line x1="40" y1="36" x2="140" y2="36" stroke="var(--sig-edge)" stroke-opacity="0.55" stroke-width="0.85"/>
+                      <line x1="40" y1="60" x2="140" y2="60" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.75"/>
+                      <circle class="phi-eye" cx="73.3" cy="36" r="2.5" fill="var(--sig-edge)"/>
+                      <circle cx="106.6" cy="60" r="2.1" fill="var(--sig-ai)"/>
+                    </svg>
+                    <span class="plate-caption-row">
+                      <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
+                      <span class="plate-caption">Fig. V · Modular edition grid</span>
+                    </span>
+                    <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
         </article>
 
         <!-- 06 · Shaders, Spatial UI & Sovereign AI -->
-        <article class="ledger-item" data-study="refraction" role="listitem">
+        <article class="ledger-item" data-study="refraction" data-slug="shaders-spatial-ai" data-scopes="shader ai retainer" role="listitem">
           <button type="button" class="ledger-trigger" id="work-trig-6" aria-expanded="false" aria-controls="work-panel-6">
             <span class="ledger-idx">06</span>
             <span class="ledger-title">Shaders, Spatial UI &amp; AI Systems</span>
@@ -429,35 +487,43 @@
               <div class="specimen-body">
                 <div class="specimen-copy">
                   <p class="ledger-desc">
-                    Ongoing research and production work across real-time GLSL fragment shaders (pixel-budgeted for quiet 15–30fps thermal poise), Three.js celestial &amp; audio-reactive interfaces (<em>Archive of Echoes</em>, <em>Sapphire Node</em>), MCP server integrations, local/edge LLM routing, and sovereign domain engines.
+                    Ongoing research and production work across real-time GLSL fragment shaders (pixel-budgeted for quiet 15–60fps adaptive poise), Three.js celestial &amp; audio-reactive interfaces (<em>Archive of Echoes</em>, <em>Sapphire Node</em>), MCP server integrations, local/edge LLM routing, and sovereign domain engines.
                   </p>
                   <ul class="spec-tags" aria-label="Technologies">
-                    <li>WebGL / GLSL</li>
-                    <li>Three.js</li>
-                    <li>MCP &amp; Agent Loops</li>
-                    <li>Python / FastAPI</li>
-                    <li>Web Audio / DSP</li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="shader">WebGL / GLSL</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="shader">Three.js</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="ai">MCP &amp; Agent Loops</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="ai">Python / FastAPI</button></li>
+                    <li><button type="button" class="spec-tag-btn" data-work-scope="retainer">Web Audio / DSP</button></li>
                   </ul>
                   <div class="specimen-cta">
                     <button type="button" class="text-link" id="open-bench-from-work">Open Live Surface Bench →</button>
                     <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action copy-project-link-btn" data-copy-slug="shaders-spatial-ai">Copy link</button>
+                    <span class="action-sep" aria-hidden="true">·</span>
                     <a class="text-link" href="#inquire" data-inquire-scope="shader">Explore shaders or custom tooling →</a>
                   </div>
                 </div>
-                <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
-                  <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                    <circle cx="90" cy="48" r="29" stroke="var(--sig-shader)" stroke-opacity="0.42" stroke-width="0.85"/>
-                    <circle cx="90" cy="48" r="18" stroke="var(--sig-edge)" stroke-opacity="0.60" stroke-width="0.85" stroke-dasharray="2 2"/>
-                    <path class="meniscus-curve" d="M36 48 C 64 28, 116 28, 144 48" stroke="var(--sig-ai)" stroke-width="0.95"/>
-                    <path class="meniscus-curve" d="M36 48 C 64 68, 116 68, 144 48" stroke="var(--sig-shader)" stroke-width="0.95"/>
-                    <circle class="phi-eye" cx="90" cy="48" r="2.5" fill="var(--sig-edge)"/>
-                  </svg>
-                  <span class="plate-caption-row">
-                    <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
-                    <span class="plate-caption">Fig. VI · Harmonic wave interference</span>
-                  </span>
-                  <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
-                </button>
+                <div class="specimen-visual-col">
+                  <button type="button" class="work-preview-card" data-preview-slug="shaders-spatial-ai" aria-label="Expand Shaders, Spatial UI and AI Systems preview">
+                    <img src="/work/shaders-spatial-ai.svg" alt="Optical bench and harmonic interference preview for custom GLSL shaders, Three.js spatial UI, and MCP agent tooling" width="800" height="500" loading="lazy" decoding="async">
+                    <span class="work-preview-meta"><span>R&amp;D · Optical Bench</span><span>Expand ↗</span></span>
+                  </button>
+                  <button type="button" class="specimen-plate" aria-describedby="plate-pulse-hint">
+                    <svg viewBox="0 0 180 96" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                      <circle cx="90" cy="48" r="29" stroke="var(--sig-shader)" stroke-opacity="0.42" stroke-width="0.85"/>
+                      <circle cx="90" cy="48" r="18" stroke="var(--sig-edge)" stroke-opacity="0.60" stroke-width="0.85" stroke-dasharray="2 2"/>
+                      <path class="meniscus-curve" d="M36 48 C 64 28, 116 28, 144 48" stroke="var(--sig-ai)" stroke-width="0.95"/>
+                      <path class="meniscus-curve" d="M36 48 C 64 68, 116 68, 144 48" stroke="var(--sig-shader)" stroke-width="0.95"/>
+                      <circle class="phi-eye" cx="90" cy="48" r="2.5" fill="var(--sig-edge)"/>
+                    </svg>
+                    <span class="plate-caption-row">
+                      <span class="plate-wavelength" aria-hidden="true">λ 540nm</span>
+                      <span class="plate-caption">Fig. VI · Harmonic wave interference</span>
+                    </span>
+                    <span class="plate-scrub-cue" aria-hidden="true"><span class="plate-scrub-tick"></span></span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -822,5 +888,30 @@
     </div>
   </footer>
 </div>
+
+<dialog id="work-lightbox" class="work-lightbox" aria-labelledby="work-lightbox-title">
+  <div class="work-lightbox-shell">
+    <div class="work-lightbox-head">
+      <div>
+        <span class="work-lightbox-badge" id="work-lightbox-badge">Preview</span>
+        <h3 class="work-lightbox-title" id="work-lightbox-title">Project Preview</h3>
+      </div>
+      <button type="button" class="note-action note-release" id="work-lightbox-close">Close</button>
+    </div>
+    <figure class="work-lightbox-figure">
+      <img id="work-lightbox-img" src="" alt="" width="800" height="500">
+      <figcaption id="work-lightbox-caption"></figcaption>
+    </figure>
+    <div class="work-lightbox-foot">
+      <div class="brief-actions">
+        <a class="text-link" id="work-lightbox-live" href="#" target="_blank" rel="noopener noreferrer" hidden>Visit live site ↗</a>
+        <span class="action-sep" id="work-lightbox-live-sep" aria-hidden="true" hidden>·</span>
+        <button type="button" class="note-action" id="work-lightbox-copy">Copy link</button>
+        <span class="action-sep" aria-hidden="true">·</span>
+        <a class="text-link" id="work-lightbox-inquire" href="#inquire">Start a similar project →</a>
+      </div>
+    </div>
+  </div>
+</dialog>
 </body>
 </html>

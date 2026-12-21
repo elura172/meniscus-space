@@ -1,5 +1,5 @@
 import { fragment } from './meniscus-shader.js';
-import { STUDIO_CONFIG } from './studio.config.js';
+import { STUDIO_CONFIG, parseWorkHash } from './studio.config.js';
 
 const PHI = 1.618034;
 const INV_PHI = 0.618034;
@@ -597,11 +597,153 @@ const stageViews = {
 
 let currentView = 'index';
 let committedView = 'index';
+let activeWorkSlug = '';
+let activeWorkScope = '';
+let lightboxReturnFocus = null;
 let hoveredNavLink = null;
 let keyboardInstant = false;
 let hasBooted = false;
 let veilTimer = 0;
 let lastIndicatorKey = '';
+
+const PROJECTS_BY_SLUG = new Map((STUDIO_CONFIG.projects || []).map(p => [p.slug, p]));
+
+function buildWorkHash(slug = activeWorkSlug, scope = activeWorkScope) {
+  const base = slug ? `#work/${encodeURIComponent(slug)}` : '#work';
+  return scope ? `${base}?scope=${encodeURIComponent(scope)}` : base;
+}
+
+function updateWorkDocumentTitle() {
+  if (currentView !== 'work') return;
+  const project = activeWorkSlug ? PROJECTS_BY_SLUG.get(activeWorkSlug) : null;
+  document.title = project
+    ? `${project.title} · Work · Meniscus / dev`
+    : 'Work · Meniscus / dev';
+}
+
+function applyWorkScopeFilter(scope, { syncUrl = false } = {}) {
+  const validScope = (STUDIO_CONFIG.scopeOptions || []).some(s => s.id === scope) ? scope : '';
+  activeWorkScope = validScope;
+
+  document.querySelectorAll('#work-filter-bar [data-work-scope]').forEach(btn => {
+    const active = (btn.dataset.workScope || '') === validScope;
+    btn.classList.toggle('is-selected', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  document.querySelectorAll('#work-projects-ledger .spec-tag-btn').forEach(btn => {
+    btn.classList.toggle('is-active', Boolean(validScope && btn.dataset.workScope === validScope));
+  });
+
+  const items = [...document.querySelectorAll('#work-projects-ledger .ledger-item')];
+  let visibleCount = 0;
+  items.forEach(item => {
+    const scopes = String(item.dataset.scopes || '').split(/\s+/).filter(Boolean);
+    const match = !validScope || scopes.includes(validScope);
+    item.hidden = !match;
+    if (match) visibleCount++;
+    else if (item.classList.contains('is-expanded')) {
+      item.classList.remove('is-expanded');
+      item.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'false');
+      if (item.dataset.slug === activeWorkSlug) activeWorkSlug = '';
+    }
+  });
+
+  const countEl = document.querySelector('#work-filter-count');
+  if (countEl) countEl.textContent = `Showing ${visibleCount} of ${items.length}`;
+  const emptyEl = document.querySelector('#work-empty-state');
+  if (emptyEl) emptyEl.hidden = visibleCount > 0;
+
+  if (syncUrl && currentView === 'work') {
+    history.replaceState(history.state, '', buildWorkHash(activeWorkSlug, activeWorkScope));
+    updateWorkDocumentTitle();
+  }
+}
+
+function expandWorkSlug(slug, { scroll = false } = {}) {
+  const ledger = document.querySelector('#work-projects-ledger');
+  if (!ledger) return;
+  const items = [...ledger.querySelectorAll('.ledger-item')];
+  if (!slug) {
+    activeWorkSlug = '';
+    updateWorkDocumentTitle();
+    return;
+  }
+  const target = items.find(i => i.dataset.slug === slug);
+  if (!target) return;
+  if (target.hidden && activeWorkScope) {
+    applyWorkScopeFilter('', { syncUrl: false });
+  }
+  items.forEach(item => {
+    const isTarget = item === target;
+    item.classList.toggle('is-expanded', isTarget);
+    item.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', isTarget ? 'true' : 'false');
+  });
+  activeWorkSlug = slug;
+  syncStageTide();
+  updateWorkDocumentTitle();
+  if (scroll) {
+    requestAnimationFrame(() => target.scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'nearest' }));
+  }
+}
+
+function openWorkLightbox(slug, triggerEl = null) {
+  const dialog = document.querySelector('#work-lightbox');
+  const project = PROJECTS_BY_SLUG.get(slug);
+  if (!dialog || !project) return;
+  lightboxReturnFocus = triggerEl || document.activeElement;
+  const img = document.querySelector('#work-lightbox-img');
+  const titleEl = document.querySelector('#work-lightbox-title');
+  const badgeEl = document.querySelector('#work-lightbox-badge');
+  const capEl = document.querySelector('#work-lightbox-caption');
+  const liveLink = document.querySelector('#work-lightbox-live');
+  const liveSep = document.querySelector('#work-lightbox-live-sep');
+  const copyBtn = document.querySelector('#work-lightbox-copy');
+  const inquireLink = document.querySelector('#work-lightbox-inquire');
+
+  if (img) {
+    img.src = project.previewSrc;
+    img.alt = project.previewAlt;
+  }
+  if (titleEl) titleEl.textContent = project.title;
+  if (badgeEl) badgeEl.textContent = project.previewBadge;
+  if (capEl) capEl.textContent = project.previewCaption;
+  if (liveLink && liveSep) {
+    if (project.liveUrl) {
+      liveLink.href = project.liveUrl;
+      liveLink.hidden = false;
+      liveSep.hidden = false;
+    } else {
+      liveLink.hidden = true;
+      liveSep.hidden = true;
+    }
+  }
+  if (copyBtn) {
+    copyBtn.dataset.copySlug = project.slug;
+    copyBtn.textContent = 'Copy link';
+  }
+  if (inquireLink) {
+    inquireLink.dataset.inquireScope = project.inquireScope || 'fullstack';
+  }
+  if (!dialog.open) dialog.showModal();
+  document.querySelector('#work-lightbox-close')?.focus({ preventScroll: true });
+}
+
+function closeWorkLightbox() {
+  const dialog = document.querySelector('#work-lightbox');
+  if (dialog?.open) dialog.close();
+  const returnEl = lightboxReturnFocus && document.contains(lightboxReturnFocus) ? lightboxReturnFocus : null;
+  lightboxReturnFocus = null;
+  returnEl?.focus?.({ preventScroll: true });
+}
+
+document.querySelector('#work-lightbox')?.addEventListener('cancel', event => {
+  event.preventDefault();
+  closeWorkLightbox();
+});
+document.querySelector('#work-lightbox')?.addEventListener('click', event => {
+  if (event.target === event.currentTarget) closeWorkLightbox();
+});
 
 function syncBenchSliders() {
   const dispSlider = document.querySelector('#dispersion-slider');
@@ -893,9 +1035,21 @@ function renderView(id) {
 }
 
 function syncHash() {
-  const raw = location.hash.replace(/^#/, '').split('?')[0].toLowerCase();
-  const alias = { contact: 'inquire', about: 'approach', services: 'capabilities', projects: 'work' }[raw] || raw;
-  renderView(titles[alias] ? alias : 'index');
+  const parsed = parseWorkHash(location.hash);
+  const nextView = titles[parsed.view] ? parsed.view : 'index';
+  renderView(nextView);
+  if (nextView === 'work') {
+    applyWorkScopeFilter(parsed.scope, { syncUrl: false });
+    if (parsed.slug) {
+      expandWorkSlug(parsed.slug, { scroll: hasBooted });
+    } else {
+      const currentlyExpanded = document.querySelector('#work-projects-ledger .ledger-item.is-expanded:not([hidden])');
+      activeWorkSlug = currentlyExpanded?.dataset.slug || '';
+      updateWorkDocumentTitle();
+    }
+  } else {
+    activeWorkSlug = '';
+  }
 }
 
 window.addEventListener('hashchange', syncHash);
@@ -1017,9 +1171,70 @@ document.addEventListener('click', async event => {
     return;
   }
 
+  const lightboxClose = event.target.closest('#work-lightbox-close');
+  if (lightboxClose) {
+    event.preventDefault();
+    closeWorkLightbox();
+    return;
+  }
+
+  const previewTrigger = event.target.closest('[data-preview-slug]');
+  if (previewTrigger) {
+    event.preventDefault();
+    openWorkLightbox(previewTrigger.dataset.previewSlug, previewTrigger);
+    dropFromElement(previewTrigger, 0.36);
+    return;
+  }
+
+  const workScopeBtn = event.target.closest('[data-work-scope]');
+  if (workScopeBtn) {
+    event.preventDefault();
+    const nextScope = workScopeBtn.dataset.workScope || '';
+    const toggled = workScopeBtn.classList.contains('spec-tag-btn') && activeWorkScope === nextScope ? '' : nextScope;
+    applyWorkScopeFilter(toggled, { syncUrl: true });
+    dropFromElement(workScopeBtn, 0.34);
+    return;
+  }
+
+  if (event.target.closest('#work-filter-reset')) {
+    event.preventDefault();
+    applyWorkScopeFilter('', { syncUrl: true });
+    return;
+  }
+
+  const copyProjBtn = event.target.closest('[data-copy-slug]');
+  if (copyProjBtn) {
+    event.preventDefault();
+    const slug = copyProjBtn.dataset.copySlug || '';
+    const canonical = `${STUDIO_CONFIG.publicSiteUrl}/#work/${encodeURIComponent(slug)}`;
+    const linkStatusEl = document.querySelector('#work-link-status');
+    const announce = msg => {
+      if (!linkStatusEl) return;
+      linkStatusEl.textContent = '';
+      requestAnimationFrame(() => {
+        linkStatusEl.textContent = msg;
+      });
+    };
+    clearTimeout(copyProjBtn._copyTimer);
+    try {
+      await navigator.clipboard.writeText(canonical);
+      copyProjBtn.textContent = 'Copied';
+      announce(`Copied link ${canonical}`);
+      dropFromElement(copyProjBtn, 0.4);
+    } catch {
+      copyProjBtn.textContent = 'Copy failed';
+      announce(`Copy failed. Share ${canonical}`);
+    }
+    copyProjBtn._copyTimer = setTimeout(() => {
+      copyProjBtn.textContent = 'Copy link';
+    }, 1800);
+    return;
+  }
+
   const scopeLink = event.target.closest('[data-inquire-scope]');
   if (scopeLink) {
     event.preventDefault();
+    if (document.querySelector('#work-lightbox')?.open) closeWorkLightbox();
     const scopeId = scopeLink.dataset.inquireScope;
     if (scopeId) selectScopePill(scopeId, true);
     triggerCapillaryDrop(event.clientX || innerWidth * 0.4, event.clientY || innerHeight * 0.5, 0.58);
@@ -1158,6 +1373,11 @@ document.addEventListener('click', async event => {
       }
       item.classList.toggle('is-expanded', expanding);
       ledgerTrigger.setAttribute('aria-expanded', expanding ? 'true' : 'false');
+      if (ledger?.id === 'work-projects-ledger' && currentView === 'work') {
+        activeWorkSlug = expanding ? (item.dataset.slug || '') : '';
+        history.replaceState(history.state, '', buildWorkHash(activeWorkSlug, activeWorkScope));
+        updateWorkDocumentTitle();
+      }
       syncStageTide();
       triggerCapillaryDrop(event.clientX || innerWidth * 0.5, event.clientY || innerHeight * 0.45, expanding ? 0.42 : 0.26);
     }

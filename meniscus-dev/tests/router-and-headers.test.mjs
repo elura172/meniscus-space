@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { handleApiRequest } from '../src/router.js';
 import { handleOgImageRequest } from '../src/og.js';
+import { STUDIO_CONFIG, parseWorkHash } from '../studio.config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -162,5 +163,48 @@ test('expressive UI contracts: persistent Surface Bench dock, 60fps WebGL, GPU r
   assert.doesNotMatch(appJs, /\{\s*height:\s*'2\.2px'/);
   assert.match(appJs, /benchManualOverride/);
   assert.match(appJs, /event\.key === 'ArrowRight'/);
+});
+
+test('7977cb45: parseWorkHash, project preview assets, capability filters, copy-link, and native lightbox', () => {
+  // Pure hash parsing for project slugs, scope filters, aliases, and invalid inputs
+  assert.deepEqual(parseWorkHash('#work/meniscus-air'), { view: 'work', slug: 'meniscus-air', scope: '' });
+  assert.deepEqual(parseWorkHash('#work?scope=shader'), { view: 'work', slug: '', scope: 'shader' });
+  assert.deepEqual(parseWorkHash('#projects/heliophase?scope=fullstack'), {
+    view: 'work',
+    slug: 'heliophase',
+    scope: 'fullstack'
+  });
+  assert.deepEqual(parseWorkHash('#work/nonexistent-slug?scope=bogus'), { view: 'work', slug: '', scope: '' });
+  assert.deepEqual(parseWorkHash('#contact'), { view: 'inquire', slug: '', scope: '' });
+  assert.deepEqual(parseWorkHash(''), { view: 'index', slug: '', scope: '' });
+
+  // All 6 structured projects have real 16:10 SVG preview files in public/work/
+  assert.equal(STUDIO_CONFIG.projects.length, 6);
+  for (const project of STUDIO_CONFIG.projects) {
+    assert.ok(project.slug && project.previewSrc.startsWith('/work/'));
+    const assetPath = path.join(pkgRoot, 'public', project.previewSrc.replace(/^\//, ''));
+    assert.equal(existsSync(assetPath), true, `Missing preview visual: ${assetPath}`);
+    const svg = readFileSync(assetPath, 'utf8');
+    assert.match(svg, /viewBox="0 0 800 500"/, `Expected 16:10 viewBox on ${project.slug}`);
+  }
+
+  // Private builds are explicitly labeled redacted/annotated
+  const heliophase = STUDIO_CONFIG.projects.find(p => p.slug === 'heliophase');
+  const troy = STUDIO_CONFIG.projects.find(p => p.slug === 'troy-benoit-art');
+  assert.match(heliophase.previewCaption, /Redacted/i);
+  assert.match(troy.previewCaption, /Redacted/i);
+
+  // HTML + JS contracts for filter bar, copy link, and native <dialog> lightbox
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
+  assert.match(html, /id="work-filter-bar"/);
+  assert.match(html, /id="work-filter-count"/);
+  assert.match(html, /id="work-link-status"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(html, /<dialog[^>]*id="work-lightbox"/);
+  assert.match(html, /data-copy-slug="meniscus-air"/);
+  assert.match(html, /data-preview-slug="heliophase"/);
+  assert.match(appJs, /parseWorkHash/);
+  assert.match(appJs, /openWorkLightbox/);
+  assert.match(appJs, /navigator\.clipboard/);
 });
 

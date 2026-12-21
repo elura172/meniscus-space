@@ -2595,6 +2595,233 @@ body.is-tension-hold .water-hold-cue::before {
   }
 }
 
+/* ==========================================================================
+   WAVE 4 · COMPETITOR PARITY: SCREENING, PREP CHECKLIST, WAITLIST & QUEUE
+   ========================================================================== */
+.horizon-waitlist-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  margin-top: var(--space-3xs);
+}
+
+.waitlist-inline-trigger {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+}
+
+.waitlist-1to1-panel {
+  border-top: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-md) 0 var(--space-sm) 0;
+  margin-bottom: var(--space-md);
+}
+
+.waitlist-1to1-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-2xs);
+}
+
+.waitlist-pref-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-md);
+  margin: var(--space-xs) 0;
+}
+
+.screening-fieldset {
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-sm) 0;
+  margin: var(--space-xs) 0 var(--space-sm) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.screening-fieldset legend {
+  padding: 0;
+  margin-bottom: var(--space-2xs);
+}
+
+.screening-subgroup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.screening-subkicker {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cerulean);
+  margin-top: var(--space-3xs);
+}
+
+.screening-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  font-size: var(--text-xs);
+  color: var(--ink-mid);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.screening-check input[type="checkbox"] {
+  margin-top: 3px;
+  accent-color: var(--cerulean);
+  flex-shrink: 0;
+}
+
+.consent-signature-field {
+  margin-top: var(--space-xs);
+  max-width: 340px;
+}
+
+.intake-draft-bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-top: var(--space-2xs);
+}
+
+.session-prep-card {
+  border-top: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-sm) 0;
+  margin: var(--space-sm) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.session-prep-kicker {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--cerulean);
+}
+
+.session-prep-body {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--ink-mid);
+  line-height: 1.55;
+}
+
+.session-prep-list {
+  margin: var(--space-3xs) 0 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: var(--text-xs);
+  color: var(--ink);
+  line-height: 1.5;
+}
+
+/* Hidden Practitioner Queue & Signed Email Action Interstitial */
+.prac-shell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.prac-card {
+  border-top: 1px solid var(--hairline-strong);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-md) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.prac-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding-bottom: var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.prac-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+}
+
+.prac-booking-item {
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-sm) 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.prac-booking-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.prac-booking-title {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.prac-booking-meta {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.prac-expiry-badge {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--el-fire);
+}
+
+.prac-intake-box {
+  background: oklch(0.996 0.004 226 / 0.36);
+  border-left: 2px solid var(--hairline-strong);
+  padding: var(--space-xs) var(--space-sm);
+  font-size: var(--text-xs);
+  color: var(--ink-mid);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.prac-decline-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin-top: var(--space-2xs);
+  padding-top: var(--space-xs);
+  border-top: 1px dashed var(--hairline);
+}
+
+@media (max-width: 760px) {
+  .waitlist-pref-split {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Tablet & Stacked Specimen Plate Containment */
 @media (max-width: 900px) {
   .specimen-body {

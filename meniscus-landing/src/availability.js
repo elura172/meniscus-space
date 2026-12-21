@@ -190,9 +190,62 @@ export function computeMonthSlots({
     bufferMinutes,
     minNoticeHours,
     horizonDays,
+    maxBookableMonth: getMaxBookableMonth(nowMs, horizonDays, tz),
     totalSlots,
     days
   };
+}
+
+/**
+ * Compute the final 'YYYY-MM' month allowed within horizonDays in the practice timezone.
+ */
+export function getMaxBookableMonth(nowMs = Date.now(), horizonDays = PRACTICE_CONFIG.schedule.horizonDays, tz = PRACTICE_CONFIG.timezone) {
+  const maxMs = nowMs + Math.max(1, Number(horizonDays || 60)) * 86_400_000;
+  const parts = getZonedParts(maxMs, tz);
+  return `${String(parts.year).padStart(4, '0')}-${String(parts.month).padStart(2, '0')}`;
+}
+
+/**
+ * Scan months from now through horizonDays using already-fetched busy intervals to locate
+ * the earliest available date ('YYYY-MM-DD') for a given session and mode.
+ */
+export function findEarliestAvailableDate({
+  sessionId,
+  mode,
+  nowMs = Date.now(),
+  protonBusy = [],
+  dbBusy = [],
+  config = PRACTICE_CONFIG
+}) {
+  const tz = config.timezone;
+  const startParts = getZonedParts(nowMs, tz);
+  const maxMonth = getMaxBookableMonth(nowMs, config.schedule.horizonDays, tz);
+  let year = startParts.year;
+  let month = startParts.month;
+
+  for (let i = 0; i < 6; i++) {
+    const monthStr = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+    if (monthStr > maxMonth) break;
+    const res = computeMonthSlots({
+      sessionId,
+      mode,
+      monthStr,
+      nowMs,
+      protonBusy,
+      dbBusy,
+      config
+    });
+    const dates = Object.keys(res.days);
+    if (dates.length > 0) {
+      return dates[0];
+    }
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return null;
 }
 
 /**

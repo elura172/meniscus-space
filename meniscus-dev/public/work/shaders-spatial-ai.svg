@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <defs>
+    <radialGradient id="shaderGlow" cx="46%" cy="50%" r="48%">
+      <stop offset="0" stop-color="#a78bfa" stop-opacity="0.34"/>
+      <stop offset="0.45" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="0.82" stop-color="#34d399" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#0a0e16" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="500" fill="#0a0e16"/>
+  <rect width="800" height="500" fill="url(#shaderGlow)"/>
+  <rect x="24" y="24" width="752" height="452" rx="10" stroke="#c4b5fd" stroke-opacity="0.28"/>
+  <line x1="24" y1="64" x2="776" y2="64" stroke="#e2e8f0" stroke-opacity="0.12"/>
+  <circle cx="48" cy="44" r="4" fill="#c084fc"/>
+  <text x="64" y="48" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="11" letter-spacing="1.2">SHADERS, SPATIAL UI &amp; SOVEREIGN AI · R&amp;D OPTICAL BENCH</text>
+  <text x="628" y="48" fill="#c4b5fd" font-family="ui-monospace, Menlo, monospace" font-size="10">GLSL · THREE.JS · MCP</text>
+  <!-- Harmonic Interference Ring Visualization -->
+  <circle cx="310" cy="268" r="146" stroke="#c084fc" stroke-opacity="0.32" stroke-width="1.2"/>
+  <circle cx="310" cy="268" r="102" stroke="#38bdf8" stroke-opacity="0.52" stroke-width="1.2" stroke-dasharray="4 4"/>
+  <circle cx="310" cy="268" r="56" stroke="#34d399" stroke-opacity="0.72" stroke-width="1.4"/>
+  <path d="M 110 268 C 210 160, 410 160, 510 268" stroke="#6ee7b7" stroke-width="1.8"/>
+  <path d="M 110 268 C 210 376, 410 376, 510 268" stroke="#c084fc" stroke-width="1.8"/>
+  <circle cx="310" cy="268" r="7" fill="#7dd3fc"/>
+  <!-- Telemetry Dock Overlay -->
+  <rect x="526" y="108" width="218" height="316" rx="10" fill="#121826" fill-opacity="0.86" stroke="#c4b5fd" stroke-opacity="0.3"/>
+  <text x="546" y="138" fill="#c4b5fd" font-family="ui-monospace, Menlo, monospace" font-size="10">LIVE SURFACE BENCH</text>
+  <text x="546" y="160" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="9">ADAPTIVE 15-60FPS · DPR CAP</text>
+  <rect x="546" y="182" width="178" height="28" rx="4" fill="#2e1f4d" stroke="#c084fc"/>
+  <text x="560" y="200" fill="#f5f3ff" font-family="ui-monospace, Menlo, monospace" font-size="10">PRISMATIC SHEAR</text>
+  <text x="546" y="236" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="9">DISPERSION        1.65x</text>
+  <line x1="546" y1="250" x2="724" y2="250" stroke="#475569" stroke-width="2"/>
+  <circle cx="690" cy="250" r="6" fill="#7dd3fc"/>
+  <text x="546" y="284" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="9">SWELL             1.44x</text>
+  <line x1="546" y1="298" x2="724" y2="298" stroke="#475569" stroke-width="2"/>
+  <circle cx="662" cy="298" r="6" fill="#7dd3fc"/>
+  <line x1="546" y1="334" x2="724" y2="334" stroke="#e2e8f0" stroke-opacity="0.14"/>
+  <text x="546" y="362" fill="#6ee7b7" font-family="ui-monospace, Menlo, monospace" font-size="9">LOCAL-FIRST AI &amp; DSP</text>
+  <text x="546" y="384" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="9">MCP · MLX · Web Audio</text>
+  <text x="546" y="404" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="9">Archive of Echoes · Sapphire</text>
+</svg>

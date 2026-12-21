@@ -113,3 +113,85 @@ export async function verifyStripeWebhookSignature(rawBody, sigHeader, webhookSe
   }
   return false;
 }
+
+function base64UrlToUtf8(input) {
+  const padded = String(input || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+/**
+ * Create a time-bounded HMAC-SHA256 signed practitioner action token bound to
+ * bookingId, action ('approve' | 'decline'), and hold expiry timestamp.
+ */
+export async function signPractitionerActionToken({ bookingId, action, expMs, secret }) {
+  if (!secret || !bookingId || (action !== 'approve' && action !== 'decline')) {
+    return null;
+  }
+  const exp = Number.isFinite(expMs) ? Math.floor(expMs) : Date.now() + 48 * 3_600_000;
+  const payloadStr = JSON.stringify({ bid: String(bookingId), act: action, exp });
+  const encodedPayload = bytesToBase64Url(encoder.encode(payloadStr));
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(String(secret)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`prac-action:${encodedPayload}`));
+  const sigHex = bytesToHex(new Uint8Array(mac));
+  return `${encodedPayload}.${sigHex}`;
+}
+
+/**
+ * Verify a signed practitioner action token without mutating any booking state.
+ */
+export async function verifyPractitionerActionToken({ token, secret, nowMs = Date.now() }) {
+  if (!token || !secret) {
+    return { ok: false, error: 'Missing or unconfigured approval token.' };
+  }
+  const raw = String(token).trim();
+  const dot = raw.indexOf('.');
+  if (dot <= 0 || dot === raw.length - 1 || raw.indexOf('.', dot + 1) !== -1) {
+    return { ok: false, error: 'Malformed action link token.' };
+  }
+  const encodedPayload = raw.slice(0, dot);
+  const sigHex = raw.slice(dot + 1).toLowerCase();
+
+  try {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(String(secret)),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const mac = await crypto.subtle.sign('HMAC', key, encoder.encode(`prac-action:${encodedPayload}`));
+    const expectedHex = bytesToHex(new Uint8Array(mac));
+    const valid = await timingSafeEqualStrings(expectedHex, sigHex);
+    if (!valid) {
+      return { ok: false, error: 'Invalid or tampered action link signature.' };
+    }
+
+    const parsed = JSON.parse(base64UrlToUtf8(encodedPayload));
+    if (!parsed?.bid || (parsed.act !== 'approve' && parsed.act !== 'decline') || !Number.isFinite(parsed.exp)) {
+      return { ok: false, error: 'Malformed action link payload.' };
+    }
+    if (nowMs > parsed.exp) {
+      return { ok: false, expired: true, bookingId: String(parsed.bid), action: parsed.act, error: 'This action link has expired.' };
+    }
+    return {
+      ok: true,
+      bookingId: String(parsed.bid),
+      action: parsed.act,
+      expMs: parsed.exp
+    };
+  } catch {
+    return { ok: false, error: 'Could not verify action link.' };
+  }
+}

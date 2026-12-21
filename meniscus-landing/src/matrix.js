@@ -1,4 +1,4 @@
-import { PRACTICE_CONFIG } from '../practice.config.js';
+import { PRACTICE_CONFIG, getSessionPrep } from '../practice.config.js';
 import { sha256Hex, generateSecureToken } from './crypto.js';
 
 let schemaEnsured = false;
@@ -451,24 +451,7 @@ export async function ensureBookingMatrixThread({
     .run();
 
   // Seed initial welcome & preparation prescription inside the client's 1:1 Sanctuary thread
-  const prepBySession = {
-    initial: {
-      cat: 'ngakso',
-      title: 'Pre-Session Preparation · Vocal Resonance & Settling',
-      body: 'Keep warm water or herbal tea nearby. If joining online, a quiet space where you can rest your eyes during the five acoustic resonance tones (E · YAM · RAM · BAM · LAM) is ideal.'
-    },
-    ongoing: {
-      cat: 'nejang',
-      title: 'Pre-Session Preparation · Breath & Movement (Né-Jang)',
-      body: 'Wear comfortable, unrestrictive clothing for gentle seated joint-clearing movements (Né-Jang) and soft lower-belly vessel breath (Bumpachen).'
-    },
-    immersion: {
-      cat: 'horme',
-      title: 'Pre-Session Preparation · Warm Herbal Compress (Hor-mé)',
-      body: 'For online sessions, you may optionally prepare 1 tsp freshly ground nutmeg (or cumin) tied in a small cotton square with a small bowl of warm sesame oil so we can work through the tension points together.'
-    }
-  };
-  const prep = prepBySession[booking.session_id] || prepBySession.initial;
+  const prep = getSessionPrep(booking.session_id);
 
   await db
     .prepare(

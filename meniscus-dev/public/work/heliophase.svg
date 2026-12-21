@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" fill="none">
+  <rect width="800" height="500" fill="#0c1018"/>
+  <rect x="24" y="24" width="752" height="452" rx="10" stroke="#f59e0b" stroke-opacity="0.28"/>
+  <line x1="24" y1="64" x2="776" y2="64" stroke="#e2e8f0" stroke-opacity="0.12"/>
+  <circle cx="48" cy="44" r="4" fill="#f59e0b"/>
+  <text x="64" y="48" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="11" letter-spacing="1.2">HELIOPHASE · ANNOTATED ARCHITECTURE PREVIEW (PRIVATE BUILD)</text>
+  <text x="642" y="48" fill="#fbbf24" font-family="ui-monospace, Menlo, monospace" font-size="10">RUST · AXUM · SQLX</text>
+  <!-- Timeline DAG + Triage Console -->
+  <rect x="48" y="92" width="444" height="352" rx="8" fill="#121824" stroke="#e2e8f0" stroke-opacity="0.15"/>
+  <text x="70" y="122" fill="#fbbf24" font-family="ui-monospace, Menlo, monospace" font-size="10">DETERMINISTIC PROTOCOL GRAPH · GIT-STYLE FORKS</text>
+  <line x1="74" y1="184" x2="460" y2="184" stroke="#38bdf8" stroke-width="2"/>
+  <path d="M 180 184 C 215 184, 225 256, 260 256 L 444 256" stroke="#f59e0b" stroke-width="2"/>
+  <circle cx="110" cy="184" r="7" fill="#38bdf8"/><text x="90" y="164" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="9">v1.0 BASE</text>
+  <circle cx="180" cy="184" r="7" fill="#38bdf8"/><text x="158" y="164" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="9">DRIFT +2d</text>
+  <circle cx="310" cy="184" r="7" fill="#38bdf8"/><text x="282" y="164" fill="#cbd5e1" font-family="ui-monospace, Menlo, monospace" font-size="9">ICS FEED</text>
+  <circle cx="290" cy="256" r="7" fill="#f59e0b"/><text x="262" y="282" fill="#fbbf24" font-family="ui-monospace, Menlo, monospace" font-size="9">FORK · CLINICAL</text>
+  <circle cx="404" cy="256" r="7" fill="#34d399"/><text x="372" y="282" fill="#6ee7b7" font-family="ui-monospace, Menlo, monospace" font-size="9">ADHERENCE LOG</text>
+  <rect x="70" y="324" width="398" height="92" rx="6" fill="#0b0f17" stroke="#e2e8f0" stroke-opacity="0.14"/>
+  <text x="88" y="350" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="10">APPEND-ONLY LEDGER (REDACTED SAMPLE)</text>
+  <text x="88" y="374" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="10">08:00 · phase_shift(drift_hours=4) -&gt; ics_seq=14</text>
+  <text x="88" y="396" fill="#6ee7b7" font-family="ui-monospace, Menlo, monospace" font-size="10">08:02 · telegram_webhook -&gt; apothecary_stock_ok</text>
+  <!-- Right Triage Panel -->
+  <rect x="514" y="92" width="238" height="352" rx="8" fill="#121824" stroke="#e2e8f0" stroke-opacity="0.15"/>
+  <text x="536" y="122" fill="#38bdf8" font-family="ui-monospace, Menlo, monospace" font-size="10">CLINIC TRIAGE QUEUE</text>
+  <rect x="536" y="144" width="194" height="58" rx="5" fill="#1a2232" stroke="#34d399" stroke-opacity="0.35"/>
+  <text x="550" y="166" fill="#6ee7b7" font-family="ui-monospace, Menlo, monospace" font-size="9">PROTOCOL A · ON TRACK</text>
+  <text x="550" y="186" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="10">Adherence 94% · ICS Live</text>
+  <rect x="536" y="216" width="194" height="58" rx="5" fill="#1a2232" stroke="#f59e0b" stroke-opacity="0.4"/>
+  <text x="550" y="238" fill="#fbbf24" font-family="ui-monospace, Menlo, monospace" font-size="9">PROTOCOL B · DRIFT SHIFT</text>
+  <text x="550" y="258" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="10">Auto-rebalanced window</text>
+  <rect x="536" y="288" width="194" height="58" rx="5" fill="#1a2232" stroke="#e2e8f0" stroke-opacity="0.18"/>
+  <text x="550" y="310" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="9">APOTHECARY LEDGER</text>
+  <text x="550" y="330" fill="#e2e8f0" font-family="ui-monospace, Menlo, monospace" font-size="10">SQLite · Zero-SaaS Edge</text>
+  <text x="536" y="422" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="9">CLIENT IDENTITIES REDACTED</text>
+</svg>

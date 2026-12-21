@@ -1,13 +1,20 @@
-import { PRACTICE_CONFIG, getSessionById, getModeById } from '../practice.config.js';
+import { PRACTICE_CONFIG, getSessionById, getModeById, getSessionPrep } from '../practice.config.js';
 import { isValidTimeZone, zonedDateTimeToUtcMs } from './time.js';
 import { fetchProtonBusyWindows } from './ics.js';
-import { fetchDbBusyIntervals, computeMonthSlots, verifyCandidateSlot } from './availability.js';
+import {
+  fetchDbBusyIntervals,
+  computeMonthSlots,
+  verifyCandidateSlot,
+  getMaxBookableMonth,
+  findEarliestAvailableDate
+} from './availability.js';
 import {
   generateSecureToken,
   generateReferenceCode,
   sha256Hex,
   timingSafeEqualStrings,
-  verifyStripeWebhookSignature
+  verifyStripeWebhookSignature,
+  verifyPractitionerActionToken
 } from './crypto.js';
 import {
   isStripeConfigured,
@@ -18,7 +25,8 @@ import {
   resolvePrivateSettingDetails,
   buildBookingCalendarArtifact,
   sendBookingNotifications,
-  sendInquiryNotification
+  sendInquiryNotification,
+  sendWaitlistNotifications
 } from './email.js';
 import {
   ensureMatrixTables,
@@ -212,16 +220,52 @@ function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = nu
     priceFormatted: `$${(booking.amount_cents / 100).toFixed(0)} ${booking.currency}`,
     startUtc: booking.start_utc,
     endUtc: booking.end_utc,
+    holdExpiresAt: booking.hold_expires_at || null,
     clientTimezone: booking.client_timezone,
     practiceTimezone: PRACTICE_CONFIG.timezone,
     clientName: booking.client_name,
     clientEmail: booking.client_email,
     setting,
+    prep: getSessionPrep(booking.session_id),
     canReschedule: isConfirmed && Date.now() <= rescheduleCutoffMs,
     rescheduleWindowHours: PRACTICE_CONFIG.schedule.rescheduleWindowHours,
     manageUrl,
     icsDownloadPath
   };
+}
+
+const waitlistReadyDbs = new WeakSet();
+async function ensureWaitlistTable(db) {
+  if (!db || waitlistReadyDbs.has(db)) return;
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS waitlist_entries (
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL,
+          mode TEXT NOT NULL CHECK (mode IN ('online', 'in_person')),
+          client_name TEXT NOT NULL,
+          client_email TEXT NOT NULL,
+          client_phone TEXT NOT NULL DEFAULT '',
+          preferred_days TEXT NOT NULL DEFAULT '',
+          preferred_time TEXT NOT NULL DEFAULT 'flexible',
+          date_window TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'contacted', 'booked', 'closed')),
+          created_at TEXT NOT NULL
+        )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE INDEX IF NOT EXISTS idx_waitlist_status_created
+         ON waitlist_entries (status, created_at DESC)`
+      )
+      .run();
+    waitlistReadyDbs.add(db);
+  } catch {
+    // Allow subsequent attempts if transient
+  }
 }
 
 async function finalizeBookingConfirmation({
@@ -383,10 +427,18 @@ export async function handleApiRequest(request, env, ctx = null) {
           minNoticeHours: PRACTICE_CONFIG.schedule.minNoticeHours,
           rescheduleWindowHours: PRACTICE_CONFIG.schedule.rescheduleWindowHours,
           holdDurationMinutes: PRACTICE_CONFIG.schedule.holdDurationMinutes,
-          horizonDays: PRACTICE_CONFIG.schedule.horizonDays
+          horizonDays: PRACTICE_CONFIG.schedule.horizonDays,
+          maxBookableMonth: getMaxBookableMonth(
+            Date.now(),
+            PRACTICE_CONFIG.schedule.horizonDays,
+            PRACTICE_CONFIG.timezone
+          )
         },
         modes: Object.values(PRACTICE_CONFIG.modes),
-        sessions: PRACTICE_CONFIG.sessions,
+        sessions: PRACTICE_CONFIG.sessions.map(s => ({
+          ...s,
+          prep: getSessionPrep(s.id)
+        })),
         payment: {
           mode: stripeReady ? 'stripe' : 'request',
           stripePublishableKey: stripeReady ? String(env.STRIPE_PUBLISHABLE_KEY).trim() : null
@@ -463,15 +515,18 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       const year = Number(mMatch[1]);
       const month = Number(mMatch[2]);
+      const horizonEndMs = nowMs + PRACTICE_CONFIG.schedule.horizonDays * 86_400_000;
       const rangeStartMs = zonedDateTimeToUtcMs(year, month, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) - 86_400_000;
       const rangeEndMs = zonedDateTimeToUtcMs(year, month + 1, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) + 86_400_000;
+      const fetchStartMs = Math.min(rangeStartMs, nowMs - 86_400_000);
+      const fetchEndMs = Math.max(rangeEndMs, horizonEndMs + 86_400_000);
 
-      // Overlap Proton ICS fetch with Matrix control-room sync, then read D1 busy intervals with fresh overrides
+      // Single-pass Proton ICS + D1 query spanning requested month and bookable horizon
       const [protonResult] = await Promise.all([
-        fetchProtonBusyWindows(env?.PROTON_ICS_URL, rangeStartMs, rangeEndMs, PRACTICE_CONFIG.timezone),
+        fetchProtonBusyWindows(env?.PROTON_ICS_URL, fetchStartMs, fetchEndMs, PRACTICE_CONFIG.timezone),
         syncControlRoomCommands(db, env)
       ]);
-      const dbBusy = await fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs, excludeBookingId);
+      const dbBusy = await fetchDbBusyIntervals(db, fetchStartMs, fetchEndMs, nowMs, excludeBookingId);
 
       const availability = computeMonthSlots({
         sessionId,
@@ -482,10 +537,129 @@ export async function handleApiRequest(request, env, ctx = null) {
         dbBusy
       });
 
+      const alternateMode = mode === 'online' ? 'in_person' : 'online';
+      let nextAvailableDate = null;
+      let alternateModeNextDate = null;
+      if (availability.totalSlots === 0) {
+        nextAvailableDate = findEarliestAvailableDate({
+          sessionId,
+          mode,
+          nowMs,
+          protonBusy: protonResult.busy,
+          dbBusy
+        });
+        alternateModeNextDate = findEarliestAvailableDate({
+          sessionId,
+          mode: alternateMode,
+          nowMs,
+          protonBusy: protonResult.busy,
+          dbBusy
+        });
+      }
+
       return jsonResponse({
         ...availability,
+        nextAvailableDate,
+        alternateMode,
+        alternateModeNextDate,
         calendarSource: protonResult.source
       });
+    }
+
+    // 2b. POST /api/waitlist (Structured 1:1 session waitlist when preferred times are full)
+    if (pathname === '/api/waitlist' && method === 'POST') {
+      const limited = await enforceRateLimit(db, request, env, 'waitlist', 8, 10 * 60_000);
+      if (limited) return limited;
+
+      const body = await readJsonBody(request);
+      const session = getSessionById(body.sessionId || 'ongoing');
+      const modeCfg = getModeById(body.mode || 'online');
+      if (!session || !modeCfg) {
+        return jsonResponse({ error: 'Please select a valid session and setting.' }, 400);
+      }
+
+      const clientName = String(body.clientName || '').trim().slice(0, 120);
+      const clientEmail = String(body.clientEmail || '').trim().toLowerCase().slice(0, 254);
+      const clientPhone = String(body.clientPhone || '').trim().slice(0, 60);
+      const preferredDaysRaw = Array.isArray(body.preferredDays)
+        ? body.preferredDays.map(d => String(d || '').trim()).filter(Boolean).join(', ')
+        : String(body.preferredDays || '').trim();
+      const preferredDays = preferredDaysRaw.slice(0, 160);
+      const rawPrefTime = String(body.preferredTime || 'flexible').trim().toLowerCase();
+      const preferredTime = ['morning', 'afternoon', 'evening', 'flexible'].includes(rawPrefTime)
+        ? rawPrefTime
+        : 'flexible';
+      const dateWindow = String(body.dateWindow || '').trim().slice(0, 120);
+      const notes = String(body.notes || '').trim().slice(0, 2000);
+
+      if (clientName.length < 2) {
+        return jsonResponse({ error: 'Please share your name.' }, 400);
+      }
+      if (!isValidEmail(clientEmail)) {
+        return jsonResponse({ error: 'Please enter a valid email address so we can notify you.' }, 400);
+      }
+
+      await ensureWaitlistTable(db);
+      const id = crypto.randomUUID();
+      const createdAt = new Date().toISOString();
+
+      await db
+        .prepare(
+          `INSERT INTO waitlist_entries (
+            id, session_id, mode, client_name, client_email, client_phone,
+            preferred_days, preferred_time, date_window, notes, status, created_at
+          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'open', ?11)`
+        )
+        .bind(
+          id,
+          session.id,
+          modeCfg.id,
+          clientName,
+          clientEmail,
+          clientPhone,
+          preferredDays,
+          preferredTime,
+          dateWindow,
+          notes,
+          createdAt
+        )
+        .run();
+
+      const entry = {
+        id,
+        session_id: session.id,
+        mode: modeCfg.id,
+        client_name: clientName,
+        client_email: clientEmail,
+        client_phone: clientPhone,
+        preferred_days: preferredDays,
+        preferred_time: preferredTime,
+        date_window: dateWindow,
+        notes,
+        status: 'open',
+        created_at: createdAt
+      };
+
+      const mailTask = sendWaitlistNotifications({
+        env,
+        entry,
+        sessionTitle: session.title,
+        modeLabel: modeCfg.label,
+        siteOrigin: getSiteOrigin(request, env)
+      });
+      const awaited = scheduleBackground(ctx, mailTask);
+      if (awaited) await awaited;
+
+      return jsonResponse({
+        ok: true,
+        id,
+        status: 'open',
+        sessionId: session.id,
+        sessionTitle: session.title,
+        mode: modeCfg.id,
+        modeLabel: modeCfg.label,
+        createdAt
+      }, 201);
     }
 
     // 3. POST /api/bookings/intent
@@ -1367,13 +1541,194 @@ export async function handleApiRequest(request, env, ctx = null) {
       });
     }
 
-    // 10. Practitioner Secret-Token Endpoints: GET /api/practitioner/bookings, POST /approve, POST /cancel
+    // 10. Practitioner Action Links (HMAC-SHA256 safe GET inspection + explicit POST execution)
+    if (pathname === '/api/practitioner/action' && method === 'GET') {
+      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      if (limited) return limited;
+
+      const secret = String(env?.PRACTITIONER_SECRET || '').trim();
+      if (!secret) {
+        return jsonResponse({ ok: false, error: 'PRACTITIONER_SECRET is not configured on this Worker.' }, 503);
+      }
+
+      const token = extractBearerToken(request) || String(url.searchParams.get('token') || '').trim();
+      const ver = await verifyPractitionerActionToken({ token, secret });
+      if (!ver.ok) {
+        return jsonResponse(
+          {
+            ok: false,
+            expired: Boolean(ver.expired),
+            action: ver.action || null,
+            error: ver.error
+          },
+          ver.expired ? 410 : 403
+        );
+      }
+
+      const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(ver.bookingId).first();
+      if (!booking) {
+        return jsonResponse({ ok: false, error: 'Booking not found.' }, 404);
+      }
+
+      const holdExpired = Boolean(booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now());
+      const canExecute = booking.status === 'pending_approval' && !holdExpired;
+
+      return jsonResponse({
+        ok: true,
+        action: ver.action,
+        canExecute,
+        holdExpired,
+        expiresAt: new Date(ver.expMs).toISOString(),
+        booking: {
+          id: booking.id,
+          referenceCode: booking.reference_code,
+          status: booking.status,
+          sessionId: booking.session_id,
+          sessionTitle: booking.session_title,
+          mode: booking.mode,
+          durationMinutes: booking.duration_minutes,
+          priceFormatted: `$${(booking.amount_cents / 100).toFixed(0)} ${booking.currency}`,
+          startUtc: booking.start_utc,
+          endUtc: booking.end_utc,
+          clientTimezone: booking.client_timezone,
+          practiceTimezone: PRACTICE_CONFIG.timezone,
+          clientName: booking.client_name,
+          clientEmail: booking.client_email,
+          clientPhone: booking.client_phone || '',
+          intakeIntention: booking.intake_intention,
+          intakeCareNotes: booking.intake_care_notes || '',
+          holdExpiresAt: booking.hold_expires_at || null
+        }
+      });
+    }
+
+    if (pathname === '/api/practitioner/action' && method === 'POST') {
+      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      if (limited) return limited;
+
+      const secret = String(env?.PRACTITIONER_SECRET || '').trim();
+      if (!secret) {
+        return jsonResponse({ error: 'PRACTITIONER_SECRET is not configured on this Worker.' }, 503);
+      }
+
+      const body = await readJsonBody(request);
+      const token = String(body.token || extractBearerToken(request) || '').trim();
+      const ver = await verifyPractitionerActionToken({ token, secret });
+      if (!ver.ok) {
+        return jsonResponse(
+          { error: ver.error, expired: Boolean(ver.expired) },
+          ver.expired ? 410 : 403
+        );
+      }
+
+      const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(ver.bookingId).first();
+      if (!booking) {
+        return jsonResponse({ error: 'Booking not found.' }, 404);
+      }
+
+      if (booking.status !== 'pending_approval') {
+        return jsonResponse(
+          {
+            error: `This booking has already been processed (status: ${booking.status}).`,
+            status: booking.status
+          },
+          409
+        );
+      }
+
+      if (booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now()) {
+        await db
+          .prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1 WHERE id = ?2 AND status = 'pending_approval'`)
+          .bind(new Date().toISOString(), booking.id)
+          .run();
+        return jsonResponse(
+          { error: 'This hold has expired and can no longer be processed.', expired: true, status: 'cancelled' },
+          410
+        );
+      }
+
+      const siteOrigin = getSiteOrigin(request, env);
+
+      if (ver.action === 'approve') {
+        const { booking: confirmed, rawManageToken, wonTransition } = await finalizeBookingConfirmation({
+          db,
+          env,
+          ctx,
+          booking,
+          siteOrigin,
+          fromStatus: 'pending_approval',
+          rotateManageToken: true
+        });
+        if (!wonTransition) {
+          return jsonResponse(
+            { error: 'This booking was already processed.', status: confirmed?.status || 'unknown' },
+            409
+          );
+        }
+        return jsonResponse({
+          ok: true,
+          action: 'approve',
+          booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken)
+        });
+      }
+
+      const declineReason = String(body.reason || '').trim().slice(0, 600);
+      const nextSeq = Number(booking.ics_sequence || 0) + 1;
+      const updateRes = await db
+        .prepare(
+          `UPDATE bookings
+           SET status = 'cancelled', ics_sequence = ?1, hold_expires_at = NULL, updated_at = ?2
+           WHERE id = ?3 AND status = 'pending_approval'`
+        )
+        .bind(nextSeq, new Date().toISOString(), booking.id)
+        .run();
+
+      const wonDecline = Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
+      if (!wonDecline) {
+        return jsonResponse({ error: 'This booking was already processed.' }, 409);
+      }
+
+      const cancelled = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const cancelTask = sendBookingNotifications({
+        env,
+        booking: cancelled,
+        siteOrigin,
+        rawManageToken: null,
+        eventKind: 'cancelled',
+        declineReason
+      });
+      const awaited = scheduleBackground(ctx, cancelTask);
+      if (awaited) await awaited;
+
+      return jsonResponse({
+        ok: true,
+        action: 'decline',
+        referenceCode: cancelled.reference_code,
+        status: cancelled.status,
+        reason: declineReason
+      });
+    }
+
+    // 10b. Practitioner Secret-Token Endpoints: GET /api/practitioner/bookings, POST /approve, POST /cancel
     if (pathname === '/api/practitioner/bookings' && method === 'GET') {
       const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
       if (limited) return limited;
 
       const auth = await authenticatePractitioner(request, env);
       if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+
+      // Lazily expire stale holds before reading queue
+      const nowIso = new Date().toISOString();
+      await db
+        .prepare(
+          `UPDATE bookings
+           SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
+           WHERE status IN ('pending_payment', 'pending_approval')
+             AND hold_expires_at IS NOT NULL
+             AND hold_expires_at <= ?1`
+        )
+        .bind(nowIso)
+        .run();
 
       const statusFilter = url.searchParams.get('status') || 'confirmed';
       const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
@@ -1383,7 +1738,7 @@ export async function handleApiRequest(request, env, ctx = null) {
           `SELECT
              id, reference_code, session_id, session_title, mode,
              duration_minutes, amount_cents, currency, start_utc, end_utc,
-             client_timezone, client_name, client_email, client_phone,
+             hold_expires_at, client_timezone, client_name, client_email, client_phone,
              intake_intention, intake_care_notes, status, payment_provider,
              email_delivery_status, created_at, updated_at
            FROM bookings
@@ -1398,10 +1753,16 @@ export async function handleApiRequest(request, env, ctx = null) {
         .prepare(`SELECT * FROM inquiries ORDER BY created_at DESC LIMIT 30`)
         .all();
 
+      await ensureWaitlistTable(db);
+      const waitlist = await db
+        .prepare(`SELECT * FROM waitlist_entries ORDER BY created_at DESC LIMIT 30`)
+        .all();
+
       return jsonResponse({
         practiceTimezone: PRACTICE_CONFIG.timezone,
         bookings: rows?.results || [],
-        inquiries: inquiries?.results || []
+        inquiries: inquiries?.results || [],
+        waitlist: waitlist?.results || []
       });
     }
 
@@ -1474,6 +1835,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ error: 'Booking not found.' }, 404);
       }
 
+      const declineReason = String(body.reason || '').trim().slice(0, 600);
       const nextSeq = Number(booking.ics_sequence || 0) + 1;
       await db
         .prepare(
@@ -1490,12 +1852,18 @@ export async function handleApiRequest(request, env, ctx = null) {
         booking: cancelled,
         siteOrigin: getSiteOrigin(request, env),
         rawManageToken: null,
-        eventKind: 'cancelled'
+        eventKind: 'cancelled',
+        declineReason
       });
       const awaited = scheduleBackground(ctx, cancelTask);
       if (awaited) await awaited;
 
-      return jsonResponse({ ok: true, referenceCode: cancelled.reference_code, status: cancelled.status });
+      return jsonResponse({
+        ok: true,
+        referenceCode: cancelled.reference_code,
+        status: cancelled.status,
+        reason: declineReason
+      });
     }
 
     return jsonResponse({ error: 'API route not found.' }, 404);
