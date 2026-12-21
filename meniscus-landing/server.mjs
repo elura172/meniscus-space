@@ -53,21 +53,16 @@ const types = {
 };
 
 const port = Number(process.env.PORT || 4173);
+const LOCAL_BIND_HOST = '127.0.0.1';
+const LOCAL_HOST = `${LOCAL_BIND_HOST}:${port}`;
 const MAX_BRIDGE_BYTES_DEFAULT = 64 * 1024;
 const MAX_BRIDGE_BYTES_WEBHOOK = 256 * 1024;
 
-function getSafeLocalHost(rawHost) {
-  const cleaned = String(rawHost || '').trim().toLowerCase();
-  if (cleaned === `localhost:${port}` || cleaned === `127.0.0.1:${port}`) {
-    return cleaned;
-  }
-  return `127.0.0.1:${port}`;
-}
-
 async function bridgeApiRequest(req, res) {
-  const host = getSafeLocalHost(req.headers.host);
-  const fullUrl = `http://${host}${req.url || '/'}`;
-  const reqPath = (req.url || '/').split('?')[0].replace(/\/+$/, '');
+  const reqUrl = req.url || '/';
+  const safePath = reqUrl.startsWith('/') ? reqUrl : `/${reqUrl}`;
+  const fullUrl = `http://${LOCAL_HOST}${safePath}`;
+  const reqPath = safePath.split('?')[0].replace(/\/+$/, '');
   const maxBytes =
     reqPath === '/api/webhooks/stripe' ? MAX_BRIDGE_BYTES_WEBHOOK : MAX_BRIDGE_BYTES_DEFAULT;
 
@@ -107,10 +102,11 @@ async function bridgeApiRequest(req, res) {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) {
     const lk = k.toLowerCase();
-    if (lk === 'cf-connecting-ip' || lk === 'x-local-client-ip') continue;
+    if (lk === 'cf-connecting-ip' || lk === 'x-local-client-ip' || lk === 'host') continue;
     if (Array.isArray(v)) headers.set(k, v.join(', '));
     else if (typeof v === 'string') headers.set(k, v);
   }
+  headers.set('host', LOCAL_HOST);
   headers.set('x-local-client-ip', req.socket?.remoteAddress || '127.0.0.1');
 
   const webReq = new Request(fullUrl, {
@@ -173,6 +169,6 @@ http.createServer(async (req, res) => {
     console.error('Server error:', err);
     res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Internal error');
   }
-}).listen(port, '127.0.0.1', () => {
+}).listen(port, LOCAL_BIND_HOST, () => {
   console.log(`Meniscus practice & booking server: http://localhost:${port}`);
 });

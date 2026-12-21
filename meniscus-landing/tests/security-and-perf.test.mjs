@@ -491,3 +491,125 @@ test('ICS RRULE fast-forward, EXDATE, timezone cache, header sanitization & _hea
   assert.match(headersText, /\/assets\/\*/);
   assert.match(headersText, /immutable/i);
 });
+
+test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict application/json Content-Type across localhost and 127.0.0.1', async () => {
+  const envWithSecret = makeTestEnv({ ENABLE_ELEMENT_SIMULATOR: 'true' });
+  const envWithoutSecret = makeTestEnv({ PRACTITIONER_SECRET: '', ENABLE_ELEMENT_SIMULATOR: 'true' });
+  const envDisabled = makeTestEnv();
+
+  try {
+    for (const origin of ['http://localhost:4173', 'http://127.0.0.1:4173']) {
+      // Missing Authorization with PRACTITIONER_SECRET configured -> 401
+      const unauthRes = await handleApiRequest(
+        new Request(`${origin}/api/matrix/simulate-element`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channel: 'sanctuary', message: '!block 2026-08-01' })
+        }),
+        envWithSecret
+      );
+      assert.equal(unauthRes.status, 401, `Expected 401 for unauthenticated ${origin}`);
+
+      // Missing Authorization with PRACTITIONER_SECRET unset -> 503
+      const unsetRes = await handleApiRequest(
+        new Request(`${origin}/api/matrix/simulate-element`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ channel: 'sanctuary', message: '!block 2026-08-01' })
+        }),
+        envWithoutSecret
+      );
+      assert.equal(unsetRes.status, 503, `Expected 503 when PRACTITIONER_SECRET is unset for ${origin}`);
+
+      // Invalid Bearer token -> 403
+      const badTokenRes = await handleApiRequest(
+        new Request(`${origin}/api/matrix/simulate-element`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer wrong-practitioner-secret'
+          },
+          body: JSON.stringify({ channel: 'sanctuary', message: 'Unauthorized note' })
+        }),
+        envWithSecret
+      );
+      assert.equal(badTokenRes.status, 403, `Expected 403 for invalid Bearer token on ${origin}`);
+    }
+
+    // Valid Bearer token when ENABLE_ELEMENT_SIMULATOR is unset -> 403
+    const disabledRes = await handleApiRequest(
+      new Request('http://127.0.0.1:4173/api/matrix/simulate-element', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${envDisabled.PRACTITIONER_SECRET}`
+        },
+        body: JSON.stringify({ channel: 'sanctuary', message: 'Simulator disabled check' })
+      }),
+      envDisabled
+    );
+    assert.equal(disabledRes.status, 403);
+
+    // Valid Bearer token + enabled flag, but text/plain Content-Type -> 415
+    const plainTextRes = await handleApiRequest(
+      new Request('http://localhost:4173/api/matrix/simulate-element', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain',
+          Authorization: `Bearer ${envWithSecret.PRACTITIONER_SECRET}`
+        },
+        body: JSON.stringify({ channel: 'sanctuary', message: 'Cross-origin simple POST attempt' })
+      }),
+      envWithSecret
+    );
+    assert.equal(plainTextRes.status, 415);
+
+    // Missing Content-Type header -> 415
+    const missingCtRes = await handleApiRequest(
+      new Request('http://127.0.0.1:4173/api/matrix/simulate-element', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${envWithSecret.PRACTITIONER_SECRET}`
+        },
+        body: JSON.stringify({ channel: 'sanctuary', message: 'Missing content type' })
+      }),
+      envWithSecret
+    );
+    assert.equal(missingCtRes.status, 415);
+
+    // Valid Bearer token + enabled flag + application/json -> 200
+    const okRes = await handleApiRequest(
+      new Request('http://127.0.0.1:4173/api/matrix/simulate-element', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=utf-8',
+          Authorization: `Bearer ${envWithSecret.PRACTITIONER_SECRET}`
+        },
+        body: JSON.stringify({ channel: 'sanctuary', message: 'Evening breath practice check-in.' })
+      }),
+      envWithSecret
+    );
+    assert.equal(okRes.status, 200);
+    const okBody = await okRes.json();
+    assert.equal(okBody.ok, true);
+    assert.ok(okBody.matrix);
+
+    // Global JSON POST protection: text/plain on public /api/inquiries -> 415
+    const plainInquiryRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/inquiries', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'text/plain',
+          'CF-Connecting-IP': '198.51.100.77'
+        },
+        body: JSON.stringify({ name: 'Test', email: 'test@example.com', message: 'Hello there' })
+      }),
+      envWithSecret
+    );
+    assert.equal(plainInquiryRes.status, 415);
+  } finally {
+    envWithSecret.DB.close();
+    envWithoutSecret.DB.close();
+    envDisabled.DB.close();
+  }
+});
