@@ -794,10 +794,25 @@ const FOLDED_SWELL = 1.28;
 
 const STUDY_OPTICS = {
   default: [1.0, 1.0],
-  refraction: [1.85, 1.05],
-  proportion: [1.05, 1.58],
-  archive: [0.68, 0.70]
+  refraction: [1.85, 1.18],
+  proportion: [1.05, 1.52],
+  archive: [0.72, 0.68]
 };
+
+const SESSION_TO_STUDY = {
+  ongoing: 'proportion',
+  initial: 'refraction',
+  immersion: 'archive'
+};
+
+// Optical regime weights for GLSL uRegime: [vessel, resonance, warmth, viscosity]
+const OPTICAL_REGIMES = {
+  default:    { optics: STUDY_OPTICS.default,    regime: [0.0, 0.0, 0.0, 0.0],  datum: '' },
+  proportion: { optics: STUDY_OPTICS.proportion, regime: [1.0, 0.0, 0.0, 0.35], datum: 'vessel' },
+  refraction: { optics: STUDY_OPTICS.refraction, regime: [0.0, 1.0, 0.0, 0.0],  datum: 'resonance' },
+  archive:    { optics: STUDY_OPTICS.archive,    regime: [0.0, 0.0, 1.0, 0.72], datum: 'warmth' }
+};
+const PREVIEW_BLEND = 0.40;
 
 const canvas = document.querySelector('#surface');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -815,14 +830,38 @@ let targetMouse = [1000, 1000];
 let trailEnergy = 0;
 let pointerActive = false;
 
-// Reading-tide swell, study-coupled optics & signed surface-tension hold state
+// Reading-tide swell, session optical regimes, cymatics & signed surface-tension hold state
 let currentSwell = PHI;
 let targetSwell = PHI;
 let currentOptics = [1.0, 1.0];
 let targetOptics = [1.0, 1.0];
+let currentRegime = [0.0, 0.0, 0.0, 0.0];
+let targetRegime = [0.0, 0.0, 0.0, 0.0];
+let currentCymatic = [0.0, 0.0, 26.0, 0.0];
+let currentToneTint = [0.56, 0.80, 0.94, 0.0];
+let targetToneTint = [0.56, 0.80, 0.94, 0.0];
+let committedRegimeKey = 'default';
+let previewRegimeKey = null;
+let previewToneKey = null;
+let bookingSelectedSession = 'ongoing';
+let cymaticWave = {
+  active: false,
+  elKey: '',
+  startMs: 0,
+  durationMs: 4400,
+  origin: [0, 0],
+  freq: 25.5,
+  tint: [0.56, 0.80, 0.94],
+  tintPeak: 0.85,
+  ampPeak: 0.92
+};
+let reducedToneKey = '';
+let reducedToneTimer = 0;
+let arrivalBloomTimer = 0;
 let rippleOrigin = [0, 0];
 let rippleRadius = 0;
 let rippleAmp = 0;
+let rippleVelocity = 0.46;
 let tensionHold = false;
 let holdTimer = 0;
 let downX = 0, downY = 0;
@@ -879,12 +918,156 @@ let breathReturnFocus = null;
 // Pure Web Audio API Harmonic Resonator (Five Vocal Resonance Tones + Soft Singing Bowl)
 let audioCtx = null;
 const TONE_RESONATORS = {
-  earth: { freq: 128.0, optics: [0.76, 0.84], label: 'LAM · 128 Hz' },
-  water: { freq: 144.0, optics: [0.92, 1.15], label: 'BAM · 144 Hz' },
-  fire:  { freq: 160.0, optics: [1.35, 1.48], label: 'RAM · 160 Hz' },
-  wind:  { freq: 192.0, optics: [1.55, 1.10], label: 'YAM · 192 Hz' },
-  space: { freq: 216.0, optics: [1.82, 1.25], label: 'E · 216 Hz' }
+  earth: { freq: 128.0, optics: [0.76, 0.84], label: 'LAM · 128 Hz', datum: 'LAM 128 Hz', tint: [0.88, 0.80, 0.60], waveFreq: 22.0 },
+  water: { freq: 144.0, optics: [0.92, 1.15], label: 'BAM · 144 Hz', datum: 'BAM 144 Hz', tint: [0.56, 0.80, 0.94], waveFreq: 25.5 },
+  fire:  { freq: 160.0, optics: [1.35, 1.48], label: 'RAM · 160 Hz', datum: 'RAM 160 Hz', tint: [0.95, 0.74, 0.60], waveFreq: 29.0 },
+  wind:  { freq: 192.0, optics: [1.55, 1.10], label: 'YAM · 192 Hz', datum: 'YAM 192 Hz', tint: [0.58, 0.84, 0.75], waveFreq: 33.5 },
+  space: { freq: 216.0, optics: [1.82, 1.25], label: 'E · 216 Hz',   datum: 'E 216 Hz',   tint: [0.62, 0.72, 0.96], waveFreq: 38.0 }
 };
+
+function syncDatumWhisper(){
+  const datumBtn = document.querySelector('#horizon-datum');
+  const datumState = document.querySelector('#datum-state');
+  if(!datumBtn || !datumState) return;
+
+  let text = '';
+  let attr = '';
+
+  const liveToneKey = (cymaticWave.active && cymaticWave.elKey) || reducedToneKey;
+  if(liveToneKey && TONE_RESONATORS[liveToneKey]){
+    text = ` · ${TONE_RESONATORS[liveToneKey].datum}`;
+    attr = liveToneKey;
+  } else if(!reduced.matches && previewToneKey && TONE_RESONATORS[previewToneKey]){
+    text = ` · ${TONE_RESONATORS[previewToneKey].datum}`;
+    attr = previewToneKey;
+  } else {
+    const activeKey = (!reduced.matches && previewRegimeKey && OPTICAL_REGIMES[previewRegimeKey])
+      ? previewRegimeKey
+      : committedRegimeKey;
+    const preset = OPTICAL_REGIMES[activeKey];
+    if(preset && preset.datum){
+      text = ` · ${preset.datum}`;
+      attr = preset.datum;
+    }
+  }
+
+  if(datumState.textContent !== text) datumState.textContent = text;
+  if(attr) datumBtn.setAttribute('data-optical-regime', attr);
+  else datumBtn.removeAttribute('data-optical-regime');
+}
+
+function recomputeOpticalTargets(){
+  const base = OPTICAL_REGIMES[committedRegimeKey] || OPTICAL_REGIMES.default;
+  let nextOptics = [...base.optics];
+  let nextRegime = [...base.regime];
+
+  if(!reduced.matches && previewRegimeKey && OPTICAL_REGIMES[previewRegimeKey] && previewRegimeKey !== committedRegimeKey){
+    const prev = OPTICAL_REGIMES[previewRegimeKey];
+    nextOptics = [
+      nextOptics[0] + (prev.optics[0] - nextOptics[0]) * PREVIEW_BLEND,
+      nextOptics[1] + (prev.optics[1] - nextOptics[1]) * PREVIEW_BLEND
+    ];
+    nextRegime = nextRegime.map((v, i) => v + (prev.regime[i] - v) * PREVIEW_BLEND);
+  }
+
+  targetOptics = nextOptics;
+  targetRegime = nextRegime;
+
+  if(!cymaticWave.active){
+    if(!reduced.matches && previewToneKey && TONE_RESONATORS[previewToneKey]){
+      const spec = TONE_RESONATORS[previewToneKey];
+      targetToneTint = [spec.tint[0], spec.tint[1], spec.tint[2], 0.34];
+    } else if(!reducedToneKey){
+      targetToneTint[3] = 0.0;
+    }
+  }
+
+  if(reduced.matches){
+    currentOptics = [...base.optics];
+    currentRegime = [...base.regime];
+    if(!reducedToneKey){
+      currentToneTint[3] = 0.0;
+      targetToneTint[3] = 0.0;
+    }
+    currentCymatic[3] = 0.0;
+    paintStaticIfReduced();
+  }
+  syncDatumWhisper();
+}
+
+function resolveToneOriginUV(originEl){
+  if(originEl && typeof originEl.getBoundingClientRect === 'function'){
+    const r = originEl.getBoundingClientRect();
+    if(r.width > 0 || r.height > 0){
+      return toUV(r.left + r.width * 0.5, r.top + r.height * 0.5);
+    }
+  }
+  if(breathActive) return [0, 0];
+  return toUV(innerWidth * INV_PHI, innerHeight * INV_PHI2);
+}
+
+function triggerToneCymatics(elKey, { duration = 4.4, originEl = null } = {}){
+  const spec = TONE_RESONATORS[elKey] || TONE_RESONATORS.water;
+  const durationMs = Math.max(800, duration * 1000);
+  clearTimeout(reducedToneTimer);
+  reducedToneTimer = 0;
+
+  if(reduced.matches){
+    cymaticWave.active = false;
+    cymaticWave.elKey = '';
+    currentCymatic = [0, 0, spec.waveFreq, 0];
+    reducedToneKey = elKey;
+    currentToneTint = [spec.tint[0], spec.tint[1], spec.tint[2], 0.52];
+    targetToneTint = [...currentToneTint];
+    syncDatumWhisper();
+    paintStaticIfReduced();
+    reducedToneTimer = setTimeout(() => {
+      reducedToneKey = '';
+      currentToneTint[3] = 0.0;
+      targetToneTint[3] = 0.0;
+      syncDatumWhisper();
+      paintStaticIfReduced();
+    }, durationMs);
+    return;
+  }
+
+  const [ux, uy] = resolveToneOriginUV(originEl);
+  reducedToneKey = '';
+  cymaticWave = {
+    active: true,
+    elKey,
+    startMs: performance.now(),
+    durationMs,
+    origin: [ux, uy],
+    freq: spec.waveFreq,
+    tint: spec.tint,
+    tintPeak: 0.85,
+    ampPeak: 0.92
+  };
+  currentCymatic[0] = ux;
+  currentCymatic[1] = uy;
+  currentCymatic[2] = spec.waveFreq;
+  targetToneTint = [spec.tint[0], spec.tint[1], spec.tint[2], 0.85];
+  syncDatumWhisper();
+}
+
+function triggerSilentCymaticPulse(ux, uy, waveFreq = 29.5, durationSec = 2.1){
+  if(reduced.matches || document.hidden) return;
+  cymaticWave = {
+    active: true,
+    elKey: '',
+    startMs: performance.now(),
+    durationMs: durationSec * 1000,
+    origin: [ux, uy],
+    freq: waveFreq,
+    tint: [0.62, 0.72, 0.96],
+    tintPeak: 0.24,
+    ampPeak: 0.62
+  };
+  currentCymatic[0] = ux;
+  currentCymatic[1] = uy;
+  currentCymatic[2] = waveFreq;
+}
 
 function ensureAudioContext(){
   const Ctx = window.AudioContext;
@@ -894,7 +1077,8 @@ function ensureAudioContext(){
   return audioCtx;
 }
 
-function playResonantTone(elKey, { peakGain = 0.095, duration = 4.4 } = {}){
+function playResonantTone(elKey, { peakGain = 0.095, duration = 4.4, originEl = null } = {}){
+  triggerToneCymatics(elKey, { duration, originEl });
   const ctx = ensureAudioContext();
   if(!ctx) return;
   const spec = TONE_RESONATORS[elKey] || TONE_RESONATORS.water;
@@ -954,15 +1138,26 @@ function resetTrail(x = 1000, y = 1000){
   }
 }
 
-function triggerCapillaryDrop(clientX, clientY, strength = 0.55){
+function triggerCapillaryDrop(clientX, clientY, strength = 0.55, velocity = 0.46){
   if(reduced.matches || document.hidden) return;
   clearTimeout(archiveEchoTimer);
   const [ux, uy] = toUV(clientX, clientY);
   rippleOrigin[0] = ux;
   rippleOrigin[1] = uy;
   rippleRadius = 0.012;
+  rippleVelocity = velocity;
   const prevPos = Math.max(0, rippleAmp);
   rippleAmp = Math.min(0.95, Math.max(prevPos * 0.35 + strength, strength));
+}
+
+function scheduleArrivalBloom(){
+  clearTimeout(arrivalBloomTimer);
+  if(reduced.matches || document.hidden) return;
+  arrivalBloomTimer = setTimeout(() => {
+    arrivalBloomTimer = 0;
+    if(reduced.matches || document.hidden || tensionHold) return;
+    triggerCapillaryDrop(innerWidth * INV_PHI, innerHeight * INV_PHI2, 0.62, 0.28);
+  }, 140);
 }
 
 function dropFromElement(el, strength = 0.52){
@@ -1069,9 +1264,22 @@ function loop(now){
 
   const swellSettling = Math.abs(targetSwell - currentSwell) > 0.004;
   const opticsSettling = Math.abs(targetOptics[0] - currentOptics[0]) > 0.005 || Math.abs(targetOptics[1] - currentOptics[1]) > 0.005;
+  const regimeSettling =
+    Math.abs(targetRegime[0] - currentRegime[0]) > 0.004 ||
+    Math.abs(targetRegime[1] - currentRegime[1]) > 0.004 ||
+    Math.abs(targetRegime[2] - currentRegime[2]) > 0.004 ||
+    Math.abs(targetRegime[3] - currentRegime[3]) > 0.004;
+  const toneTintSettling =
+    Math.abs(targetToneTint[3] - currentToneTint[3]) > 0.004 ||
+    (currentToneTint[3] > 0.004 && (
+      Math.abs(targetToneTint[0] - currentToneTint[0]) > 0.004 ||
+      Math.abs(targetToneTint[1] - currentToneTint[1]) > 0.004 ||
+      Math.abs(targetToneTint[2] - currentToneTint[2]) > 0.004
+    ));
+  const cymaticActive = cymaticWave.active || currentCymatic[3] > 0.003;
   const breathTargetBlend = breathActive ? 1 : 0;
   const breathSettling = breathActive || Math.abs(breathTargetBlend - breathBlend) > 0.004;
-  const activeFluid = trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || swellSettling || opticsSettling || breathSettling;
+  const activeFluid = trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || swellSettling || opticsSettling || regimeSettling || toneTintSettling || cymaticActive || breathSettling;
   const minInterval = activeFluid ? 0 : 66.6;
   const elapsed = lastDraw ? (now - lastDraw) : 0;
   if(lastDraw && minInterval > 0 && elapsed < (minInterval - 4)) return;
@@ -1129,8 +1337,8 @@ function loop(now){
     rippleRadius = 0.022;
     rippleAmp += (-0.52 - rippleAmp) * Math.min(1, dt * 7.0);
   } else if(Math.abs(rippleAmp) > 0.002){
-    rippleRadius += dt * 0.46;
-    rippleAmp *= Math.exp(-dt / 0.78);
+    rippleRadius += dt * rippleVelocity;
+    rippleAmp *= Math.exp(-dt / (rippleVelocity < 0.35 ? 1.18 : 0.78));
     if(Math.abs(rippleAmp) < 0.002) rippleAmp = 0;
   }
 
@@ -1141,14 +1349,67 @@ function loop(now){
     currentSwell = targetSwell;
   }
 
-  // Study-coupled optical dispersion & wave-comb interpolation
+  // Study-coupled optical dispersion & wave-comb interpolation (~1.4s ease)
   if(opticsSettling){
-    const step = Math.min(1, dt * 2.6);
+    const step = Math.min(1, dt * 2.2);
     currentOptics[0] += (targetOptics[0] - currentOptics[0]) * step;
     currentOptics[1] += (targetOptics[1] - currentOptics[1]) * step;
   } else {
     currentOptics[0] = targetOptics[0];
     currentOptics[1] = targetOptics[1];
+  }
+
+  // Session optical regime blend (Laminar Vessel / Acoustic Cymatics / Hor-me Warmth, ~1.5s ease)
+  if(regimeSettling){
+    const rStep = Math.min(1, dt * 2.1);
+    for(let i = 0; i < 4; i++){
+      currentRegime[i] += (targetRegime[i] - currentRegime[i]) * rStep;
+    }
+  } else {
+    for(let i = 0; i < 4; i++) currentRegime[i] = targetRegime[i];
+  }
+
+  // Pitch-coupled acoustic cymatic standing-wave envelope (synced to tone duration)
+  if(cymaticWave.active){
+    const ageMs = Math.max(0, now - cymaticWave.startMs);
+    if(ageMs >= cymaticWave.durationMs){
+      cymaticWave.active = false;
+      cymaticWave.elKey = '';
+      currentCymatic[3] = 0;
+      if(previewToneKey && TONE_RESONATORS[previewToneKey]){
+        const spec = TONE_RESONATORS[previewToneKey];
+        targetToneTint = [spec.tint[0], spec.tint[1], spec.tint[2], 0.34];
+      } else {
+        targetToneTint[3] = 0.0;
+      }
+      syncDatumWhisper();
+    } else {
+      const frac = ageMs / cymaticWave.durationMs;
+      const attack = Math.min(1, ageMs / 180);
+      const decay = Math.exp(-frac * 3.1) * (1 - frac * 0.15);
+      const env = attack * decay;
+      currentCymatic[0] = cymaticWave.origin[0];
+      currentCymatic[1] = cymaticWave.origin[1];
+      currentCymatic[2] = cymaticWave.freq;
+      currentCymatic[3] = env * cymaticWave.ampPeak;
+      targetToneTint[0] = cymaticWave.tint[0];
+      targetToneTint[1] = cymaticWave.tint[1];
+      targetToneTint[2] = cymaticWave.tint[2];
+      targetToneTint[3] = env * cymaticWave.tintPeak;
+    }
+  } else if(currentCymatic[3] > 0.002){
+    currentCymatic[3] *= Math.exp(-dt * 4.5);
+    if(currentCymatic[3] < 0.002) currentCymatic[3] = 0;
+  }
+
+  // Elemental thin-film tint interpolation
+  if(toneTintSettling){
+    const tStep = Math.min(1, dt * 3.2);
+    for(let i = 0; i < 4; i++){
+      currentToneTint[i] += (targetToneTint[i] - currentToneTint[i]) * tStep;
+    }
+  } else {
+    for(let i = 0; i < 4; i++) currentToneTint[i] = targetToneTint[i];
   }
 
   // Somatic 4-2-6 Breath Pacer coupling (4s inhale · 2s soft vessel hold · 6s exhale)
@@ -1224,7 +1485,7 @@ function setup(){
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
   const u = Object.fromEntries([
-    'uRes', 'uTime', 'uTrail[0]', 'uTrailEnergy', 'uSwell', 'uRipple', 'uOptics', 'uBreath'
+    'uRes', 'uTime', 'uTrail[0]', 'uTrailEnergy', 'uSwell', 'uRipple', 'uOptics', 'uBreath', 'uRegime', 'uCymatic', 'uToneTint'
   ].map(n => [n, gl.getUniformLocation(program, n)]));
 
   syncViewport = () => {
@@ -1241,6 +1502,9 @@ function setup(){
     gl.uniform4f(u.uRipple, rippleOrigin[0], rippleOrigin[1], rippleRadius, rippleAmp);
     gl.uniform2f(u.uOptics, currentOptics[0], currentOptics[1]);
     gl.uniform2f(u.uBreath, breathBlend, breathPhaseVal);
+    gl.uniform4f(u.uRegime, currentRegime[0], currentRegime[1], currentRegime[2], currentRegime[3]);
+    gl.uniform4f(u.uCymatic, currentCymatic[0], currentCymatic[1], currentCymatic[2], currentCymatic[3]);
+    gl.uniform4f(u.uToneTint, currentToneTint[0], currentToneTint[1], currentToneTint[2], currentToneTint[3]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 }
@@ -1252,8 +1516,18 @@ function sync(){
   rippleAmp = 0;
   releaseTensionHold(false);
   pointerActive = false;
+  if(reduced.matches){
+    previewRegimeKey = null;
+    previewToneKey = null;
+    cymaticWave.active = false;
+    cymaticWave.elKey = '';
+    currentCymatic[3] = 0;
+  }
+  recomputeOpticalTargets();
   currentSwell = targetSwell;
   currentOptics = [...targetOptics];
+  currentRegime = [...targetRegime];
+  currentToneTint = [...targetToneTint];
   const ringEl = document.querySelector('#breath-ring-live');
   if(ringEl && !reduced.matches){
     ringEl.style.strokeDasharray = '';
@@ -1341,6 +1615,11 @@ document.documentElement.addEventListener('pointerleave', () => {
   releaseTensionHold(false);
   pointerActive = false;
   targetMouse = [1000, 1000];
+  if(previewRegimeKey || previewToneKey){
+    previewRegimeKey = null;
+    previewToneKey = null;
+    recomputeOpticalTargets();
+  }
 });
 document.addEventListener('visibilitychange', () => { if(document.hidden) stop(); else start(); });
 
@@ -1465,29 +1744,92 @@ let hasBooted = false;
 let veilTimer = 0;
 let lastIndicatorKey = '';
 
-// Sync stage tide & study optics (re-awakens water halfway when all drawers fold shut)
+// Sync stage tide & optical regime (re-awakens water halfway when all drawers fold shut)
 function syncStageTide(){
   const activeStage = stageViews[currentView];
   if(!activeStage){
     targetSwell = PHI;
-    targetOptics = [...STUDY_OPTICS.default];
+    committedRegimeKey = 'default';
   } else {
     const anyOpen = Boolean(activeStage.querySelector('.ledger-item.is-expanded'));
     targetSwell = anyOpen ? CALM_SWELL : FOLDED_SWELL;
     if(currentView === 'sessions' || currentView === 'practice' || currentView === 'work'){
       const expanded = activeStage.querySelector('.ledger-item.is-expanded');
       const key = expanded?.dataset.study;
-      targetOptics = [...(STUDY_OPTICS[key] || STUDY_OPTICS.default)];
+      committedRegimeKey = OPTICAL_REGIMES[key] ? key : 'default';
+    } else if(currentView === 'booking' || currentView === 'contact'){
+      const key = SESSION_TO_STUDY[bookingSelectedSession];
+      committedRegimeKey = OPTICAL_REGIMES[key] ? key : 'default';
     } else {
-      targetOptics = [...STUDY_OPTICS.default];
+      committedRegimeKey = 'default';
     }
   }
   if(reduced.matches){
     currentSwell = targetSwell;
-    currentOptics = [...targetOptics];
-    paintStaticIfReduced();
   }
+  recomputeOpticalTargets();
 }
+
+function resolveOpticalPreviewFromTarget(target){
+  if(!target || typeof target.closest !== 'function') return { regime: null, tone: null };
+  const toneEl = target.closest('[data-tone-seed], [data-breath-tone]');
+  if(toneEl){
+    const toneKey = toneEl.dataset.toneSeed || toneEl.dataset.breathTone || '';
+    if(TONE_RESONATORS[toneKey]) return { regime: null, tone: toneKey };
+  }
+  const sessionBtn = target.closest('[data-select-session], [data-book-session]');
+  if(sessionBtn){
+    const sId = sessionBtn.dataset.selectSession || sessionBtn.dataset.bookSession || '';
+    const study = SESSION_TO_STUDY[sId];
+    if(OPTICAL_REGIMES[study]) return { regime: study, tone: null };
+  }
+  const studyItem = target.closest('.ledger-item[data-study]');
+  if(studyItem){
+    const study = studyItem.dataset.study || '';
+    if(OPTICAL_REGIMES[study]) return { regime: study, tone: null };
+  }
+  return { regime: null, tone: null };
+}
+
+function setOpticalPreview(regime, tone){
+  if(reduced.matches) return;
+  const nextRegime = regime || null;
+  const nextTone = tone || null;
+  if(nextRegime === previewRegimeKey && nextTone === previewToneKey) return;
+  previewRegimeKey = nextRegime;
+  previewToneKey = nextTone;
+  recomputeOpticalTargets();
+}
+
+document.addEventListener('pointerover', event => {
+  if(reduced.matches || event.pointerType === 'touch') return;
+  const hit = resolveOpticalPreviewFromTarget(event.target);
+  if(hit.regime || hit.tone){
+    setOpticalPreview(hit.regime, hit.tone);
+  }
+}, { passive: true });
+
+document.addEventListener('pointerout', event => {
+  if(reduced.matches || event.pointerType === 'touch') return;
+  if(!previewRegimeKey && !previewToneKey) return;
+  const nextHit = resolveOpticalPreviewFromTarget(event.relatedTarget);
+  setOpticalPreview(nextHit.regime, nextHit.tone);
+}, { passive: true });
+
+document.addEventListener('focusin', event => {
+  if(reduced.matches) return;
+  const hit = resolveOpticalPreviewFromTarget(event.target);
+  if(hit.regime || hit.tone){
+    setOpticalPreview(hit.regime, hit.tone);
+  }
+});
+
+document.addEventListener('focusout', event => {
+  if(reduced.matches) return;
+  if(!previewRegimeKey && !previewToneKey) return;
+  const nextHit = resolveOpticalPreviewFromTarget(event.relatedTarget);
+  setOpticalPreview(nextHit.regime, nextHit.tone);
+});
 
 // Transform-immune layout measurement + capillary glide stretch + keyboard/hover preview
 function updateRailIndicators(previewEl = hoveredNavLink){
@@ -1658,6 +2000,8 @@ function applyViewCommit(id){
 function renderView(id, options = {}){
   if(hasBooted && id === currentView && (committedView === id || veilTimer)) return;
   currentView = id;
+  previewRegimeKey = null;
+  previewToneKey = null;
   releaseTensionHold(false);
   clearTimeout(veilTimer);
   veilTimer = 0;
@@ -1728,6 +2072,7 @@ function setBreathPacer(open){
     (document.querySelector('#breath-sound-btn') || overlay)?.focus({ preventScroll: true });
   } else {
     if(overlay && overlay.open) overlay.close();
+    previewToneKey = null;
     syncStageTide();
     const returnEl = breathReturnFocus
       && document.contains(breathReturnFocus)
@@ -1809,7 +2154,7 @@ document.addEventListener('click', event => {
       btn.classList.toggle('is-selected', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    playResonantTone(elKey, { peakGain: 0.068, duration: 3.8 });
+    playResonantTone(elKey, { peakGain: 0.068, duration: 3.8, originEl: breathToneChip });
     const spec = TONE_RESONATORS[elKey];
     if(spec){
       targetOptics = [...spec.optics];
@@ -1824,7 +2169,7 @@ document.addEventListener('click', event => {
   if(toneSeedBtn){
     event.preventDefault();
     const elKey = toneSeedBtn.dataset.toneSeed || 'water';
-    playResonantTone(elKey);
+    playResonantTone(elKey, { originEl: toneSeedBtn });
     const spec = TONE_RESONATORS[elKey];
     if(spec){
       currentOptics = [...spec.optics];
@@ -1872,6 +2217,11 @@ document.addEventListener('click', event => {
     void plateBtn.offsetWidth;
     plateBtn.classList.add('is-sounding');
     setTimeout(() => plateBtn.classList.remove('is-sounding'), 680);
+    if(OPTICAL_REGIMES[study]){
+      committedRegimeKey = study;
+      previewRegimeKey = null;
+      recomputeOpticalTargets();
+    }
     if(reduced.matches){
       if(study === 'refraction') currentOptics = [2.95, 1.15];
       else if(study === 'proportion') currentOptics = [1.18, 2.55];
@@ -1883,7 +2233,11 @@ document.addEventListener('click', event => {
 
     if(study === 'refraction'){
       currentOptics = [2.95, 1.15];
-      triggerCapillaryDrop(r.left + r.width * 0.50, r.top + r.height * 0.51, 0.72);
+      const cx = r.left + r.width * 0.50;
+      const cy = r.top + r.height * 0.51;
+      triggerCapillaryDrop(cx, cy, 0.72);
+      const [ux, uy] = toUV(cx, cy);
+      triggerSilentCymaticPulse(ux, uy, 29.5, 2.1);
     } else if(study === 'proportion'){
       currentOptics = [1.18, 2.55];
       triggerCapillaryDrop(r.left + r.width * 0.57, r.top + r.height * 0.594, 0.72);
@@ -1894,10 +2248,12 @@ document.addEventListener('click', event => {
       rippleOrigin[0] = ux;
       rippleOrigin[1] = uy;
       rippleRadius = 0.018;
+      rippleVelocity = 0.34;
       rippleAmp = -0.54;
       archiveEchoTimer = setTimeout(() => {
         if(!tensionHold && !reduced.matches){
           rippleRadius = 0.020;
+          rippleVelocity = 0.38;
           rippleAmp = 0.74;
         }
       }, 160);
@@ -3245,6 +3601,7 @@ function initBookingFlow(){
   const sessionChoiceListEl = document.querySelector('#session-choice-list');
   function selectSessionOption(sId){
     selectedSession = sId;
+    bookingSelectedSession = sId;
     const matchBtn = sessionChoiceListEl?.querySelector(`[data-select-session="${sId}"]`);
     syncRadioGroup(sessionChoiceListEl, matchBtn);
     isBookingConfirmed = false;
@@ -3252,6 +3609,9 @@ function initBookingFlow(){
     bookingCalendar.resetSelection();
     syncHeaderSummary();
     syncBookingStepState();
+    if(currentView === 'booking' || currentView === 'contact'){
+      syncStageTide();
+    }
   }
 
   initRadioGroup(sessionChoiceListEl, btn => {
@@ -5023,4 +5383,5 @@ syncHash();
 hasBooted = true;
 resize(false);
 sync();
-console.info('Meniscus: refracted golden sunbeam, playable SVG optical plates, analytical rail lock; VSync 15-30 fps.');
+scheduleArrivalBloom();
+console.info('Meniscus: refracted golden sunbeam, session optical regimes, pitch-coupled cymatics, analytical rail lock; VSync 15-30 fps.');

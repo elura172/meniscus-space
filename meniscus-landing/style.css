@@ -287,11 +287,37 @@ a, button { touch-action: manipulation; }
 .datum-label {
   transition: color 240ms ease;
 }
+.datum-state {
+  color: var(--ink-soft);
+  opacity: 0.86;
+  transition: color 360ms ease, opacity 360ms ease;
+}
 .datum-rule {
   width: var(--space-md);
   height: 1px;
   background: var(--hairline-strong);
-  transition: background-color 240ms ease;
+  transition: background-color 360ms ease;
+}
+.horizon-datum[data-optical-regime="vessel"] .datum-rule,
+.horizon-datum[data-optical-regime="wind"] .datum-rule {
+  background: color-mix(in oklch, var(--el-wind) 58%, var(--hairline-strong));
+}
+.horizon-datum[data-optical-regime="resonance"] .datum-rule,
+.horizon-datum[data-optical-regime="space"] .datum-rule {
+  background: color-mix(in oklch, var(--el-space) 58%, var(--hairline-strong));
+}
+.horizon-datum[data-optical-regime="warmth"] .datum-rule,
+.horizon-datum[data-optical-regime="earth"] .datum-rule {
+  background: color-mix(in oklch, var(--el-earth) 62%, var(--hairline-strong));
+}
+.horizon-datum[data-optical-regime="fire"] .datum-rule {
+  background: color-mix(in oklch, var(--el-fire) 58%, var(--hairline-strong));
+}
+.horizon-datum[data-optical-regime="water"] .datum-rule {
+  background: color-mix(in oklch, var(--el-water) 58%, var(--hairline-strong));
+}
+.horizon-datum[data-optical-regime] .datum-state {
+  color: var(--ink-soft);
 }
 .horizon-datum.is-pulsed .datum-label,
 body.is-tension-hold .datum-label {

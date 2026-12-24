@@ -65,3 +65,44 @@ test('GPU-composited animations, 60fps WebGL pacing, unified optical bench, and 
   assert.match(css, /\.ledger-item\.is-scrubbing::after/);
   assert.doesNotMatch(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/);
 });
+
+test('session optical regimes, pitch-coupled vocal tone cymatics, silent previews, arrival bloom, and datum whisper', () => {
+  const shaderJs = readFileSync(path.join(pkgRoot, 'meniscus-shader.js'), 'utf8');
+
+  // Shader exposes the three compact vec4 uniforms and guards cymatic standing waves when silent
+  assert.match(shaderJs, /uniform vec4 uRegime;/);
+  assert.match(shaderJs, /uniform vec4 uCymatic;/);
+  assert.match(shaderJs, /uniform vec4 uToneTint;/);
+  assert.match(shaderJs, /if\(cymAmp > 0\.002\)/);
+  assert.match(shaderJs, /const vec3 amberVellum|vec3 amberVellum =/);
+  assert.match(shaderJs, /const vec3 celadonVellum|vec3 celadonVellum =/);
+
+  // Horizon datum carries the whisper-quiet state span without adding extra controls
+  assert.match(html, /<span class="datum-state" id="datum-state"><\/span>/);
+  assert.match(css, /\.horizon-datum\[data-optical-regime="vessel"\]/);
+  assert.match(css, /\.horizon-datum\[data-optical-regime="resonance"\]/);
+  assert.match(css, /\.horizon-datum\[data-optical-regime="warmth"\]/);
+
+  // App maps all 3 sessions across Sessions, Approach, and Booking + 40% silent hover/focus previews
+  assert.match(appJs, /const SESSION_TO_STUDY = \{[\s\S]*ongoing:\s*'proportion'[\s\S]*initial:\s*'refraction'[\s\S]*immersion:\s*'archive'/);
+  assert.match(appJs, /const OPTICAL_REGIMES = \{[\s\S]*datum:\s*'vessel'[\s\S]*datum:\s*'resonance'[\s\S]*datum:\s*'warmth'/);
+  assert.match(appJs, /const PREVIEW_BLEND = 0\.40;/);
+  assert.match(appJs, /bookingSelectedSession = sId;/);
+  assert.match(appJs, /function syncDatumWhisper\(\)/);
+  assert.match(appJs, /function triggerToneCymatics\(/);
+  assert.match(appJs, /function triggerSilentCymaticPulse\(/);
+  assert.match(appJs, /function scheduleArrivalBloom\(\)/);
+
+  // Hover/focus preview handlers stay strictly silent (never invoke playResonantTone)
+  const previewBlock = appJs.match(/document\.addEventListener\('pointerover'[\s\S]*?document\.addEventListener\('focusout'[\s\S]*?\}\);/);
+  assert.ok(previewBlock, 'Expected silent hover/focus optical preview handlers');
+  assert.equal(/playResonantTone/.test(previewBlock[0]), false, 'Hover/focus previews must remain silent');
+
+  // Pitch-coupled wave frequencies scale monotonically across the 5 tones (128 Hz -> 216 Hz)
+  assert.match(appJs, /earth:[\s\S]*datum:\s*'LAM 128 Hz'[\s\S]*waveFreq:\s*22\.0/);
+  assert.match(appJs, /water:[\s\S]*datum:\s*'BAM 144 Hz'[\s\S]*waveFreq:\s*25\.5/);
+  assert.match(appJs, /fire:[\s\S]*datum:\s*'RAM 160 Hz'[\s\S]*waveFreq:\s*29\.0/);
+  assert.match(appJs, /wind:[\s\S]*datum:\s*'YAM 192 Hz'[\s\S]*waveFreq:\s*33\.5/);
+  assert.match(appJs, /space:[\s\S]*datum:\s*'E 216 Hz'[\s\S]*waveFreq:\s*38\.0/);
+});
+
