@@ -4502,6 +4502,8 @@ function initMatrixUiWrapper(){
   document.querySelector('#inquiry-matrix-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     if(!activeInquiryToken) return;
+    const form = event.currentTarget;
+    const submitBtn = form?.querySelector('button[type="submit"]');
     const message = inquiryComposeInput?.value.trim() || '';
     clearFieldError(inquiryComposeInput);
     if(!message){
@@ -4513,7 +4515,7 @@ function initMatrixUiWrapper(){
       inquiryComposeInput?.focus();
       return;
     }
-    inquiryComposeInput.value = '';
+    if(submitBtn) submitBtn.disabled = true;
     try {
       const res = await fetch('/api/matrix/thread/message', {
         method: 'POST',
@@ -4525,6 +4527,7 @@ function initMatrixUiWrapper(){
         })
       });
       if(res.ok){
+        inquiryComposeInput.value = '';
         const data = await res.json();
         applyInquiryMatrixState(data, activeInquiryToken);
         if(inquiryComposeStatus){
@@ -4540,6 +4543,8 @@ function initMatrixUiWrapper(){
         inquiryComposeStatus.classList.add('is-error');
         inquiryComposeStatus.textContent = 'Could not reach correspondence bridge.';
       }
+    } finally {
+      if(submitBtn) submitBtn.disabled = false;
     }
   });
 
@@ -4593,6 +4598,9 @@ function initMatrixUiWrapper(){
   const manageRowDomain = document.querySelector('#manage-row-domain');
   const manageRowRef = document.querySelector('#manage-row-ref');
   const manageLoadingMsg = document.querySelector('#manage-loading-msg');
+  const manageErrorRecovery = document.querySelector('#manage-error-recovery');
+  const manageRetryBtn = document.querySelector('#manage-retry-btn');
+  const manageBackToBookingLink = document.querySelector('#manage-back-to-booking-link');
   const manageDetailsWrap = document.querySelector('#manage-details-wrap');
   const manageSummaryGrid = document.querySelector('#manage-summary-grid');
   const manageIcsLink = document.querySelector('#manage-ics-link');
@@ -4618,6 +4626,7 @@ function initMatrixUiWrapper(){
     activeManagedBooking = booking;
     activeManageMatrixState = matrixState;
     if(manageLoadingMsg) manageLoadingMsg.hidden = true;
+    if(manageErrorRecovery) manageErrorRecovery.hidden = true;
     if(manageDetailsWrap) manageDetailsWrap.hidden = false;
     if(manageRowDomain) manageRowDomain.textContent = `${booking.sessionTitle} (${booking.mode === 'online' ? 'Online' : 'In-Person'})`;
     if(manageRowRef) manageRowRef.textContent = booking.referenceCode;
@@ -4671,6 +4680,8 @@ function initMatrixUiWrapper(){
         sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', expand ? 'true' : 'false');
       });
     }
+    if(manageErrorRecovery) manageErrorRecovery.hidden = true;
+    if(manageDetailsWrap) manageDetailsWrap.hidden = true;
     if(manageLoadingMsg){
       manageLoadingMsg.hidden = false;
       manageLoadingMsg.textContent = 'Opening reservation details...';
@@ -4679,16 +4690,35 @@ function initMatrixUiWrapper(){
       const res = await fetch('/api/bookings/manage', {
         headers: { Authorization: `Bearer ${rawToken}` }
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if(!res.ok){
         if(manageLoadingMsg) manageLoadingMsg.textContent = data.error || 'Could not load reservation.';
+        if(manageErrorRecovery) manageErrorRecovery.hidden = false;
         return;
       }
       applyManagePortalData(data.booking, data.matrix);
     } catch {
       if(manageLoadingMsg) manageLoadingMsg.textContent = 'Could not reach booking service.';
+      if(manageErrorRecovery) manageErrorRecovery.hidden = false;
     }
   }
+
+  manageRetryBtn?.addEventListener('click', () => {
+    if(!activeManageToken) return;
+    openManagePortalWithToken(activeManageToken);
+  });
+
+  manageBackToBookingLink?.addEventListener('click', () => {
+    const bookingItem = document.querySelector('#booking-ledger-item');
+    const ledger = manageItem?.closest('.work-ledger');
+    if(ledger && bookingItem){
+      ledger.querySelectorAll('.ledger-item').forEach(sib => {
+        const expand = sib === bookingItem;
+        sib.classList.toggle('is-expanded', expand);
+        sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', expand ? 'true' : 'false');
+      });
+    }
+  });
 
   window.__openManagePortalWithToken = openManagePortalWithToken;
 
@@ -4723,6 +4753,8 @@ function initMatrixUiWrapper(){
   document.querySelector('#manage-matrix-form')?.addEventListener('submit', async event => {
     event.preventDefault();
     if(!activeManageToken) return;
+    const form = event.currentTarget;
+    const submitBtn = form?.querySelector('button[type="submit"]');
     const message = manageComposeInput?.value.trim() || '';
     clearFieldError(manageComposeInput);
     if(!message){
@@ -4734,7 +4766,7 @@ function initMatrixUiWrapper(){
       manageComposeInput?.focus();
       return;
     }
-    manageComposeInput.value = '';
+    if(submitBtn) submitBtn.disabled = true;
     try {
       const res = await fetch('/api/matrix/thread/message', {
         method: 'POST',
@@ -4746,6 +4778,7 @@ function initMatrixUiWrapper(){
         })
       });
       if(res.ok){
+        manageComposeInput.value = '';
         const state = await res.json();
         activeManageMatrixState = state;
         renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || [], 'booking');
@@ -4763,6 +4796,8 @@ function initMatrixUiWrapper(){
         manageComposeStatus.classList.add('is-error');
         manageComposeStatus.textContent = 'Could not reach practice thread.';
       }
+    } finally {
+      if(submitBtn) submitBtn.disabled = false;
     }
   });
 

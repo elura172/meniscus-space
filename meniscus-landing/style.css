@@ -3481,6 +3481,66 @@ number-flow {
   }
 }
 
+/* Collapsible FAQ & Policies List */
+.faq-list {
+  display: grid;
+  gap: 0;
+  padding: var(--space-3xs) 0 var(--space-sm) 0;
+}
+
+.faq-item {
+  border-top: 1px solid var(--hairline);
+}
+.faq-item:last-child {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.faq-item summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-xs) 0;
+  font-size: var(--text-base);
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink);
+  transition: color 180ms ease;
+}
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+.faq-item summary::after {
+  content: '+';
+  flex-shrink: 0;
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  color: var(--muted);
+  transition: transform 200ms ease, color 180ms ease;
+}
+.faq-item[open] summary::after {
+  content: '−';
+  color: var(--ink);
+}
+.faq-item summary:hover {
+  color: var(--cerulean);
+}
+
+.faq-item p {
+  margin: 0 0 var(--space-sm) 0;
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  color: var(--ink-mid);
+  max-width: 58ch;
+  text-wrap: pretty;
+}
+
+.manage-error-recovery {
+  margin-top: var(--space-xs);
+}
+
 /* Archival Ink-on-Paper Print Sheet */
 @media print {
   html, body { background: #fff; color: #000; }

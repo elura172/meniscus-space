@@ -208,3 +208,36 @@ test('7977cb45: parseWorkHash, project preview assets, capability filters, copy-
   assert.match(appJs, /navigator\.clipboard/);
 });
 
+test('seven-field brief draft persistence with legacy fallback and collapsible Engagement Policies & FAQ', () => {
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
+
+  // 1. Seven-field JSON draft save/restore helpers under meniscus.dev.brief
+  assert.match(appJs, /const DEV_BRIEF_DRAFT_KEY = 'meniscus\.dev\.brief'/);
+  assert.match(appJs, /function saveBriefDraft\(\)/);
+  assert.match(appJs, /function restoreBriefDraft\(\)/);
+  const saveFnMatch = /function saveBriefDraft\(\) \{[\s\S]*?\n\}/.exec(appJs);
+  assert.ok(saveFnMatch, 'Expected saveBriefDraft helper in meniscus-dev/app.js');
+  for (const field of ['name:', 'email:', 'scopes:', 'budget:', 'timeline:', 'referenceUrl:', 'message:']) {
+    assert.ok(saveFnMatch[0].includes(field), `Expected saveBriefDraft to persist ${field}`);
+  }
+  assert.match(saveFnMatch[0], /JSON\.stringify\(draft\)/);
+  assert.match(saveFnMatch[0], /sessionStorage\.removeItem\(DEV_BRIEF_DRAFT_KEY\)/);
+
+  // Legacy plain-text fallback in restoreBriefDraft
+  const restoreFnMatch = /function restoreBriefDraft\(\) \{[\s\S]*?\n\}/.exec(appJs);
+  assert.ok(restoreFnMatch, 'Expected restoreBriefDraft helper in meniscus-dev/app.js');
+  assert.match(restoreFnMatch[0], /JSON\.parse\(raw\)/);
+  assert.match(restoreFnMatch[0], /if \(!draft\)[\s\S]*?noteField\.value = raw/);
+
+  // 2. Engagement Policies & FAQ ledger item with native <details>/<summary>
+  const faqMatch = /id="inquire-faq-ledger-item"[\s\S]*?<\/article>/.exec(html);
+  assert.ok(faqMatch, 'Expected #inquire-faq-ledger-item in meniscus-dev/index.html');
+  assert.match(faqMatch[0], /<details\b[^>]*>[\s\S]*?<summary>/);
+  assert.match(faqMatch[0], /milestone/i);
+  assert.match(faqMatch[0], /payment/i);
+  assert.match(faqMatch[0], /intellectual property|IP/i);
+  assert.match(faqMatch[0], /turnaround/i);
+});
+
+
