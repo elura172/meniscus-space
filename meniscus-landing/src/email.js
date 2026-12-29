@@ -1,6 +1,6 @@
 import { PRACTICE_CONFIG, getSessionPrep } from '../practice.config.js';
 import { buildBookingIcs, utf8ToBase64 } from './ics.js';
-import { formatReadableDateTime } from './time.js';
+import { formatReadableDateTime, isValidTimeZone } from './time.js';
 import { signPractitionerActionToken } from './crypto.js';
 
 function escapeHtml(str) {
@@ -440,6 +440,138 @@ export async function sendBookingNotifications({
   return {
     status: clientDelivered && pracDelivered ? `sent:${provider}` : provider === 'sandbox_log' ? 'sandbox_simulated' : 'partial_or_failed',
     artifact
+  };
+}
+
+/**
+ * Send a client-only pre-session reminder email (24h or 1h before start_utc)
+ * for a confirmed booking. Never sends for unconfirmed or cancelled bookings,
+ * and never reconstructs raw manage tokens.
+ */
+export async function sendBookingReminderEmail({ env, booking, stage = '24h', siteOrigin = '' }) {
+  if (!booking || booking.status !== 'confirmed') {
+    return { skipped: true, reason: 'not_confirmed', delivered: false, provider: 'skipped' };
+  }
+  if (stage !== '24h' && stage !== '1h') {
+    throw new Error(`Unsupported reminder stage: ${stage}`);
+  }
+
+  const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
+  const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
+  const resolvedSiteOrigin = String(siteOrigin || env?.PUBLIC_SITE_URL || 'https://air.meniscus.space')
+    .trim()
+    .replace(/\/+$/, '');
+  const setting = resolvePrivateSettingDetails(env, booking.mode);
+  const prep = getSessionPrep(booking.session_id);
+
+  const practiceTz = PRACTICE_CONFIG.timezone;
+  const clientTz = isValidTimeZone(booking.client_timezone) ? booking.client_timezone : practiceTz;
+  const timeInClientTz = formatReadableDateTime(booking.start_utc, clientTz);
+  const timeInPracticeTz = formatReadableDateTime(booking.start_utc, practiceTz);
+  const rescheduleHours = PRACTICE_CONFIG.schedule.rescheduleWindowHours;
+
+  const is24h = stage === '24h';
+  const heading = is24h
+    ? 'Session reminder · Tomorrow'
+    : 'Session reminder · Starting in 1 hour';
+  const leadCopy = is24h
+    ? `A gentle reminder that your ${booking.session_title} session is coming up in about 24 hours.`
+    : `Your ${booking.session_title} session begins in about 1 hour. Your private coordinates and preparation notes are below.`;
+  const subject = sanitizeHeaderText(
+    is24h
+      ? `Reminder (24h): ${booking.session_title} tomorrow (${booking.reference_code})`
+      : `Reminder (1h): ${booking.session_title} starting soon (${booking.reference_code})`
+  );
+
+  const policyNoteText = is24h
+    ? `Reschedule policy: Self-serve rescheduling is open up to ${rescheduleHours} hours before our start time. To adjust your session, use the manage link in your confirmation email, visit ${resolvedSiteOrigin}/#booking, or reply directly to ${organizerEmail}.`
+    : `Need to reach out before we begin? Reply directly to ${organizerEmail} or reference your original confirmation email (${resolvedSiteOrigin}).`;
+
+  const prepChecklistText = `${prep.title}\n${prep.body}\n${(prep.checklist || []).map(item => `- ${item}`).join('\n')}`;
+
+  const textLines = [
+    `${PRACTICE_CONFIG.practiceName} · ${heading}`,
+    '',
+    leadCopy,
+    '',
+    `Session: ${booking.session_title} (${booking.duration_minutes} min)`,
+    `Reference: ${booking.reference_code}`,
+    `When (${clientTz}): ${timeInClientTz}`,
+    `Practice time (${practiceTz}): ${timeInPracticeTz}`,
+    `Setting: ${setting.heading}`,
+    `Location / Room: ${setting.locationLine}`,
+    '',
+    setting.arrivalNote,
+    '',
+    prepChecklistText,
+    '',
+    policyNoteText
+  ];
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; color: #19242e; line-height: 1.62; max-width: 540px; padding: 20px 4px;">
+      <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #546370; margin: 0 0 8px 0;">
+        ${escapeHtml(PRACTICE_CONFIG.practiceName)} · ${escapeHtml(booking.reference_code)}
+      </p>
+      <h1 style="font-size: 22px; font-weight: 400; margin: 0 0 12px 0; color: #19242e;">
+        ${escapeHtml(heading)}
+      </h1>
+      <p style="font-size: 14px; color: #2f3e4b; margin: 0 0 16px 0;">
+        ${escapeHtml(leadCopy)}
+      </p>
+      <table style="width: 100%; border-collapse: collapse; border-top: 1px solid #d9e1e8; border-bottom: 1px solid #d9e1e8; margin-bottom: 18px; font-size: 14px;">
+        <tr>
+          <td style="padding: 9px 0; color: #546370; width: 120px;">Session</td>
+          <td style="padding: 9px 0; color: #19242e;">${escapeHtml(booking.session_title)} · ${booking.duration_minutes} min</td>
+        </tr>
+        <tr style="border-top: 1px solid #edf2f6;">
+          <td style="padding: 9px 0; color: #546370;">When</td>
+          <td style="padding: 9px 0; color: #19242e;">
+            ${escapeHtml(timeInClientTz)}
+            <br><span style="font-size: 12px; color: #546370;">Practice time (${escapeHtml(practiceTz)}): ${escapeHtml(timeInPracticeTz)}</span>
+          </td>
+        </tr>
+        <tr style="border-top: 1px solid #edf2f6;">
+          <td style="padding: 9px 0; color: #546370;">${escapeHtml(setting.heading)}</td>
+          <td style="padding: 9px 0; color: #19242e; word-break: break-word;">${escapeHtml(setting.locationLine)}</td>
+        </tr>
+      </table>
+      <p style="font-size: 14px; color: #2f3e4b; margin: 0 0 16px 0;">
+        ${escapeHtml(setting.arrivalNote)}
+      </p>
+      <div style="border-top: 1px solid #d9e1e8; margin: 16px 0; padding-top: 14px;">
+        <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: #216e9c; margin: 0 0 6px 0;">
+          ${escapeHtml(prep.title)}
+        </p>
+        <p style="font-size: 13px; color: #2f3e4b; margin: 0 0 8px 0;">${escapeHtml(prep.body)}</p>
+        <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #2f3e4b;">
+          ${(prep.checklist || []).map(item => `<li style="margin: 0 0 4px 0;">${escapeHtml(item)}</li>`).join('')}
+        </ul>
+      </div>
+      <p style="font-size: 13px; color: #2f3e4b; border-top: 1px solid #d9e1e8; padding-top: 14px; margin: 16px 0 0 0;">
+        ${
+          is24h
+            ? `Self-serve rescheduling is open up to ${rescheduleHours} hours before our start time. To adjust your booking, use the manage link in your original confirmation email, visit <a href="${escapeHtml(resolvedSiteOrigin)}/#booking" style="color: #216e9c; text-decoration: underline;">${escapeHtml(resolvedSiteOrigin)}</a>, or reply to ${escapeHtml(organizerEmail)}.`
+            : `If anything urgent comes up before we start, reply to ${escapeHtml(organizerEmail)} or refer to your confirmation email from <a href="${escapeHtml(resolvedSiteOrigin)}" style="color: #216e9c; text-decoration: underline;">${escapeHtml(resolvedSiteOrigin)}</a>.`
+        }
+      </p>
+    </div>
+  `.trim();
+
+  const result = await dispatchSingleEmail(env, {
+    to: booking.client_email,
+    fromName: organizerName,
+    replyTo: organizerEmail,
+    subject,
+    text: textLines.join('\n'),
+    html,
+    attachments: []
+  });
+
+  return {
+    skipped: false,
+    stage,
+    ...result
   };
 }
 
