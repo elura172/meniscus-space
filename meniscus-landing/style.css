@@ -2315,6 +2315,18 @@ body.is-tension-hold .water-hold-cue::before {
   margin-bottom: var(--space-md);
 }
 
+.stripe-fallback-banner {
+  border-top: 1px solid var(--cerulean);
+  border-bottom: 1px solid var(--hairline);
+  padding: var(--space-sm) 0;
+  margin-bottom: var(--space-md);
+}
+
+.stripe-fallback-actions {
+  margin-top: var(--space-xs);
+  flex-wrap: wrap;
+}
+
 .sandbox-kicker,
 .confirmed-kicker {
   font-family: var(--mono);

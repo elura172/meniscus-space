@@ -1652,3 +1652,453 @@ test('index.html exposes explicit Matrix labels, visible required/min-length ins
   assert.ok(timerStatusTag, 'Expected #nejang-timer-status element');
   assert.equal(/aria-live/.test(timerStatusTag[0]), false);
 });
+
+test('Stripe webhook payment_intent.payment_failed preserves pending_payment hold so subsequent retry succeeds; payment_intent.canceled still cancels', async () => {
+  const sentEmails = [];
+  const webhookSecret = 'whsec_test_failed_then_succeeded';
+  const env = makeTestEnv({
+    STRIPE_SECRET_KEY: 'sk_test_fake_key',
+    STRIPE_PUBLISHABLE_KEY: 'pk_test_fake_key',
+    STRIPE_WEBHOOK_SECRET: webhookSecret,
+    EMAIL_PROVIDER: 'cloudflare',
+    EMAIL_FROM: 'bookings@meniscus.space',
+    EMAIL: {
+      async send(msg) {
+        sentEmails.push(msg);
+        return { messageId: `msg_${sentEmails.length}` };
+      }
+    }
+  });
+
+  let piCounter = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).endsWith('/v1/payment_intents') && opts?.method === 'POST') {
+      piCounter += 1;
+      return new Response(
+        JSON.stringify({ id: `pi_retry_${piCounter}`, client_secret: `pi_retry_${piCounter}_secret` }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected fetch URL in payment_failed test: ${url}`);
+  };
+
+  try {
+    // 1. Create a Stripe hold
+    const startUtc1 = await getOpenSlotForMode(env, 'online', 0);
+    const intentRes1 = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.70' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: startUtc1,
+          clientName: 'Dawa Cho',
+          clientEmail: 'dawa@example.com',
+          intakeIntention: 'Breathwork after card decline retry.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentRes1.status, 201);
+    const hold1 = await intentRes1.json();
+
+    const beforeRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(hold1.bookingId)
+      .first();
+    assert.equal(beforeRow.status, 'pending_payment');
+    assert.ok(beforeRow.hold_expires_at);
+
+    // 2. Deliver signed payment_intent.payment_failed -> hold must remain pending_payment with hold_expires_at intact
+    const failedPayload = JSON.stringify({
+      type: 'payment_intent.payment_failed',
+      data: {
+        object: {
+          id: hold1.paymentIntentId,
+          status: 'requires_payment_method',
+          metadata: { booking_id: hold1.bookingId }
+        }
+      }
+    });
+    const failedRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/webhooks/stripe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': await signStripeWebhook(failedPayload, webhookSecret)
+        },
+        body: failedPayload
+      }),
+      env
+    );
+    assert.equal(failedRes.status, 200);
+    assert.equal((await failedRes.json()).received, true);
+
+    const afterFailRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(hold1.bookingId)
+      .first();
+    assert.equal(afterFailRow.status, 'pending_payment');
+    assert.equal(afterFailRow.hold_expires_at, beforeRow.hold_expires_at);
+
+    // 3. Deliver subsequent signed payment_intent.succeeded -> transitions to confirmed and sends emails once
+    const succeededPayload = JSON.stringify({
+      type: 'payment_intent.succeeded',
+      data: {
+        object: {
+          id: hold1.paymentIntentId,
+          status: 'succeeded',
+          metadata: { booking_id: hold1.bookingId }
+        }
+      }
+    });
+    const succeededRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/webhooks/stripe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': await signStripeWebhook(succeededPayload, webhookSecret)
+        },
+        body: succeededPayload
+      }),
+      env
+    );
+    assert.equal(succeededRes.status, 200);
+
+    // Duplicate delivery remains idempotent (no duplicate confirmation emails)
+    const dupSucceededRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/webhooks/stripe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': await signStripeWebhook(succeededPayload, webhookSecret)
+        },
+        body: succeededPayload
+      }),
+      env
+    );
+    assert.equal(dupSucceededRes.status, 200);
+
+    const afterSuccessRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(hold1.bookingId)
+      .first();
+    assert.equal(afterSuccessRow.status, 'confirmed');
+    assert.equal(afterSuccessRow.hold_expires_at, null);
+    assert.equal(sentEmails.filter(m => m.to === 'dawa@example.com').length, 1);
+
+    // 4. Separate booking: signed payment_intent.canceled still cancels pending_payment and clears hold_expires_at
+    const startUtc2 = await getOpenSlotForMode(env, 'online', 1);
+    const intentRes2 = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.71' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: startUtc2,
+          clientName: 'Pema Lake',
+          clientEmail: 'pema@example.com',
+          intakeIntention: 'Cancelled payment intent test.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentRes2.status, 201);
+    const hold2 = await intentRes2.json();
+
+    const canceledPayload = JSON.stringify({
+      type: 'payment_intent.canceled',
+      data: {
+        object: {
+          id: hold2.paymentIntentId,
+          status: 'canceled',
+          metadata: { booking_id: hold2.bookingId }
+        }
+      }
+    });
+    const canceledRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/webhooks/stripe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': await signStripeWebhook(canceledPayload, webhookSecret)
+        },
+        body: canceledPayload
+      }),
+      env
+    );
+    assert.equal(canceledRes.status, 200);
+
+    const afterCancelRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(hold2.bookingId)
+      .first();
+    assert.equal(afterCancelRow.status, 'cancelled');
+    assert.equal(afterCancelRow.hold_expires_at, null);
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
+});
+
+test('Expired-then-cancelled Stripe hold recovers via POST /api/bookings/confirm and webhook when slot is open, and protects against overlap', async () => {
+  const sentEmails = [];
+  const webhookSecret = 'whsec_test_expired_recovery';
+  const env = makeTestEnv({
+    STRIPE_SECRET_KEY: 'sk_test_fake_key',
+    STRIPE_PUBLISHABLE_KEY: 'pk_test_fake_key',
+    STRIPE_WEBHOOK_SECRET: webhookSecret,
+    EMAIL_PROVIDER: 'cloudflare',
+    EMAIL_FROM: 'bookings@meniscus.space',
+    EMAIL: {
+      async send(msg) {
+        sentEmails.push(msg);
+        return { messageId: `msg_${sentEmails.length}` };
+      }
+    }
+  });
+
+  let piCounter = 0;
+  const piStatuses = new Map();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    const urlStr = String(url);
+    if (urlStr.endsWith('/v1/payment_intents') && opts?.method === 'POST') {
+      piCounter += 1;
+      const id = `pi_recover_${piCounter}`;
+      piStatuses.set(id, 'succeeded');
+      return new Response(
+        JSON.stringify({ id, client_secret: `${id}_secret` }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    const getMatch = /\/v1\/payment_intents\/([^/?]+)$/.exec(urlStr);
+    if (getMatch && (!opts?.method || opts.method === 'GET')) {
+      const id = getMatch[1];
+      return new Response(
+        JSON.stringify({ id, status: piStatuses.get(id) || 'requires_payment_method' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    throw new Error(`Unexpected fetch URL in recovery test: ${urlStr}`);
+  };
+
+  try {
+    // Case A: Expired-then-cancelled hold recovers via POST /api/bookings/confirm when slot is still open
+    const slotA = await getOpenSlotForMode(env, 'online', 0);
+    const intentA = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.72' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: slotA,
+          clientName: 'Sora Wind',
+          clientEmail: 'sora-recover@example.com',
+          intakeIntention: '3DS completed right after hold expired.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentA.status, 201);
+    const holdA = await intentA.json();
+
+    await env.DB.prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`)
+      .bind(holdA.bookingId)
+      .run();
+
+    const confirmA = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.72' },
+        body: JSON.stringify({
+          bookingId: holdA.bookingId,
+          paymentIntentId: holdA.paymentIntentId,
+          manageToken: holdA.manageToken,
+          paymentMethod: 'stripe'
+        })
+      }),
+      env
+    );
+    assert.equal(confirmA.status, 200);
+    const dataA = await confirmA.json();
+    assert.equal(dataA.booking.status, 'confirmed');
+    assert.equal(sentEmails.filter(m => m.to === 'sora-recover@example.com').length, 1);
+
+    // Case B: Expired-then-cancelled hold recovers via payment_intent.succeeded webhook when slot is open
+    const slotB = await getOpenSlotForMode(env, 'online', 1);
+    const intentB = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.73' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: slotB,
+          clientName: 'Kora Mist',
+          clientEmail: 'kora-recover@example.com',
+          intakeIntention: 'Webhook reconciliation after expiry.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentB.status, 201);
+    const holdB = await intentB.json();
+
+    await env.DB.prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`)
+      .bind(holdB.bookingId)
+      .run();
+
+    const webhookBPayload = JSON.stringify({
+      type: 'payment_intent.succeeded',
+      data: {
+        object: {
+          id: holdB.paymentIntentId,
+          status: 'succeeded',
+          metadata: { booking_id: holdB.bookingId }
+        }
+      }
+    });
+    const webhookBRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/webhooks/stripe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': await signStripeWebhook(webhookBPayload, webhookSecret)
+        },
+        body: webhookBPayload
+      }),
+      env
+    );
+    assert.equal(webhookBRes.status, 200);
+
+    const rowB = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+      .bind(holdB.bookingId)
+      .first();
+    assert.equal(rowB.status, 'confirmed');
+    assert.equal(rowB.hold_expires_at, null);
+    assert.equal(sentEmails.filter(m => m.to === 'kora-recover@example.com').length, 1);
+
+    // Case C: Slot-overlap protection when another client claimed the slot after expiry
+    const slotC = await getOpenSlotForMode(env, 'online', 2);
+    const intentC1 = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.74' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: slotC,
+          clientName: 'First Client',
+          clientEmail: 'first-overlap@example.com',
+          intakeIntention: 'Original hold that expired.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentC1.status, 201);
+    const holdC1 = await intentC1.json();
+
+    // Expire and cancel First Client's hold so Second Client can book the exact same slot
+    await env.DB.prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`)
+      .bind(holdC1.bookingId)
+      .run();
+
+    const intentC2 = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/intent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.75' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          startUtc: slotC,
+          clientName: 'Second Client',
+          clientEmail: 'second-overlap@example.com',
+          intakeIntention: 'Claimed the open slot.',
+          clientTimezone: 'America/Toronto',
+          agreedPolicy: true
+        })
+      }),
+      env
+    );
+    assert.equal(intentC2.status, 201);
+    const holdC2 = await intentC2.json();
+
+    // Webhook for First Client must NOT confirm while Second Client holds/owns the slot
+    const webhookCPayload = JSON.stringify({
+      type: 'payment_intent.succeeded',
+      data: {
+        object: {
+          id: holdC1.paymentIntentId,
+          status: 'succeeded',
+          metadata: { booking_id: holdC1.bookingId }
+        }
+      }
+    });
+    const webhookCRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/webhooks/stripe', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': await signStripeWebhook(webhookCPayload, webhookSecret)
+        },
+        body: webhookCPayload
+      }),
+      env
+    );
+    assert.equal(webhookCRes.status, 200);
+    const rowC1AfterWebhook = await env.DB.prepare(`SELECT status FROM bookings WHERE id = ?1`)
+      .bind(holdC1.bookingId)
+      .first();
+    assert.equal(rowC1AfterWebhook.status, 'cancelled');
+
+    // POST /api/bookings/confirm for First Client returns distinct support-actionable 409 conflict
+    const confirmC1 = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/bookings/confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.74' },
+        body: JSON.stringify({
+          bookingId: holdC1.bookingId,
+          paymentIntentId: holdC1.paymentIntentId,
+          manageToken: holdC1.manageToken,
+          paymentMethod: 'stripe'
+        })
+      }),
+      env
+    );
+    assert.equal(confirmC1.status, 409);
+    const conflictData = await confirmC1.json();
+    assert.equal(conflictData.code, 'paid_slot_conflict');
+    assert.equal(conflictData.referenceCode, holdC1.referenceCode);
+    assert.match(conflictData.error, new RegExp(holdC1.referenceCode));
+    assert.match(conflictData.error, /priority rebook or refund/i);
+    assert.match(conflictData.error, /hello@meniscus\.space/i);
+
+    const rowC1Final = await env.DB.prepare(`SELECT status FROM bookings WHERE id = ?1`)
+      .bind(holdC1.bookingId)
+      .first();
+    assert.equal(rowC1Final.status, 'cancelled');
+    assert.equal(sentEmails.filter(m => m.to === 'first-overlap@example.com').length, 0);
+    assert.ok(holdC2.bookingId);
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
+});
+
+test('index.html exposes accessible Stripe load fallback banner with Retry and Interac fallback controls', () => {
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  assert.match(html, /<div[^>]+id="stripe-load-fallback"[^>]+role="status"[^>]+aria-live="polite"[^>]*>/);
+  assert.match(html, /<button[^>]+id="stripe-retry-btn"[^>]*>Retry card checkout<\/button>/);
+  assert.match(html, /<button[^>]+id="stripe-interac-fallback-btn"[^>]*>Continue with Interac e-Transfer request<\/button>/);
+});
