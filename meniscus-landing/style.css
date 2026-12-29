@@ -1139,6 +1139,7 @@ input[type="text"],
 input[type="email"],
 input[type="tel"],
 input[type="number"],
+input[type="password"],
 textarea {
   font: inherit;
   color: var(--ink);
@@ -2639,9 +2640,7 @@ body.is-tension-hold .water-hold-cue::before {
 }
 
 .waitlist-1to1-panel {
-  border-top: 1px solid var(--hairline-strong);
-  border-bottom: 1px solid var(--hairline);
-  padding: var(--space-md) 0 var(--space-sm) 0;
+  padding: var(--space-md);
   margin-bottom: var(--space-md);
 }
 
@@ -2661,10 +2660,7 @@ body.is-tension-hold .water-hold-cue::before {
 }
 
 .screening-fieldset {
-  border: 0;
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
-  padding: var(--space-sm) 0;
+  padding: var(--space-sm) var(--space-md);
   margin: var(--space-xs) 0 var(--space-sm) 0;
   display: flex;
   flex-direction: column;
@@ -2672,6 +2668,8 @@ body.is-tension-hold .water-hold-cue::before {
 }
 
 .screening-fieldset legend {
+  float: left;
+  width: 100%;
   padding: 0;
   margin-bottom: var(--space-2xs);
 }
@@ -2721,9 +2719,7 @@ body.is-tension-hold .water-hold-cue::before {
 }
 
 .session-prep-card {
-  border-top: 1px solid var(--hairline-strong);
-  border-bottom: 1px solid var(--hairline);
-  padding: var(--space-sm) 0;
+  padding: var(--space-sm) var(--space-md);
   margin: var(--space-sm) 0;
   display: flex;
   flex-direction: column;
@@ -2764,12 +2760,35 @@ body.is-tension-hold .water-hold-cue::before {
 }
 
 .prac-card {
-  border-top: 1px solid var(--hairline-strong);
-  border-bottom: 1px solid var(--hairline);
-  padding: var(--space-md) 0;
+  padding: var(--space-md);
   display: flex;
   flex-direction: column;
   gap: var(--space-xs);
+}
+
+.waitlist-1to1-panel,
+.screening-fieldset,
+.session-prep-card,
+.prac-card {
+  border-radius: 16px;
+  border: 1px solid var(--glass-rim-side);
+  border-top-color: var(--glass-rim-top);
+  border-left-color: var(--glass-rim-top);
+  background: var(--glass-fill-solid);
+  box-shadow: var(--glass-shadow);
+  animation: stageReveal 380ms var(--ease-water);
+  transition: opacity 180ms var(--ease-settle), transform 180ms var(--ease-settle);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  .waitlist-1to1-panel,
+  .screening-fieldset,
+  .session-prep-card,
+  .prac-card {
+    background: var(--glass-fill);
+    backdrop-filter: blur(12px) saturate(116%);
+    -webkit-backdrop-filter: blur(12px) saturate(116%);
+  }
 }
 
 .prac-toolbar {
@@ -3079,7 +3098,11 @@ body.is-tension-hold .water-hold-cue::before {
   .nejang-abode-detail,
   .stage-view,
   .surface-epigraph,
-  .breath-ring-live {
+  .breath-ring-live,
+  .waitlist-1to1-panel,
+  .screening-fieldset,
+  .session-prep-card,
+  .prac-card {
     transform: none !important;
   }
   a,
@@ -3100,7 +3123,11 @@ body.is-tension-hold .water-hold-cue::before {
   .timer-ring-progress,
   .stage-view,
   .surface-epigraph,
-  .water-hold-cue {
+  .water-hold-cue,
+  .waitlist-1to1-panel,
+  .screening-fieldset,
+  .session-prep-card,
+  .prac-card {
     transition-property: opacity, color, background-color, border-color, stroke, stroke-dashoffset !important;
     transition-duration: 180ms !important;
     transition-delay: 0ms !important;
@@ -3112,7 +3139,11 @@ body.is-tension-hold .water-hold-cue::before {
   .stage-view::before,
   .breath-readout,
   .breath-cycle,
-  .breath-studio-panel {
+  .breath-studio-panel,
+  .waitlist-1to1-panel,
+  .screening-fieldset,
+  .session-prep-card,
+  .prac-card {
     background: var(--glass-fill-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -3475,7 +3506,32 @@ number-flow {
   .stage-view::before,
   .breath-readout,
   .breath-cycle,
-  .breath-studio-panel {
+  .breath-studio-panel,
+  .waitlist-1to1-panel,
+  .screening-fieldset,
+  .session-prep-card,
+  .prac-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .waitlist-1to1-panel,
+  .screening-fieldset,
+  .session-prep-card,
+  .prac-card {
+    background: var(--glass-fill-solid);
+    border-color: var(--hairline-strong);
+  }
+}
+
+@media (forced-colors: active) {
+  .waitlist-1to1-panel,
+  .screening-fieldset,
+  .session-prep-card,
+  .prac-card {
+    background: Canvas;
+    color: CanvasText;
+    border: 1px solid ButtonBorder;
+    box-shadow: none;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }

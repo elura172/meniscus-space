@@ -3233,6 +3233,7 @@ function initBookingFlow(){
 
   waitlistCloseBtn?.addEventListener('click', () => {
     if(waitlistPanel) waitlistPanel.hidden = true;
+    openWaitlistBtn?.focus();
     dropFromElement(waitlistCloseBtn, 0.25);
   });
 
@@ -5344,17 +5345,48 @@ function initPractitionerQueue(){
     if(ok && secretInput) secretInput.value = '';
   });
 
-  document.querySelectorAll('#prac-status-tabs [data-prac-tab]').forEach(tab => {
-    tab.addEventListener('click', () => {
-      activeTab = tab.dataset.pracTab || 'pending_approval';
-      document.querySelectorAll('#prac-status-tabs [data-prac-tab]').forEach(t => {
-        const active = t === tab;
-        t.classList.toggle('is-selected', active);
-        t.setAttribute('aria-selected', active ? 'true' : 'false');
-      });
-      renderQueueList();
+  const pracTabsEl = document.querySelector('#prac-status-tabs');
+  const pracTabs = pracTabsEl ? [...pracTabsEl.querySelectorAll('[role="tab"][data-prac-tab]')] : [];
+
+  function syncPracTabs(selectedTab){
+    pracTabs.forEach(t => {
+      const active = t === selectedTab;
+      t.classList.toggle('is-selected', active);
+      t.setAttribute('aria-selected', active ? 'true' : 'false');
+      t.tabIndex = active ? 0 : -1;
     });
-  });
+  }
+
+  function selectPracTab(tab, { focus = false } = {}){
+    if(!tab) return;
+    activeTab = tab.dataset.pracTab || 'pending_approval';
+    syncPracTabs(tab);
+    if(focus) tab.focus();
+    renderQueueList();
+  }
+
+  if(pracTabs.length > 0){
+    const initialTab = pracTabs.find(t => t.getAttribute('aria-selected') === 'true' || t.classList.contains('is-selected')) || pracTabs[0];
+    syncPracTabs(initialTab);
+
+    pracTabs.forEach(tab => {
+      tab.addEventListener('click', () => selectPracTab(tab));
+    });
+
+    pracTabsEl.addEventListener('keydown', event => {
+      const target = event.target?.closest('[role="tab"][data-prac-tab]');
+      const idx = pracTabs.indexOf(target);
+      if(idx === -1) return;
+      let next = -1;
+      if(event.key === 'ArrowRight') next = (idx + 1) % pracTabs.length;
+      else if(event.key === 'ArrowLeft') next = (idx - 1 + pracTabs.length) % pracTabs.length;
+      else if(event.key === 'Home') next = 0;
+      else if(event.key === 'End') next = pracTabs.length - 1;
+      if(next === -1) return;
+      event.preventDefault();
+      selectPracTab(pracTabs[next], { focus: true });
+    });
+  }
 
   refreshBtn?.addEventListener('click', () => loadPractitionerQueue());
   lockBtn?.addEventListener('click', () => lockPractitionerQueue());
