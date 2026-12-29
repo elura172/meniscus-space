@@ -1,4 +1,9 @@
 import { fragment } from './meniscus-shader.js';
+import {
+  initTransitionVeil,
+  navigateWithVeil,
+  dissolveEntryVeil
+} from '../packages/meniscus-surface/transition-veil.js';
 
 // Forward any legacy meniscus.space booking/manage hash routes cleanly to air.meniscus.space
 const LEGACY_AIR_HASHES = new Set(['manage', 'booking', 'sessions', 'practice', 'sanctuary']);
@@ -667,16 +672,46 @@ window.addEventListener('keydown', e => {
   if (e.isComposing) return;
   if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
   if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
+  const currentPolarity = document.documentElement.dataset.polarity === 'dev' ? 'dev' : 'air';
   if (e.code === 'KeyA') {
     e.preventDefault();
     document.querySelector('.shortcut-hint [data-key="a"]')?.classList.add('is-pressed');
-    window.location.href = 'https://air.meniscus.space';
+    navigateWithVeil('https://air.meniscus.space', {
+      targetSite: 'air',
+      targetPolarity: 'air',
+      fromPolarity: currentPolarity
+    });
   } else if (e.code === 'KeyD') {
     e.preventDefault();
     document.querySelector('.shortcut-hint [data-key="d"]')?.classList.add('is-pressed');
-    window.location.href = 'https://dev.meniscus.space';
+    navigateWithVeil('https://dev.meniscus.space', {
+      targetSite: 'dev',
+      targetPolarity: 'dev',
+      fromPolarity: currentPolarity
+    });
   }
 });
+
+const { handoff } = initTransitionVeil({
+  site: 'home',
+  getPolarity: () => (document.documentElement.dataset.polarity === 'dev' ? 'dev' : 'air')
+});
+
+if (handoff.from === 'dev') {
+  lockedPolarity = 'dev';
+  currentOptics = [...WING_OPTICS.dev];
+  targetOptics = [...WING_OPTICS.dev];
+  currentEclipse = 1;
+  targetEclipse = 1;
+  syncPolarityDom(true);
+} else if (handoff.from === 'air') {
+  lockedPolarity = 'air';
+  currentOptics = [...WING_OPTICS.air];
+  targetOptics = [...WING_OPTICS.air];
+  currentEclipse = 0;
+  targetEclipse = 0;
+  syncPolarityDom(false);
+}
 
 try {
   setup();
@@ -684,4 +719,6 @@ try {
   sync();
 } catch {
   if (canvas) canvas.hidden = true;
+} finally {
+  dissolveEntryVeil();
 }

@@ -1,5 +1,6 @@
 import 'number-flow';
 import { fragment } from './meniscus-shader.js';
+import { initTransitionVeil, dissolveEntryVeil } from '../packages/meniscus-surface/transition-veil.js';
 
 function updateNumberFlow(el, numValue, { prefix = '', suffix = '', format = undefined, digits = undefined } = {}) {
   if (!el) return;
@@ -5376,7 +5377,12 @@ function initPractitionerQueue(){
 
 initPractitionerQueue();
 
-try { setup(); } catch(error) { console.error('Meniscus renderer:', error); canvas.hidden = true; }
+initTransitionVeil({
+  site: 'air',
+  getPolarity: () => 'air'
+});
+
+try { setup(); } catch(error) { console.error('Meniscus renderer:', error); canvas.hidden = true; } finally { dissolveEntryVeil(); }
 window.addEventListener('popstate', syncHash);
 window.addEventListener('hashchange', syncHash);
 syncHash();

@@ -258,10 +258,14 @@ function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData 
   windowObj.self = windowObj;
   windowObj.globalThis = windowObj;
 
-  // Strip the two browser ESM imports at the top of app.js so we can execute it in vm
+  // Strip the browser ESM imports at the top of app.js so we can execute it in vm
   const runnableSource = appJsSource
     .replace(/^import\s+['"]number-flow['"];?\s*$/m, '')
-    .replace(/^import\s+\{\s*fragment\s*\}\s+from\s+['"]\.\/meniscus-shader\.js['"];?\s*$/m, 'const fragment = "";');
+    .replace(/^import\s+\{\s*fragment\s*\}\s+from\s+['"]\.\/meniscus-shader\.js['"];?\s*$/m, 'const fragment = "";')
+    .replace(
+      /^import\s+\{\s*initTransitionVeil,\s*dissolveEntryVeil\s*\}\s+from\s+['"]\.\.\/packages\/meniscus-surface\/transition-veil\.js['"];?\s*$/m,
+      'const initTransitionVeil = () => ({ handoff: { from: null }, destroy() {} }); const dissolveEntryVeil = () => {};'
+    );
 
   const context = vm.createContext(windowObj);
   vm.runInContext(runnableSource, context, { filename: 'meniscus-landing/app.js' });

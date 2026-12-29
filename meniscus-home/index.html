@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-surface-site="home">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -29,6 +29,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500&family=Martian+Mono:wght@400&display=swap" rel="stylesheet">
 <link rel="modulepreload" href="meniscus-shader.js">
+<script src="/_surface/transition-boot.js"></script>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
@@ -49,12 +50,12 @@
         <p class="practice-sub">Independent practice · Breath, movement &amp; web engineering</p>
       </div>
       <div class="masthead-controls">
-        <div class="polarity-toggle" id="polarity-toggle" role="group" aria-label="Surface polarity">
-          <button type="button" class="polarity-pill is-selected" data-polarity-set="air" aria-pressed="true">
+        <div class="polarity-toggle" id="polarity-toggle" role="group" aria-label="Surface polarity" data-surface-glass="control" data-surface-motion>
+          <button type="button" class="polarity-pill is-selected" data-polarity-set="air" aria-pressed="true" data-surface-motion data-touch-target>
             <span class="polarity-dot polarity-air" aria-hidden="true"></span>
             <span>Daylight</span>
           </button>
-          <button type="button" class="polarity-pill" data-polarity-set="dev" aria-pressed="false">
+          <button type="button" class="polarity-pill" data-polarity-set="dev" aria-pressed="false" data-surface-motion data-touch-target>
             <span class="polarity-dot polarity-dev" aria-hidden="true"></span>
             <span>Obsidian</span>
           </button>
@@ -90,7 +91,7 @@
       </aside>
     </div>
 
-    <section class="portal-stage" id="portal-stage" tabindex="-1" aria-label="Meniscus doorways">
+    <section class="portal-stage" id="portal-stage" tabindex="-1" aria-label="Meniscus doorways" data-surface-glass="pseudo" data-surface-motion>
       <p class="portal-kicker">00 / Threshold</p>
       <h2 class="portal-statement">Two surfaces, one practice.</h2>
       <p class="portal-sub">
@@ -99,7 +100,7 @@
 
       <ul class="doorway-ledger" id="doorway-ledger">
         <li>
-          <a class="doorway-row" href="https://air.meniscus.space" data-wing="air">
+          <a class="doorway-row" href="https://air.meniscus.space" data-wing="air" data-surface-motion>
             <span class="doorway-idx">01</span>
             <span class="doorway-title">
               <span class="doorway-name"><span class="polarity-dot polarity-air" aria-hidden="true"></span>Meniscus / air</span>
@@ -113,7 +114,7 @@
         </li>
 
         <li>
-          <a class="doorway-row" href="https://dev.meniscus.space" data-wing="dev">
+          <a class="doorway-row" href="https://dev.meniscus.space" data-wing="dev" data-surface-motion>
             <span class="doorway-idx">02</span>
             <span class="doorway-title">
               <span class="doorway-name"><span class="polarity-dot polarity-dev" aria-hidden="true"></span>Meniscus / dev</span>
@@ -128,8 +129,8 @@
       </ul>
 
       <div class="portal-footline">
-        <a class="text-link" href="mailto:hello@meniscus.space">hello@meniscus.space</a>
-        <button type="button" class="note-action" id="copy-email-btn">Copy</button>
+        <a class="text-link" href="mailto:hello@meniscus.space" data-touch-target>hello@meniscus.space</a>
+        <button type="button" class="note-action" id="copy-email-btn" data-touch-target>Copy</button>
         <span class="sr-only" id="copy-email-status" role="status" aria-live="polite"></span>
       </div>
     </section>

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { handleApiRequest } from './src/router.js';
 
 const safeRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
+const surfaceRoot = path.resolve(safeRoot, '..', 'packages', 'meniscus-surface');
 
 function loadDotDevVars() {
   const varsPath = path.join(safeRoot, '.dev.vars');
@@ -33,6 +34,12 @@ const ALLOWED_PUBLIC_FILES = new Set([
   'studio.config.js',
   'surface.svg',
   'masthead-mark.svg'
+]);
+
+const ALLOWED_SURFACE_FILES = new Set([
+  'surface.css',
+  'transition-veil.js',
+  'transition-boot.js'
 ]);
 
 const types = {
@@ -138,14 +145,22 @@ http.createServer(async (req, res) => {
     }
 
     const relPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filename = path.resolve(safeRoot, '.' + relPath);
-    const relative = path.relative(safeRoot, filename);
+    let filename = path.resolve(safeRoot, '.' + relPath);
+    let relative = path.relative(safeRoot, filename);
+    let allowed =
+      !relative.startsWith('..') && !path.isAbsolute(relative) && ALLOWED_PUBLIC_FILES.has(relative);
 
-    if (
-      relative.startsWith('..') ||
-      path.isAbsolute(relative) ||
-      !ALLOWED_PUBLIC_FILES.has(relative)
-    ) {
+    if (!allowed && (relPath.startsWith('/_surface/') || relPath.startsWith('/packages/meniscus-surface/'))) {
+      const surfaceRel = relPath.startsWith('/_surface/')
+        ? relPath.slice('/_surface/'.length)
+        : relPath.slice('/packages/meniscus-surface/'.length);
+      filename = path.resolve(surfaceRoot, surfaceRel);
+      relative = path.relative(surfaceRoot, filename);
+      allowed =
+        !relative.startsWith('..') && !path.isAbsolute(relative) && ALLOWED_SURFACE_FILES.has(relative);
+    }
+
+    if (!allowed) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
       return;
     }
