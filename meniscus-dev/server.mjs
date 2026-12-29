@@ -4,8 +4,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { handleApiRequest } from './src/router.js';
+import { STUDIO_CONFIG } from './studio.config.js';
 
 const safeRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
+const safePublicRoot = path.resolve(safeRoot, 'public');
 
 function loadDotDevVars() {
   const varsPath = path.join(safeRoot, '.dev.vars');
@@ -34,6 +36,12 @@ const ALLOWED_PUBLIC_FILES = new Set([
   'surface.svg',
   'masthead-mark.svg'
 ]);
+
+const ALLOWED_WORK_ASSETS = new Set(
+  (STUDIO_CONFIG.projects || [])
+    .map(p => String(p.previewSrc || '').replace(/^\/+/, ''))
+    .filter(p => /^work\/[a-z0-9-]+\.svg$/.test(p))
+);
 
 const types = {
   '.html': 'text/html; charset=utf-8',
@@ -123,44 +131,71 @@ async function bridgeApiRequest(req, res) {
   res.end(req.method === 'HEAD' ? undefined : Buffer.from(arrayBuf));
 }
 
-http.createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url || '/', 'http://localhost');
+export function createDevServer() {
+  return http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', 'http://localhost');
 
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-      await bridgeApiRequest(req, res);
-      return;
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+        await bridgeApiRequest(req, res);
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+        return;
+      }
+
+      const rawPathname = url.pathname === '/' ? '/index.html' : url.pathname;
+      if (/%2f|%5c/i.test(rawPathname) || rawPathname.includes('..')) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+        return;
+      }
+
+      let relPath;
+      try {
+        relPath = decodeURIComponent(rawPathname);
+      } catch {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+        return;
+      }
+
+      if (relPath.includes('..') || relPath.includes('\\')) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+        return;
+      }
+
+      const isWorkAsset = relPath.startsWith('/work/');
+      const baseRoot = isWorkAsset ? safePublicRoot : safeRoot;
+      const allowlist = isWorkAsset ? ALLOWED_WORK_ASSETS : ALLOWED_PUBLIC_FILES;
+      const filename = path.resolve(baseRoot, '.' + relPath);
+      const relative = path.relative(baseRoot, filename).split(path.sep).join('/');
+
+      if (
+        relative.startsWith('..') ||
+        path.isAbsolute(relative) ||
+        !allowlist.has(relative)
+      ) {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+        return;
+      }
+
+      const data = await readFile(filename);
+      res.writeHead(200, {
+        'Content-Type': types[path.extname(filename)] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      res.end(req.method === 'HEAD' ? undefined : data);
+    } catch (err) {
+      console.error('Server error:', err);
+      res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Internal error');
     }
+  });
+}
 
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { Allow: 'GET, HEAD' }).end();
-      return;
-    }
-
-    const relPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filename = path.resolve(safeRoot, '.' + relPath);
-    const relative = path.relative(safeRoot, filename);
-
-    if (
-      relative.startsWith('..') ||
-      path.isAbsolute(relative) ||
-      !ALLOWED_PUBLIC_FILES.has(relative)
-    ) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
-      return;
-    }
-
-    const data = await readFile(filename);
-    res.writeHead(200, {
-      'Content-Type': types[path.extname(filename)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    res.end(req.method === 'HEAD' ? undefined : data);
-  } catch (err) {
-    console.error('Server error:', err);
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Internal error');
-  }
-}).listen(port, '127.0.0.1', () => {
-  console.log(`Meniscus Dev studio server: http://localhost:${port}`);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  createDevServer().listen(port, '127.0.0.1', () => {
+    console.log(`Meniscus Dev studio server: http://localhost:${port}`);
+  });
+}

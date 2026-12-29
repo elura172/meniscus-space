@@ -637,17 +637,59 @@ function applyWorkScopeFilter(scope, { syncUrl = false } = {}) {
 
   const items = [...document.querySelectorAll('#work-projects-ledger .ledger-item')];
   let visibleCount = 0;
+  let collapsedActive = false;
+  let focusWasInHiddenRow = false;
+  let firstVisibleItem = null;
+  const newlyVisibleItems = [];
+
   items.forEach(item => {
     const scopes = String(item.dataset.scopes || '').split(/\s+/).filter(Boolean);
+    const wasHidden = item.hidden;
     const match = !validScope || scopes.includes(validScope);
-    item.hidden = !match;
-    if (match) visibleCount++;
-    else if (item.classList.contains('is-expanded')) {
-      item.classList.remove('is-expanded');
-      item.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'false');
-      if (item.dataset.slug === activeWorkSlug) activeWorkSlug = '';
+    if (!match) {
+      if (document.activeElement && item.contains(document.activeElement)) {
+        focusWasInHiddenRow = true;
+      }
+      item.hidden = true;
+      item.classList.remove('is-revealing');
+      clearTimeout(item._revealTimer);
+      if (item.classList.contains('is-expanded')) {
+        collapsedActive = true;
+        item.classList.remove('is-expanded');
+        item.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'false');
+        if (item.dataset.slug === activeWorkSlug) activeWorkSlug = '';
+      }
+    } else {
+      item.hidden = false;
+      if (!firstVisibleItem) firstVisibleItem = item;
+      visibleCount++;
+      if (wasHidden) newlyVisibleItems.push(item);
     }
   });
+
+  if (collapsedActive && firstVisibleItem) {
+    firstVisibleItem.classList.add('is-expanded');
+    firstVisibleItem.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'true');
+    activeWorkSlug = firstVisibleItem.dataset.slug || '';
+    syncStageTide();
+  } else if (collapsedActive) {
+    activeWorkSlug = '';
+    syncStageTide();
+  }
+
+  if (focusWasInHiddenRow && firstVisibleItem) {
+    firstVisibleItem.querySelector('.ledger-trigger')?.focus({ preventScroll: true });
+  }
+
+  if (newlyVisibleItems.length > 0 && !reduced.matches) {
+    newlyVisibleItems.forEach(item => {
+      item.classList.remove('is-revealing');
+      clearTimeout(item._revealTimer);
+      void item.offsetWidth;
+      item.classList.add('is-revealing');
+      item._revealTimer = setTimeout(() => item.classList.remove('is-revealing'), 260);
+    });
+  }
 
   const countEl = document.querySelector('#work-filter-count');
   if (countEl) countEl.textContent = `Showing ${visibleCount} of ${items.length}`;
@@ -671,8 +713,10 @@ function expandWorkSlug(slug, { scroll = false } = {}) {
   }
   const target = items.find(i => i.dataset.slug === slug);
   if (!target) return;
+  let clearedMismatchedScope = false;
   if (target.hidden && activeWorkScope) {
-    applyWorkScopeFilter('', { syncUrl: false });
+    clearedMismatchedScope = true;
+    applyWorkScopeFilter('', { syncUrl: true });
   }
   items.forEach(item => {
     const isTarget = item === target;
@@ -680,6 +724,9 @@ function expandWorkSlug(slug, { scroll = false } = {}) {
     item.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', isTarget ? 'true' : 'false');
   });
   activeWorkSlug = slug;
+  if (clearedMismatchedScope && currentView === 'work') {
+    history.replaceState(history.state, '', buildWorkHash(activeWorkSlug, activeWorkScope));
+  }
   syncStageTide();
   updateWorkDocumentTitle();
   if (scroll) {
@@ -1577,8 +1624,11 @@ window.addEventListener('keydown', event => {
     const navItem = event.target?.closest?.('.ledger-trigger, .index-links [data-dialog]');
     if (navItem) {
       const group = navItem.closest('.work-ledger, .index-links');
+      const selector = navItem.matches('.ledger-trigger')
+        ? '.ledger-item:not([hidden]) .ledger-trigger'
+        : '[data-dialog]';
       const items = group
-        ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')]
+        ? [...group.querySelectorAll(selector)].filter(el => !el.closest('[hidden]'))
         : [];
       const idx = items.indexOf(navItem);
       if (idx !== -1 && items.length > 1) {
