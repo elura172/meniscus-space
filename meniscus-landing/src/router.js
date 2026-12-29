@@ -941,44 +941,82 @@ export async function handleApiRequest(request, env, ctx = null) {
           matrix: matrixState
         });
       }
-      if (booking.status === 'cancelled') {
-        return jsonResponse({ error: 'This reservation hold expired before payment completed. Please select a new time.' }, 409);
-      }
-
       const requestedMethod = String(body.paymentMethod || '').trim().toLowerCase();
       const isStripeSettlement =
         booking.payment_provider === 'stripe' &&
         requestedMethod !== 'interac' &&
         requestedMethod !== 'request';
 
-      if (isStripeSettlement) {
+      if (isStripeSettlement && (booking.status === 'pending_payment' || booking.status === 'cancelled')) {
         const piToVerify = paymentIntentId || booking.payment_intent_id;
         if (!piToVerify || piToVerify !== booking.payment_intent_id) {
           return jsonResponse({ error: 'PaymentIntent mismatch.' }, 400);
         }
         const stripePi = await retrieveStripePaymentIntent(env, piToVerify);
         if (stripePi.status !== 'succeeded') {
+          if (booking.status === 'cancelled') {
+            return jsonResponse(
+              { error: 'This reservation hold expired before payment completed. Please select a new time.' },
+              409
+            );
+          }
           return jsonResponse(
             { error: `Payment has not settled yet (status: ${stripePi.status}).` },
             402
           );
         }
 
-        const { booking: confirmed, thread } = await finalizeBookingConfirmation({
+        const holdExpired =
+          booking.status === 'cancelled' ||
+          Boolean(booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now());
+        if (holdExpired) {
+          const hasOverlap = await checkSlotOverlapInDb(
+            db,
+            booking.id,
+            booking.start_utc,
+            booking.end_utc,
+            PRACTICE_CONFIG.schedule.bufferMinutes,
+            new Date().toISOString()
+          );
+          if (hasOverlap) {
+            const supportEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
+            return jsonResponse(
+              {
+                code: 'paid_slot_conflict',
+                referenceCode: booking.reference_code,
+                error: `Your payment succeeded, but this time slot was booked by another client while the hold was expired. Please contact ${supportEmail} with booking reference ${booking.reference_code} for a priority rebook or refund.`
+              },
+              409
+            );
+          }
+        }
+
+        const { booking: confirmed, thread, wonTransition } = await finalizeBookingConfirmation({
           db,
           env,
           ctx,
           booking,
           siteOrigin,
           rawManageToken,
-          diagnosisSummary: body.diagnosisSummary || null
+          diagnosisSummary: body.diagnosisSummary || null,
+          fromStatus: booking.status
         });
+        if (!wonTransition && confirmed?.status === 'confirmed' && confirmed.manage_token_hash !== providedHash) {
+          return jsonResponse({
+            booking: serializeConfirmedBooking(confirmed, env, siteOrigin, null),
+            tokenRotatedByWebhook: true
+          });
+        }
         const matrixState = thread ? await loadSerializedThreadState(db, env, thread) : null;
 
         return jsonResponse({
           booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken),
           matrix: matrixState
         });
+      }
+
+      if (booking.status === 'cancelled') {
+        return jsonResponse({ error: 'This reservation hold expired before payment completed. Please select a new time.' }, 409);
       }
 
       // Request-to-Book / Interac e-Transfer mode: never auto-confirm or disclose private coordinates.
@@ -1060,19 +1098,60 @@ export async function handleApiRequest(request, env, ctx = null) {
       if (event?.type === 'payment_intent.succeeded' && bookingId) {
         const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(bookingId).first();
         if (booking && booking.status === 'pending_payment') {
-          await finalizeBookingConfirmation({
+          const holdExpired = Boolean(
+            booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now()
+          );
+          const hasOverlap = holdExpired
+            ? await checkSlotOverlapInDb(
+                db,
+                booking.id,
+                booking.start_utc,
+                booking.end_utc,
+                PRACTICE_CONFIG.schedule.bufferMinutes,
+                new Date().toISOString()
+              )
+            : false;
+          if (!hasOverlap) {
+            await finalizeBookingConfirmation({
+              db,
+              env,
+              ctx,
+              booking,
+              siteOrigin: getSiteOrigin(request, env),
+              fromStatus: 'pending_payment',
+              rotateManageToken: true
+            });
+          }
+        } else if (
+          booking &&
+          booking.status === 'cancelled' &&
+          booking.payment_provider === 'stripe' &&
+          pi?.status === 'succeeded' &&
+          pi?.id &&
+          booking.payment_intent_id &&
+          pi.id === booking.payment_intent_id
+        ) {
+          const hasOverlap = await checkSlotOverlapInDb(
             db,
-            env,
-            ctx,
-            booking,
-            siteOrigin: getSiteOrigin(request, env),
-            rotateManageToken: true
-          });
+            booking.id,
+            booking.start_utc,
+            booking.end_utc,
+            PRACTICE_CONFIG.schedule.bufferMinutes,
+            new Date().toISOString()
+          );
+          if (!hasOverlap) {
+            await finalizeBookingConfirmation({
+              db,
+              env,
+              ctx,
+              booking,
+              siteOrigin: getSiteOrigin(request, env),
+              fromStatus: 'cancelled',
+              rotateManageToken: true
+            });
+          }
         }
-      } else if (
-        (event?.type === 'payment_intent.canceled' || event?.type === 'payment_intent.payment_failed') &&
-        bookingId
-      ) {
+      } else if (event?.type === 'payment_intent.canceled' && bookingId) {
         await db
           .prepare(
             `UPDATE bookings

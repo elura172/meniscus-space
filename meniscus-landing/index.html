@@ -796,6 +796,16 @@
                       <div id="stripe-payment-element"></div>
                     </div>
 
+                    <div id="stripe-load-fallback" class="stripe-fallback-banner" role="status" aria-live="polite" hidden>
+                      <p class="sandbox-kicker">Card Checkout Unavailable</p>
+                      <p class="sandbox-desc" id="stripe-load-fallback-msg">Card checkout could not load right now (a network interruption or content blocker may be blocking Stripe). Your time slot is still held — retry card checkout or continue with an Interac e-Transfer request.</p>
+                      <div class="brief-actions stripe-fallback-actions">
+                        <button type="button" class="note-action note-release" id="stripe-retry-btn">Retry card checkout</button>
+                        <span class="action-sep" aria-hidden="true">·</span>
+                        <button type="button" class="note-action" id="stripe-interac-fallback-btn">Continue with Interac e-Transfer request</button>
+                      </div>
+                    </div>
+
                     <div id="sandbox-payment-shell" class="sandbox-notice" hidden>
                       <p class="sandbox-kicker">Time Slot Held · Request to Book</p>
                       <p class="sandbox-desc">Your chosen window is temporarily held on the calendar. Submit below to send your session request and download a tentative calendar invite. You’ll receive a brief personal confirmation from <strong>hello@meniscus.space</strong> with your private room link or studio address and simple payment details (Interac e-Transfer in Canada or card link).</p>

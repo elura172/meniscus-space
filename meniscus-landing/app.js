@@ -2979,10 +2979,18 @@ function initBookingFlow(){
   let selectedWaitlistTime = 'flexible';
   let isSubmittingIntake = false;
   const stripeShell = document.querySelector('#stripe-element-shell');
+  const stripeFallbackBanner = document.querySelector('#stripe-load-fallback');
+  const stripeFallbackMsg = document.querySelector('#stripe-load-fallback-msg');
+  const stripeRetryBtn = document.querySelector('#stripe-retry-btn');
+  const stripeInteracFallbackBtn = document.querySelector('#stripe-interac-fallback-btn');
   const sandboxShell = document.querySelector('#sandbox-payment-shell');
   const paymentMethodBar = document.querySelector('#payment-method-bar');
   const confirmPaymentBtn = document.querySelector('#confirm-payment-btn');
   let selectedPayMethod = 'stripe';
+  let stripeLoadFailed = false;
+  let stripeLoadPromise = null;
+  const STRIPE_JS_SRC = 'https://js.stripe.com/v3/';
+  const DEFAULT_STRIPE_LOAD_ERROR = 'Card checkout could not load right now (a network interruption or content blocker may be blocking Stripe). Your time slot is still held — retry card checkout or continue with an Interac e-Transfer request.';
   const paymentStatus = document.querySelector('#payment-status');
   const checkoutWrap = document.querySelector('#payment-checkout-wrap');
   const confirmedWrap = document.querySelector('#booking-confirmed-wrap');
@@ -3026,24 +3034,71 @@ function initBookingFlow(){
   lazyLoadBookingConfig = loadSiteConfigOnce;
 
   async function ensureStripeJsLoaded(){
-    if(window.Stripe) return window.Stripe;
-    return new Promise((resolve, reject) => {
+    if(typeof window.Stripe === 'function') return window.Stripe;
+    if(stripeLoadPromise) return stripeLoadPromise;
+    document.querySelectorAll(`script[src^="${STRIPE_JS_SRC}"]`).forEach(el => el.remove());
+    stripeLoadPromise = new Promise((resolve, reject) => {
       const s = document.createElement('script');
-      s.src = 'https://js.stripe.com/v3/';
-      s.onload = () => resolve(window.Stripe);
-      s.onerror = () => reject(new Error('Failed to load Stripe.js'));
+      s.src = STRIPE_JS_SRC;
+      s.onload = () => {
+        stripeLoadPromise = null;
+        if(typeof window.Stripe === 'function'){
+          resolve(window.Stripe);
+        } else {
+          s.remove();
+          reject(new Error('Stripe.js loaded without exposing window.Stripe'));
+        }
+      };
+      s.onerror = () => {
+        s.remove();
+        stripeLoadPromise = null;
+        reject(new Error('Failed to load Stripe.js'));
+      };
       document.head.appendChild(s);
     });
+    return stripeLoadPromise;
+  }
+
+  function clearStripeElementState(){
+    if(stripePaymentElement){
+      try { stripePaymentElement.unmount(); } catch {}
+    }
+    stripePaymentElement = null;
+    stripeElements = null;
   }
 
   function syncPayMethodView(stripeReady){
+    const showFallback = !stripeReady && stripeLoadFailed && selectedPayMethod === 'stripe';
     if(paymentMethodBar) paymentMethodBar.hidden = !stripeReady;
     const useStripe = stripeReady && selectedPayMethod === 'stripe';
     if(stripeShell) stripeShell.hidden = !useStripe;
-    if(sandboxShell) sandboxShell.hidden = useStripe;
+    if(stripeFallbackBanner) stripeFallbackBanner.hidden = !showFallback;
+    if(sandboxShell) sandboxShell.hidden = useStripe || showFallback;
     if(confirmPaymentBtn){
       confirmPaymentBtn.textContent = useStripe ? 'Pay & confirm session' : 'Request this time';
+      if(showFallback){
+        confirmPaymentBtn.disabled = true;
+      } else if(!holdCountdownBar?.classList.contains('is-expired')){
+        confirmPaymentBtn.disabled = false;
+      }
     }
+  }
+
+  function showStripeLoadError(detail){
+    clearStripeElementState();
+    stripeInstance = null;
+    stripeLoadFailed = true;
+    selectedPayMethod = 'stripe';
+    if(stripeFallbackMsg){
+      stripeFallbackMsg.textContent = detail
+        ? `Card checkout could not load (${detail}). Your time slot is still held — retry card checkout or continue with an Interac e-Transfer request.`
+        : DEFAULT_STRIPE_LOAD_ERROR;
+    }
+    if(stripeRetryBtn){
+      stripeRetryBtn.disabled = false;
+      stripeRetryBtn.textContent = 'Retry card checkout';
+    }
+    syncPayMethodView(false);
   }
 
   initRadioGroup(paymentMethodBar, btn => {
@@ -3052,8 +3107,34 @@ function initBookingFlow(){
     dropFromElement(btn, 0.35);
   });
 
+  stripeRetryBtn?.addEventListener('click', async () => {
+    stripeRetryBtn.disabled = true;
+    stripeRetryBtn.textContent = 'Retrying card checkout...';
+    if(paymentStatus){
+      paymentStatus.classList.remove('is-error');
+      paymentStatus.textContent = '';
+    }
+    dropFromElement(stripeRetryBtn, 0.35);
+    await mountStripeElementIfReady();
+  });
+
+  stripeInteracFallbackBtn?.addEventListener('click', () => {
+    stripeLoadFailed = false;
+    selectedPayMethod = 'interac';
+    const interacRadio = paymentMethodBar?.querySelector('[data-pay-method="interac"]');
+    syncRadioGroup(paymentMethodBar, interacRadio);
+    syncPayMethodView(false);
+    if(paymentStatus){
+      paymentStatus.classList.remove('is-error');
+      paymentStatus.textContent = 'Switched to Interac e-Transfer request mode.';
+    }
+    dropFromElement(stripeInteracFallbackBtn, 0.35);
+    requestAnimationFrame(() => confirmPaymentBtn?.focus({ preventScroll: true }));
+  });
+
   async function mountStripeElementIfReady(){
     await loadSiteConfigOnce();
+    stripeLoadFailed = false;
     selectedPayMethod = 'stripe';
     const stripeRadio = paymentMethodBar?.querySelector('[data-pay-method="stripe"]');
     syncRadioGroup(paymentMethodBar, stripeRadio);
@@ -3074,15 +3155,28 @@ function initBookingFlow(){
             }
           }
         });
-        if(stripePaymentElement) stripePaymentElement.unmount();
+        if(stripePaymentElement){
+          try { stripePaymentElement.unmount(); } catch {}
+        }
         stripePaymentElement = stripeElements.create('payment');
+        stripePaymentElement.on?.('loaderror', event => {
+          console.warn('Stripe Payment Element loaderror:', event?.error || event);
+          showStripeLoadError(event?.error?.message || '');
+        });
         stripePaymentElement.mount('#stripe-payment-element');
+        if(stripeRetryBtn){
+          stripeRetryBtn.disabled = false;
+          stripeRetryBtn.textContent = 'Retry card checkout';
+        }
         syncPayMethodView(true);
         return;
       } catch (err) {
         console.warn('Stripe Element fallback:', err);
+        showStripeLoadError('');
+        return;
       }
     }
+    clearStripeElementState();
     syncPayMethodView(false);
   }
 
