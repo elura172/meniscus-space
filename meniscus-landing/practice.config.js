@@ -21,6 +21,16 @@ export const PRACTICE_CONFIG = {
     slotStepMinutes: 30,
     holdDurationMinutes: 15,
     horizonDays: 60,
+    recurrence: {
+      cadences: {
+        weekly: { id: 'weekly', label: 'Weekly', intervalDays: 7 },
+        biweekly: { id: 'biweekly', label: 'Biweekly', intervalDays: 14 }
+      },
+      minOccurrences: 2,
+      maxOccurrences: 4,
+      defaultOccurrences: 4,
+      eligibleSessionIds: ['ongoing', 'initial', 'immersion']
+    },
 
     // Weekly availability windows in practice timezone (0 = Sun, 1 = Mon ... 6 = Sat)
     // Protects mornings (until 11:30 AM) and midday (1:00–1:45 PM Daily Breath & Movement Room)

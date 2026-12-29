@@ -395,6 +395,8 @@
                       <button type="button" class="note-action note-release" id="manage-ics-link">Download calendar invite</button>
                       <span class="action-sep" id="manage-resched-sep" aria-hidden="true">·</span>
                       <button type="button" class="note-action" id="manage-open-resched-btn">Choose a new time</button>
+                      <span class="action-sep" id="manage-book-again-sep" aria-hidden="true">·</span>
+                      <button type="button" class="note-action note-release" id="manage-book-again-btn">Book again</button>
                       <span class="action-sep" id="manage-print-sep" aria-hidden="true" hidden>·</span>
                       <button type="button" class="note-action" id="manage-print-rx-btn" hidden>Print notes</button>
                     </div>
@@ -560,6 +562,23 @@
 
                 <!-- Step II: Custom Meniscus Hairline Calendar & Time Picker -->
                 <div class="booking-step-pane" id="bstep-2" tabindex="-1" hidden>
+                  <!-- Recurring Cadence & Occurrence Strip -->
+                  <div class="recurrence-strip" id="recurrence-strip">
+                    <div class="recurrence-controls">
+                      <div class="cadence-segmented" id="cadence-selector" role="radiogroup" aria-label="Session cadence">
+                        <button type="button" class="cadence-btn is-selected" role="radio" aria-checked="true" tabindex="0" data-cadence="single">Single session</button>
+                        <button type="button" class="cadence-btn" role="radio" aria-checked="false" tabindex="-1" data-cadence="weekly">Weekly</button>
+                        <button type="button" class="cadence-btn" role="radio" aria-checked="false" tabindex="-1" data-cadence="biweekly">Biweekly</button>
+                      </div>
+                      <div class="series-count-group is-inactive" id="series-count-selector" role="radiogroup" aria-label="Number of sessions">
+                        <button type="button" class="series-count-pill" role="radio" aria-checked="false" tabindex="-1" data-series-count="2" disabled>2</button>
+                        <button type="button" class="series-count-pill" role="radio" aria-checked="false" tabindex="-1" data-series-count="3" disabled>3</button>
+                        <button type="button" class="series-count-pill is-selected" role="radio" aria-checked="true" tabindex="0" data-series-count="4" disabled>4 sessions</button>
+                      </div>
+                    </div>
+                    <div class="cadence-total" id="cadence-total-summary">$165 CAD · 1 × 75 min</div>
+                  </div>
+
                   <div class="calendar-split">
                     <div class="cal-sheet" id="booking-cal-sheet">
                       <div class="cal-header">
@@ -571,12 +590,17 @@
                         <span>Su</span><span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span>
                       </div>
                       <div class="cal-days" id="cal-days-grid" role="group" aria-label="Available dates"></div>
+                      <p class="cal-series-legend" id="cal-series-legend" hidden></p>
                     </div>
 
                     <div class="slot-sheet">
                       <p class="slot-date-heading" id="slot-date-heading">Select an open date</p>
                       <div class="slot-list" id="slot-list" role="listbox" aria-label="Available start times"></div>
                       <div class="slot-recovery" id="slot-recovery" hidden></div>
+                      <div class="series-preview-panel" id="series-preview-panel" hidden>
+                        <p class="series-preview-heading" id="series-preview-heading">Series Preview</p>
+                        <ul class="series-preview-list" id="series-preview-list" aria-live="polite"></ul>
+                      </div>
                       <p class="tz-caption" id="tz-caption"></p>
                       <div class="horizon-waitlist-bar">
                         <span class="tz-caption booking-horizon-note" id="booking-horizon-note">Bookings open up to 60 days ahead.</span>
@@ -823,7 +847,7 @@
                         <span class="action-sep" id="confirmed-ics-sep" aria-hidden="true">·</span>
                         <button type="button" class="note-action" id="confirmed-ics-link">Download calendar invite</button>
                         <span class="action-sep" aria-hidden="true">·</span>
-                        <button type="button" class="note-action" id="book-another-btn">New request</button>
+                        <button type="button" class="note-action" id="book-another-btn">Book next session</button>
                       </div>
                     </div>
                   </div>

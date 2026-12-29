@@ -382,10 +382,11 @@ function foldIcsLine(line) {
 
 /**
  * Generate an RFC 5545 VCALENDAR (.ics) invite compatible with Proton Mail / Proton Calendar,
- * Apple Calendar, and Google Calendar.
+ * Apple Calendar, and Google Calendar. Supports both single bookings and multi-session series.
  */
 export function buildBookingIcs({
   booking,
+  bookings = null,
   method = 'REQUEST',
   organizerName,
   organizerEmail,
@@ -394,33 +395,44 @@ export function buildBookingIcs({
 }) {
   const upperMethod = method === 'CANCEL' ? 'CANCEL' : 'REQUEST';
   const eventStatus = upperMethod === 'CANCEL' ? 'CANCELLED' : 'CONFIRMED';
-  const summary =
-    upperMethod === 'CANCEL'
-      ? `Cancelled: ${booking.session_title} (${organizerName})`
-      : `${booking.session_title} · ${organizerName}`;
+  const items = Array.isArray(bookings) && bookings.length > 0 ? bookings : [booking];
+  const isSeries = items.length > 1;
+  const dtStamp = formatIcsUtc(new Date());
 
   const rawLines = [
     'BEGIN:VCALENDAR',
     'PRODID:-//Meniscus Sanctuary//Booking Ledger 1.0//EN',
     'VERSION:2.0',
     'CALSCALE:GREGORIAN',
-    `METHOD:${upperMethod}`,
-    'BEGIN:VEVENT',
-    `UID:${booking.ics_uid}`,
-    `SEQUENCE:${Number(booking.ics_sequence || 0)}`,
-    `DTSTAMP:${formatIcsUtc(new Date())}`,
-    `DTSTART:${formatIcsUtc(booking.start_utc)}`,
-    `DTEND:${formatIcsUtc(booking.end_utc)}`,
-    `STATUS:${eventStatus}`,
-    'TRANSP:OPAQUE',
-    `SUMMARY:${escapeIcsText(summary)}`,
-    `LOCATION:${escapeIcsText(locationText)}`,
-    `DESCRIPTION:${escapeIcsText(descriptionText)}`,
-    `ORGANIZER;CN=${escapeIcsParamValue(organizerName)}:mailto:${sanitizeIcsEmail(organizerEmail)}`,
-    `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE;CN=${escapeIcsParamValue(booking.client_name)}:mailto:${sanitizeIcsEmail(booking.client_email)}`,
-    'END:VEVENT',
-    'END:VCALENDAR'
+    `METHOD:${upperMethod}`
   ];
+
+  items.forEach((item, idx) => {
+    const seqLabel = isSeries ? ` (${idx + 1}/${items.length})` : '';
+    const summary =
+      upperMethod === 'CANCEL'
+        ? `Cancelled: ${item.session_title}${seqLabel} (${organizerName})`
+        : `${item.session_title}${seqLabel} · ${organizerName}`;
+
+    rawLines.push(
+      'BEGIN:VEVENT',
+      `UID:${item.ics_uid}`,
+      `SEQUENCE:${Number(item.ics_sequence || 0)}`,
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART:${formatIcsUtc(item.start_utc)}`,
+      `DTEND:${formatIcsUtc(item.end_utc)}`,
+      `STATUS:${eventStatus}`,
+      'TRANSP:OPAQUE',
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `LOCATION:${escapeIcsText(locationText)}`,
+      `DESCRIPTION:${escapeIcsText(descriptionText)}`,
+      `ORGANIZER;CN=${escapeIcsParamValue(organizerName)}:mailto:${sanitizeIcsEmail(organizerEmail)}`,
+      `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE;CN=${escapeIcsParamValue(item.client_name)}:mailto:${sanitizeIcsEmail(item.client_email)}`,
+      'END:VEVENT'
+    );
+  });
+
+  rawLines.push('END:VCALENDAR');
 
   return rawLines.map(foldIcsLine).join('\r\n') + '\r\n';
 }

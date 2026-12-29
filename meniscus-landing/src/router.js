@@ -6,7 +6,10 @@ import {
   computeMonthSlots,
   verifyCandidateSlot,
   getMaxBookableMonth,
-  findEarliestAvailableDate
+  findEarliestAvailableDate,
+  previewRecurringSeries,
+  verifyRecurringSlots,
+  getRecurrenceConfig
 } from './availability.js';
 import {
   generateSecureToken,
@@ -195,7 +198,7 @@ function scheduleBackground(ctx, promise) {
   return guarded;
 }
 
-function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = null) {
+function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = null, seriesBookings = null) {
   const isConfirmed = booking.status === 'confirmed';
   const setting = isConfirmed ? resolvePrivateSettingDetails(env, booking.mode) : null;
   const manageUrl = rawManageToken
@@ -205,6 +208,12 @@ function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = nu
 
   const rescheduleCutoffMs =
     Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+
+  const seriesItems = Array.isArray(seriesBookings) && seriesBookings.length > 0 ? seriesBookings : null;
+  const isSeries = Boolean(booking.series_id && seriesItems && seriesItems.length > 1);
+  const seriesTotalAmountCents = isSeries
+    ? seriesItems.reduce((sum, item) => sum + Number(item.amount_cents || 0), 0)
+    : booking.amount_cents;
 
   return {
     id: booking.id,
@@ -225,6 +234,28 @@ function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = nu
     practiceTimezone: PRACTICE_CONFIG.timezone,
     clientName: booking.client_name,
     clientEmail: booking.client_email,
+    clientPhone: booking.client_phone || '',
+    seriesId: booking.series_id || null,
+    recurrenceRule: booking.recurrence_rule || null,
+    seriesIndex: booking.series_index ?? null,
+    seriesCount: isSeries ? seriesItems.length : 1,
+    seriesTotalAmountCents,
+    seriesPriceFormatted: `$${(seriesTotalAmountCents / 100).toFixed(0)} ${booking.currency}`,
+    seriesOccurrences: isSeries
+      ? seriesItems.map((item, idx) => {
+          const occCutoffMs =
+            Date.parse(item.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+          return {
+            id: item.id,
+            referenceCode: item.reference_code,
+            seriesIndex: item.series_index ?? idx + 1,
+            startUtc: item.start_utc,
+            endUtc: item.end_utc,
+            status: item.status,
+            canReschedule: item.status === 'confirmed' && Date.now() <= occCutoffMs
+          };
+        })
+      : null,
     setting,
     prep: getSessionPrep(booking.session_id),
     canReschedule: isConfirmed && Date.now() <= rescheduleCutoffMs,
@@ -232,6 +263,39 @@ function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = nu
     manageUrl,
     icsDownloadPath
   };
+}
+
+const seriesSchemaReadyDbs = new WeakSet();
+async function ensureSeriesColumns(db) {
+  if (!db || seriesSchemaReadyDbs.has(db)) return;
+  for (const sql of [
+    `ALTER TABLE bookings ADD COLUMN series_id TEXT`,
+    `ALTER TABLE bookings ADD COLUMN recurrence_rule TEXT`,
+    `ALTER TABLE bookings ADD COLUMN series_index INTEGER`,
+    `CREATE INDEX IF NOT EXISTS idx_bookings_series ON bookings (series_id, series_index)`
+  ]) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      // Column or index already exists
+    }
+  }
+  seriesSchemaReadyDbs.add(db);
+}
+
+async function loadSeriesBookings(db, booking) {
+  if (!booking) return [];
+  if (!booking.series_id) return [booking];
+  const res = await db
+    .prepare(
+      `SELECT * FROM bookings
+       WHERE series_id = ?1
+       ORDER BY COALESCE(series_index, 0) ASC, start_utc ASC`
+    )
+    .bind(booking.series_id)
+    .all();
+  const rows = res?.results || [];
+  return rows.length > 0 ? rows : [booking];
 }
 
 const waitlistReadyDbs = new WeakSet();
@@ -311,7 +375,20 @@ async function finalizeBookingConfirmation({
   }
 
   const wonTransition = Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
+  if (wonTransition && booking.series_id) {
+    await db
+      .prepare(
+        `UPDATE bookings
+         SET status = 'confirmed',
+             hold_expires_at = NULL,
+             updated_at = ?1
+         WHERE series_id = ?2 AND id != ?3 AND status = ?4`
+      )
+      .bind(nowIso, booking.series_id, booking.id, fromStatus)
+      .run();
+  }
   const freshBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+  const seriesBookings = await loadSeriesBookings(db, freshBooking);
 
   if (wonTransition && rotateManageToken && freshBooking) {
     await db
@@ -339,45 +416,64 @@ async function finalizeBookingConfirmation({
     const emailTask = sendBookingNotifications({
       env,
       booking: freshBooking,
+      seriesBookings,
       siteOrigin,
       rawManageToken: effectiveManageToken,
       eventKind: 'confirmed'
     }).then(async outcome => {
-      await db
-        .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
-        .bind(outcome.status, new Date().toISOString(), freshBooking.id)
-        .run();
+      if (freshBooking.series_id) {
+        await db
+          .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE series_id = ?3`)
+          .bind(outcome.status, new Date().toISOString(), freshBooking.series_id)
+          .run();
+      } else {
+        await db
+          .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+          .bind(outcome.status, new Date().toISOString(), freshBooking.id)
+          .run();
+      }
     });
 
     const awaited = scheduleBackground(ctx, emailTask);
     if (awaited) await awaited;
   }
 
-  return { booking: freshBooking, thread, rawManageToken: effectiveManageToken, wonTransition };
+  return { booking: freshBooking, seriesBookings, thread, rawManageToken: effectiveManageToken, wonTransition };
 }
 
-async function checkSlotOverlapInDb(db, bookingId, startUtc, endUtc, bufferMinutes, nowIso) {
+async function checkSlotOverlapInDb(
+  db,
+  bookingId,
+  startUtc,
+  endUtc,
+  bufferMinutes,
+  nowIso,
+  excludeSeriesId = null
+) {
   const startMs = Date.parse(startUtc);
   const endMs = Date.parse(endUtc);
   const bufMs = Math.max(0, bufferMinutes) * 60_000;
   const expandedStartIso = new Date(startMs - bufMs).toISOString();
   const expandedEndIso = new Date(endMs + bufMs).toISOString();
 
-  const row = await db
-    .prepare(
-      `SELECT COUNT(*) AS cnt
-       FROM bookings
-       WHERE id != ?1
-         AND start_utc < ?2
-         AND end_utc > ?3
-         AND (
-           status = 'confirmed'
-           OR (status IN ('pending_payment', 'pending_approval') AND (hold_expires_at IS NULL OR hold_expires_at > ?4))
-         )`
-    )
-    .bind(bookingId, expandedEndIso, expandedStartIso, nowIso)
-    .first();
+  let sql = `
+    SELECT COUNT(*) AS cnt
+    FROM bookings
+    WHERE id != ?1
+      AND start_utc < ?2
+      AND end_utc > ?3
+      AND (
+        status = 'confirmed'
+        OR (status IN ('pending_payment', 'pending_approval') AND (hold_expires_at IS NULL OR hold_expires_at > ?4))
+      )
+  `;
+  const params = [bookingId, expandedEndIso, expandedStartIso, nowIso];
+  if (excludeSeriesId) {
+    sql += ` AND (series_id IS NULL OR series_id != ?5)`;
+    params.push(excludeSeriesId);
+  }
 
+  const row = await db.prepare(sql).bind(...params).first();
   return Number(row?.cnt || 0) > 0;
 }
 
@@ -432,7 +528,8 @@ export async function handleApiRequest(request, env, ctx = null) {
             Date.now(),
             PRACTICE_CONFIG.schedule.horizonDays,
             PRACTICE_CONFIG.timezone
-          )
+          ),
+          recurrence: getRecurrenceConfig(PRACTICE_CONFIG)
         },
         modes: Object.values(PRACTICE_CONFIG.modes),
         sessions: PRACTICE_CONFIG.sessions.map(s => ({
@@ -473,6 +570,7 @@ export async function handleApiRequest(request, env, ctx = null) {
     }
 
     await ensureMatrixTables(db);
+    await ensureSeriesColumns(db);
 
     // Matrix Media (mxc://) Secure Worker Proxy (requires thread authorization & verified DB membership)
     if (pathname === '/api/matrix/media' && method === 'GET') {
@@ -562,6 +660,53 @@ export async function handleApiRequest(request, env, ctx = null) {
         nextAvailableDate,
         alternateMode,
         alternateModeNextDate,
+        calendarSource: protonResult.source
+      });
+    }
+
+    // 2a. POST /api/availability/series-preview -> Validate 2..4 recurring dates & suggest inline replacements
+    if (pathname === '/api/availability/series-preview' && method === 'POST') {
+      const body = await readJsonBody(request);
+      const sessionId = String(body.sessionId || 'ongoing').trim();
+      const mode = String(body.mode || 'online').trim();
+      const firstStartUtc = String(body.startUtc || '').trim();
+      const cadence = String(body.cadence || 'biweekly').trim().toLowerCase();
+      const count = Number(body.count || 4);
+      const overrides = body.overrides || {};
+
+      if (!getSessionById(sessionId) || !getModeById(mode)) {
+        return jsonResponse({ error: 'Invalid session or setting parameter.' }, 400);
+      }
+
+      const nowMs = Date.now();
+      const horizonEndMs = nowMs + PRACTICE_CONFIG.schedule.horizonDays * 86_400_000;
+      const fetchStartMs = nowMs - 86_400_000;
+      const fetchEndMs = horizonEndMs + 14 * 86_400_000;
+
+      const [protonResult] = await Promise.all([
+        fetchProtonBusyWindows(env?.PROTON_ICS_URL, fetchStartMs, fetchEndMs, PRACTICE_CONFIG.timezone),
+        syncControlRoomCommands(db, env)
+      ]);
+      const dbBusy = await fetchDbBusyIntervals(db, fetchStartMs, fetchEndMs, nowMs);
+
+      const preview = previewRecurringSeries({
+        sessionId,
+        mode,
+        firstStartUtc,
+        cadence,
+        count,
+        overrides,
+        nowMs,
+        protonBusy: protonResult.busy,
+        dbBusy
+      });
+
+      if (!preview.ok) {
+        return jsonResponse({ error: preview.error }, 400);
+      }
+
+      return jsonResponse({
+        ...preview,
         calendarSource: protonResult.source
       });
     }
@@ -674,10 +819,56 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ error: 'Please select a valid session and setting.' }, 400);
       }
 
-      const startUtc = String(body.startUtc || '').trim();
-      const startMs = Date.parse(startUtc);
-      if (!Number.isFinite(startMs)) {
-        return jsonResponse({ error: 'Please select a valid session date and time.' }, 400);
+      const rawOccurrences = Array.isArray(body.occurrences)
+        ? body.occurrences
+        : Array.isArray(body.startUtcs)
+          ? body.startUtcs
+          : null;
+      const isRecurringRequest = Boolean(rawOccurrences && rawOccurrences.length > 1);
+
+      const recCfg = getRecurrenceConfig(PRACTICE_CONFIG);
+      let requestedStartUtcs = [];
+      let recurrenceRule = null;
+
+      if (isRecurringRequest) {
+        if (
+          rawOccurrences.length < recCfg.minOccurrences ||
+          rawOccurrences.length > recCfg.maxOccurrences
+        ) {
+          return jsonResponse(
+            {
+              error: `Recurring series must include between ${recCfg.minOccurrences} and ${recCfg.maxOccurrences} sessions.`
+            },
+            400
+          );
+        }
+        requestedStartUtcs = rawOccurrences.map(item =>
+          typeof item === 'string' ? item.trim() : String(item?.startUtc || '').trim()
+        );
+        const rawCadence = String(body.recurrenceRule || body.cadence || 'biweekly')
+          .trim()
+          .toLowerCase();
+        if (!recCfg.cadences[rawCadence]) {
+          return jsonResponse({ error: 'Unsupported recurrence cadence. Choose weekly or biweekly.' }, 400);
+        }
+        recurrenceRule = rawCadence;
+        for (const ts of requestedStartUtcs) {
+          if (!Number.isFinite(Date.parse(ts))) {
+            return jsonResponse({ error: 'Every recurring session must have a valid date and time.' }, 400);
+          }
+        }
+      } else {
+        const singleStartUtc = String(
+          (rawOccurrences && rawOccurrences.length === 1
+            ? typeof rawOccurrences[0] === 'string'
+              ? rawOccurrences[0]
+              : rawOccurrences[0]?.startUtc
+            : body.startUtc) || ''
+        ).trim();
+        if (!Number.isFinite(Date.parse(singleStartUtc))) {
+          return jsonResponse({ error: 'Please select a valid session date and time.' }, 400);
+        }
+        requestedStartUtcs = [singleStartUtc];
       }
 
       const clientName = String(body.clientName || '').trim().slice(0, 120);
@@ -717,134 +908,236 @@ export async function handleApiRequest(request, env, ctx = null) {
         .bind(nowIso)
         .run();
 
-      const rangeStartMs = startMs - 48 * 3_600_000;
-      const rangeEndMs = startMs + 48 * 3_600_000;
+      const startMsValues = requestedStartUtcs.map(ts => Date.parse(ts));
+      const rangeStartMs = Math.min(...startMsValues) - 48 * 3_600_000;
+      const rangeEndMs = Math.max(...startMsValues) + 48 * 3_600_000;
       const [protonResult, dbBusy] = await Promise.all([
         fetchProtonBusyWindows(env?.PROTON_ICS_URL, rangeStartMs, rangeEndMs, PRACTICE_CONFIG.timezone),
         fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs)
       ]);
 
-      const check = verifyCandidateSlot({
-        sessionId: session.id,
-        mode: modeCfg.id,
-        startUtc,
-        nowMs,
-        protonBusy: protonResult.busy,
-        dbBusy
-      });
-      if (!check.ok) {
-        return jsonResponse({ error: check.reason }, 409);
+      let verifiedSlots = [];
+      if (isRecurringRequest) {
+        const seriesCheck = verifyRecurringSlots({
+          sessionId: session.id,
+          mode: modeCfg.id,
+          startUtcs: requestedStartUtcs,
+          nowMs,
+          protonBusy: protonResult.busy,
+          dbBusy
+        });
+        if (!seriesCheck.ok) {
+          return jsonResponse(
+            {
+              error: seriesCheck.reason,
+              conflictingIndex: seriesCheck.conflictingIndex ?? null,
+              conflictingStartUtc: seriesCheck.conflictingStartUtc || null
+            },
+            409
+          );
+        }
+        verifiedSlots = seriesCheck.slots;
+      } else {
+        const check = verifyCandidateSlot({
+          sessionId: session.id,
+          mode: modeCfg.id,
+          startUtc: requestedStartUtcs[0],
+          nowMs,
+          protonBusy: protonResult.busy,
+          dbBusy
+        });
+        if (!check.ok) {
+          return jsonResponse({ error: check.reason }, 409);
+        }
+        verifiedSlots = [check.slot];
       }
 
-      const bookingId = crypto.randomUUID();
-      const referenceCode = generateReferenceCode();
-      const icsUid = `${bookingId}@meniscus.space`;
+      const seriesId = isRecurringRequest ? crypto.randomUUID() : null;
       const rawManageToken = generateSecureToken(24);
       const manageTokenHash = await sha256Hex(rawManageToken);
       const holdExpiresAt = new Date(
         nowMs + PRACTICE_CONFIG.schedule.holdDurationMinutes * 60_000
       ).toISOString();
+      const initialProvider = isStripeConfigured(env) ? 'stripe' : 'request';
 
-      const draftBooking = {
-        id: bookingId,
-        referenceCode,
-        clientEmail,
-        mode: modeCfg.id,
-        startUtc: check.slot.startUtc,
-        endUtc: check.slot.endUtc,
-        rawManageToken
+      const createdRows = verifiedSlots.map((slot, idx) => {
+        const id = crypto.randomUUID();
+        return {
+          id,
+          referenceCode: generateReferenceCode(),
+          icsUid: `${id}@meniscus.space`,
+          seriesId,
+          recurrenceRule,
+          seriesIndex: isRecurringRequest ? idx + 1 : null,
+          manageTokenHash: idx === 0 ? manageTokenHash : null,
+          startUtc: slot.startUtc,
+          endUtc: slot.endUtc
+        };
+      });
+
+      const primaryRow = createdRows[0];
+      const rollbackInsertedRows = async () => {
+        if (seriesId) {
+          await db.prepare(`DELETE FROM bookings WHERE series_id = ?1`).bind(seriesId).run();
+        } else {
+          await db.prepare(`DELETE FROM bookings WHERE id = ?1`).bind(primaryRow.id).run();
+        }
       };
 
-      await db
-        .prepare(
-          `INSERT INTO bookings (
-            id, reference_code, ics_uid, ics_sequence,
-            session_id, session_title, mode, duration_minutes, buffer_minutes,
-            amount_cents, currency, start_utc, end_utc, client_timezone,
-            client_name, client_email, client_phone, intake_intention, intake_care_notes,
-            agreed_policy_at, status, hold_expires_at, payment_provider, payment_intent_id,
-            manage_token_hash, email_delivery_status, created_at, updated_at
-          ) VALUES (
-            ?1, ?2, ?3, 0,
-            ?4, ?5, ?6, ?7, ?8,
-            ?9, ?10, ?11, ?12, ?13,
-            ?14, ?15, ?16, ?17, ?18,
-            ?19, 'pending_payment', ?20, ?21, NULL,
-            ?22, 'pending', ?19, ?19
-          )`
-        )
-        .bind(
-          bookingId,
-          referenceCode,
-          icsUid,
-          session.id,
-          session.title,
-          modeCfg.id,
-          session.durationMinutes,
-          PRACTICE_CONFIG.schedule.bufferMinutes,
-          session.amountCents,
-          PRACTICE_CONFIG.currency,
-          check.slot.startUtc,
-          check.slot.endUtc,
-          clientTimezone,
-          clientName,
-          clientEmail,
-          clientPhone,
-          intakeIntention,
-          intakeCareNotes,
-          nowIso,
-          holdExpiresAt,
-          isStripeConfigured(env) ? 'stripe' : 'request',
-          manageTokenHash
-        )
-        .run();
-
-      // Post-insert race check so two simultaneous requests can never double-hold the same window
-      const raced = await checkSlotOverlapInDb(
-        db,
-        bookingId,
-        check.slot.startUtc,
-        check.slot.endUtc,
-        PRACTICE_CONFIG.schedule.bufferMinutes,
-        nowIso
-      );
-      if (raced) {
-        await db.prepare(`DELETE FROM bookings WHERE id = ?1`).bind(bookingId).run();
-        return jsonResponse({ error: 'That time was just claimed moments ago. Please choose another opening.' }, 409);
+      try {
+        for (const row of createdRows) {
+          await db
+            .prepare(
+              `INSERT INTO bookings (
+                id, reference_code, ics_uid, ics_sequence,
+                session_id, session_title, mode, duration_minutes, buffer_minutes,
+                amount_cents, currency, start_utc, end_utc, client_timezone,
+                client_name, client_email, client_phone, intake_intention, intake_care_notes,
+                agreed_policy_at, status, hold_expires_at, payment_provider, payment_intent_id,
+                manage_token_hash, email_delivery_status, created_at, updated_at,
+                series_id, recurrence_rule, series_index
+              ) VALUES (
+                ?1, ?2, ?3, 0,
+                ?4, ?5, ?6, ?7, ?8,
+                ?9, ?10, ?11, ?12, ?13,
+                ?14, ?15, ?16, ?17, ?18,
+                ?19, 'pending_payment', ?20, ?21, NULL,
+                ?22, 'pending', ?19, ?19,
+                ?23, ?24, ?25
+              )`
+            )
+            .bind(
+              row.id,
+              row.referenceCode,
+              row.icsUid,
+              session.id,
+              session.title,
+              modeCfg.id,
+              session.durationMinutes,
+              PRACTICE_CONFIG.schedule.bufferMinutes,
+              session.amountCents,
+              PRACTICE_CONFIG.currency,
+              row.startUtc,
+              row.endUtc,
+              clientTimezone,
+              clientName,
+              clientEmail,
+              clientPhone,
+              intakeIntention,
+              intakeCareNotes,
+              nowIso,
+              holdExpiresAt,
+              initialProvider,
+              row.manageTokenHash,
+              row.seriesId,
+              row.recurrenceRule,
+              row.seriesIndex
+            )
+            .run();
+        }
+      } catch (insertErr) {
+        await rollbackInsertedRows();
+        throw insertErr;
       }
+
+      // Post-insert race check across EVERY occurrence so simultaneous requests can never double-hold any window
+      for (let i = 0; i < createdRows.length; i++) {
+        const row = createdRows[i];
+        const raced = await checkSlotOverlapInDb(
+          db,
+          row.id,
+          row.startUtc,
+          row.endUtc,
+          PRACTICE_CONFIG.schedule.bufferMinutes,
+          nowIso,
+          seriesId
+        );
+        if (raced) {
+          await rollbackInsertedRows();
+          return jsonResponse(
+            {
+              error: isRecurringRequest
+                ? `Session ${i + 1} was just claimed moments ago. All holds were released — please choose another opening.`
+                : 'That time was just claimed moments ago. Please choose another opening.',
+              conflictingIndex: isRecurringRequest ? i : 0,
+              conflictingStartUtc: row.startUtc
+            },
+            409
+          );
+        }
+      }
+
+      const totalAmountCents = session.amountCents * createdRows.length;
+      const totalPriceFormatted = `$${(totalAmountCents / 100).toFixed(0)} ${PRACTICE_CONFIG.currency}`;
+
+      const draftBooking = {
+        id: primaryRow.id,
+        referenceCode: primaryRow.referenceCode,
+        clientEmail,
+        mode: modeCfg.id,
+        startUtc: primaryRow.startUtc,
+        endUtc: primaryRow.endUtc,
+        rawManageToken
+      };
 
       let paymentIntent;
       try {
         paymentIntent = await createBookingPaymentIntent({
           env,
           booking: draftBooking,
-          session
+          session,
+          totalAmountCents,
+          seriesCount: createdRows.length,
+          seriesId
         });
       } catch (stripeErr) {
-        await db.prepare(`DELETE FROM bookings WHERE id = ?1`).bind(bookingId).run();
+        await rollbackInsertedRows();
         throw stripeErr;
       }
 
+      const updatedAtIso = new Date().toISOString();
       await db
         .prepare(
           `UPDATE bookings
            SET payment_provider = ?1, payment_intent_id = ?2, updated_at = ?3
            WHERE id = ?4`
         )
-        .bind(paymentIntent.provider, paymentIntent.paymentIntentId, new Date().toISOString(), bookingId)
+        .bind(paymentIntent.provider, paymentIntent.paymentIntentId, updatedAtIso, primaryRow.id)
         .run();
 
+      if (seriesId) {
+        await db
+          .prepare(
+            `UPDATE bookings
+             SET payment_provider = ?1, updated_at = ?2
+             WHERE series_id = ?3 AND id != ?4`
+          )
+          .bind(paymentIntent.provider, updatedAtIso, seriesId, primaryRow.id)
+          .run();
+      }
+
       return jsonResponse({
-        bookingId,
-        referenceCode,
+        bookingId: primaryRow.id,
+        referenceCode: primaryRow.referenceCode,
         holdExpiresAt,
-        amountCents: session.amountCents,
-        priceFormatted: session.priceFormatted,
+        amountCents: totalAmountCents,
+        unitAmountCents: session.amountCents,
+        priceFormatted: totalPriceFormatted,
         currency: PRACTICE_CONFIG.currency,
         paymentMode: paymentIntent.provider,
         paymentIntentId: paymentIntent.paymentIntentId,
         clientSecret: paymentIntent.clientSecret,
-        manageToken: rawManageToken
+        manageToken: rawManageToken,
+        seriesId,
+        recurrenceRule,
+        seriesCount: createdRows.length,
+        occurrences: createdRows.map(r => ({
+          bookingId: r.id,
+          referenceCode: r.referenceCode,
+          seriesIndex: r.seriesIndex ?? 1,
+          startUtc: r.startUtc,
+          endUtc: r.endUtc
+        }))
       }, 201);
     }
 
@@ -872,14 +1165,26 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
 
       if (booking.status === 'pending_payment') {
-        await db
-          .prepare(
-            `UPDATE bookings
-             SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
-             WHERE id = ?2 AND status = 'pending_payment'`
-          )
-          .bind(new Date().toISOString(), booking.id)
-          .run();
+        const nowIso = new Date().toISOString();
+        if (booking.series_id) {
+          await db
+            .prepare(
+              `UPDATE bookings
+               SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
+               WHERE series_id = ?2 AND status = 'pending_payment'`
+            )
+            .bind(nowIso, booking.series_id)
+            .run();
+        } else {
+          await db
+            .prepare(
+              `UPDATE bookings
+               SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
+               WHERE id = ?2 AND status = 'pending_payment'`
+            )
+            .bind(nowIso, booking.id)
+            .run();
+        }
         return jsonResponse({ ok: true, released: true });
       }
 
@@ -926,18 +1231,20 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
 
       if (booking.status === 'confirmed') {
+        const seriesBookings = await loadSeriesBookings(db, booking);
         const thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken });
         const matrixState = await loadSerializedThreadState(db, env, thread);
         return jsonResponse({
-          booking: serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken),
+          booking: serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken, seriesBookings),
           matrix: matrixState
         });
       }
       if (booking.status === 'pending_approval') {
+        const seriesBookings = await loadSeriesBookings(db, booking);
         const thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken });
         const matrixState = await loadSerializedThreadState(db, env, thread);
         return jsonResponse({
-          booking: serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken),
+          booking: serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken, seriesBookings),
           matrix: matrixState
         });
       }
@@ -964,7 +1271,7 @@ export async function handleApiRequest(request, env, ctx = null) {
           );
         }
 
-        const { booking: confirmed, thread } = await finalizeBookingConfirmation({
+        const { booking: confirmed, seriesBookings, thread } = await finalizeBookingConfirmation({
           db,
           env,
           ctx,
@@ -976,7 +1283,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         const matrixState = thread ? await loadSerializedThreadState(db, env, thread) : null;
 
         return jsonResponse({
-          booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken),
+          booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken, seriesBookings),
           matrix: matrixState
         });
       }
@@ -984,10 +1291,17 @@ export async function handleApiRequest(request, env, ctx = null) {
       // Request-to-Book / Interac e-Transfer mode: never auto-confirm or disclose private coordinates.
       // Transition to pending_approval with a bounded 48-hour hold until authenticated practitioner approval.
       if (booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now()) {
-        await db
-          .prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`)
-          .bind(booking.id)
-          .run();
+        if (booking.series_id) {
+          await db
+            .prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE series_id = ?1 AND status = 'pending_payment'`)
+            .bind(booking.series_id)
+            .run();
+        } else {
+          await db
+            .prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`)
+            .bind(booking.id)
+            .run();
+        }
         return jsonResponse({ error: 'Reservation hold expired. Please select a fresh time.' }, 409);
       }
 
@@ -1007,7 +1321,21 @@ export async function handleApiRequest(request, env, ctx = null) {
         .run();
 
       const wonTransition = Number(transitionRes?.meta?.changes ?? transitionRes?.changes ?? 0) === 1;
+      if (wonTransition && booking.series_id) {
+        await db
+          .prepare(
+            `UPDATE bookings
+             SET status = 'pending_approval',
+                 payment_provider = ?1,
+                 hold_expires_at = ?2,
+                 updated_at = ?3
+             WHERE series_id = ?4 AND id != ?5 AND status = 'pending_payment'`
+          )
+          .bind(nextProvider, approvalExpiresAt, nowIso, booking.series_id, booking.id)
+          .run();
+      }
       const pendingBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const seriesBookings = await loadSeriesBookings(db, pendingBooking);
       const thread = await ensureBookingMatrixThread({
         db,
         env,
@@ -1020,14 +1348,22 @@ export async function handleApiRequest(request, env, ctx = null) {
         const emailTask = sendBookingNotifications({
           env,
           booking: pendingBooking,
+          seriesBookings,
           siteOrigin,
           rawManageToken,
           eventKind: 'confirmed'
         }).then(async outcome => {
-          await db
-            .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
-            .bind(outcome.status, new Date().toISOString(), pendingBooking.id)
-            .run();
+          if (pendingBooking.series_id) {
+            await db
+              .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE series_id = ?3`)
+              .bind(outcome.status, new Date().toISOString(), pendingBooking.series_id)
+              .run();
+          } else {
+            await db
+              .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+              .bind(outcome.status, new Date().toISOString(), pendingBooking.id)
+              .run();
+          }
         });
         const awaited = scheduleBackground(ctx, emailTask);
         if (awaited) await awaited;
@@ -1035,7 +1371,7 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       const matrixState = await loadSerializedThreadState(db, env, thread);
       return jsonResponse({
-        booking: serializeConfirmedBooking(pendingBooking, env, siteOrigin, rawManageToken),
+        booking: serializeConfirmedBooking(pendingBooking, env, siteOrigin, rawManageToken, seriesBookings),
         matrix: matrixState
       });
     }
@@ -1073,14 +1409,26 @@ export async function handleApiRequest(request, env, ctx = null) {
         (event?.type === 'payment_intent.canceled' || event?.type === 'payment_intent.payment_failed') &&
         bookingId
       ) {
-        await db
-          .prepare(
-            `UPDATE bookings
-             SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
-             WHERE id = ?2 AND status = 'pending_payment'`
-          )
-          .bind(new Date().toISOString(), bookingId)
-          .run();
+        const target = await db.prepare(`SELECT id, series_id FROM bookings WHERE id = ?1`).bind(bookingId).first();
+        if (target?.series_id) {
+          await db
+            .prepare(
+              `UPDATE bookings
+               SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
+               WHERE series_id = ?2 AND status = 'pending_payment'`
+            )
+            .bind(new Date().toISOString(), target.series_id)
+            .run();
+        } else {
+          await db
+            .prepare(
+              `UPDATE bookings
+               SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1
+               WHERE id = ?2 AND status = 'pending_payment'`
+            )
+            .bind(new Date().toISOString(), bookingId)
+            .run();
+        }
       }
 
       return jsonResponse({ received: true });
@@ -1102,8 +1450,10 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
 
       const methodType = booking.status === 'cancelled' ? 'CANCEL' : 'REQUEST';
+      const seriesBookings = await loadSeriesBookings(db, booking);
       const artifact = buildBookingCalendarArtifact({
         booking,
+        seriesBookings,
         env,
         siteOrigin: getSiteOrigin(request, env),
         rawManageToken: rawToken,
@@ -1137,6 +1487,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
 
       const siteOrigin = getSiteOrigin(request, env);
+      const seriesBookings = await loadSeriesBookings(db, booking);
       const thread = await ensureBookingMatrixThread({
         db,
         env,
@@ -1146,7 +1497,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       const matrixState = await loadSerializedThreadState(db, env, thread);
 
       return jsonResponse({
-        booking: serializeConfirmedBooking(booking, env, siteOrigin, rawToken),
+        booking: serializeConfirmedBooking(booking, env, siteOrigin, rawToken, seriesBookings),
         matrix: matrixState
       });
     }
@@ -1169,10 +1520,24 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
 
       const tokenHash = await sha256Hex(rawToken);
-      const booking = await db
+      const primaryBooking = await db
         .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1`)
         .bind(tokenHash)
         .first();
+      if (!primaryBooking) {
+        return jsonResponse({ error: 'Only active confirmed sessions can be rescheduled.' }, 404);
+      }
+
+      let booking = primaryBooking;
+      const targetBookingId = String(body.bookingId || '').trim();
+      if (targetBookingId && targetBookingId !== primaryBooking.id && primaryBooking.series_id) {
+        const occ = await db
+          .prepare(`SELECT * FROM bookings WHERE id = ?1 AND series_id = ?2`)
+          .bind(targetBookingId, primaryBooking.series_id)
+          .first();
+        if (occ) booking = occ;
+      }
+
       if (!booking || booking.status !== 'confirmed') {
         return jsonResponse({ error: 'Only active confirmed sessions can be rescheduled.' }, 404);
       }
@@ -1232,6 +1597,11 @@ export async function handleApiRequest(request, env, ctx = null) {
         .run();
 
       const updatedBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const updatedPrimary =
+        booking.id === primaryBooking.id
+          ? updatedBooking
+          : await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(primaryBooking.id).first();
+      const seriesBookings = await loadSeriesBookings(db, updatedPrimary);
       const siteOrigin = getSiteOrigin(request, env);
 
       const emailTask = sendBookingNotifications({
@@ -1251,7 +1621,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       if (awaited) await awaited;
 
       return jsonResponse({
-        booking: serializeConfirmedBooking(updatedBooking, env, siteOrigin, rawToken)
+        booking: serializeConfirmedBooking(updatedPrimary, env, siteOrigin, rawToken, seriesBookings)
       });
     }
 
@@ -1650,7 +2020,7 @@ export async function handleApiRequest(request, env, ctx = null) {
       const siteOrigin = getSiteOrigin(request, env);
 
       if (ver.action === 'approve') {
-        const { booking: confirmed, rawManageToken, wonTransition } = await finalizeBookingConfirmation({
+        const { booking: confirmed, seriesBookings, rawManageToken, wonTransition } = await finalizeBookingConfirmation({
           db,
           env,
           ctx,
@@ -1668,19 +2038,20 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({
           ok: true,
           action: 'approve',
-          booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken)
+          booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken, seriesBookings)
         });
       }
 
       const declineReason = String(body.reason || '').trim().slice(0, 600);
       const nextSeq = Number(booking.ics_sequence || 0) + 1;
+      const declineNowIso = new Date().toISOString();
       const updateRes = await db
         .prepare(
           `UPDATE bookings
            SET status = 'cancelled', ics_sequence = ?1, hold_expires_at = NULL, updated_at = ?2
            WHERE id = ?3 AND status = 'pending_approval'`
         )
-        .bind(nextSeq, new Date().toISOString(), booking.id)
+        .bind(nextSeq, declineNowIso, booking.id)
         .run();
 
       const wonDecline = Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
@@ -1688,10 +2059,23 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ error: 'This booking was already processed.' }, 409);
       }
 
+      if (booking.series_id) {
+        await db
+          .prepare(
+            `UPDATE bookings
+             SET status = 'cancelled', ics_sequence = ics_sequence + 1, hold_expires_at = NULL, updated_at = ?1
+             WHERE series_id = ?2 AND id != ?3 AND status = 'pending_approval'`
+          )
+          .bind(declineNowIso, booking.series_id, booking.id)
+          .run();
+      }
+
       const cancelled = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const seriesBookings = await loadSeriesBookings(db, cancelled);
       const cancelTask = sendBookingNotifications({
         env,
         booking: cancelled,
+        seriesBookings,
         siteOrigin,
         rawManageToken: null,
         eventKind: 'cancelled',
@@ -1798,7 +2182,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ error: `Cannot approve booking with status ${booking.status}.` }, 409);
       }
 
-      const { booking: confirmed, rawManageToken } = await finalizeBookingConfirmation({
+      const { booking: confirmed, seriesBookings, rawManageToken } = await finalizeBookingConfirmation({
         db,
         env,
         ctx,
@@ -1810,7 +2194,7 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       return jsonResponse({
         ok: true,
-        booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken)
+        booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken, seriesBookings)
       });
     }
 

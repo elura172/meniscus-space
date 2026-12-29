@@ -54,7 +54,14 @@ export function resolvePrivateSettingDetails(env, mode) {
   };
 }
 
-export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawManageToken = null, method = 'REQUEST' }) {
+export function buildBookingCalendarArtifact({
+  booking,
+  seriesBookings = null,
+  env,
+  siteOrigin,
+  rawManageToken = null,
+  method = 'REQUEST'
+}) {
   const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
   const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
   const isConfirmed = booking?.status === 'confirmed';
@@ -65,9 +72,12 @@ export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawMana
     ? `${siteOrigin}/#manage?token=${encodeURIComponent(rawManageToken)}`
     : `${siteOrigin}/#booking`;
 
+  const items = Array.isArray(seriesBookings) && seriesBookings.length > 0 ? seriesBookings : [booking];
+  const isSeries = items.length > 1;
+
   const prep = getSessionPrep(booking.session_id);
   const descriptionLines = [
-    `${booking.session_title} (${booking.duration_minutes} min)`,
+    `${booking.session_title} (${booking.duration_minutes} min${isSeries ? ` · ${items.length}-session series` : ''})`,
     `Reference: ${booking.reference_code}`,
     `Setting: ${setting.heading}`,
     `Coordinates: ${setting.locationLine}`,
@@ -84,6 +94,7 @@ export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawMana
 
   const icsContent = buildBookingIcs({
     booking,
+    bookings: items,
     method,
     organizerName,
     organizerEmail,
@@ -178,14 +189,18 @@ async function dispatchSingleEmail(env, message) {
 export async function sendBookingNotifications({
   env,
   booking,
+  seriesBookings = null,
   siteOrigin,
   rawManageToken = null,
   eventKind = 'confirmed', // 'confirmed' | 'rescheduled' | 'cancelled'
   declineReason = ''
 }) {
   const method = eventKind === 'cancelled' ? 'CANCEL' : 'REQUEST';
+  const items = Array.isArray(seriesBookings) && seriesBookings.length > 0 ? seriesBookings : [booking];
+  const isSeries = items.length > 1;
   const artifact = buildBookingCalendarArtifact({
     booking,
+    seriesBookings: items,
     env,
     siteOrigin,
     rawManageToken,
@@ -196,9 +211,14 @@ export async function sendBookingNotifications({
 
   const practiceTz = PRACTICE_CONFIG.timezone;
   const clientTz = booking.client_timezone || practiceTz;
-  const timeInClientTz = formatReadableDateTime(booking.start_utc, clientTz);
-  const timeInPracticeTz = formatReadableDateTime(booking.start_utc, practiceTz);
-  const amountDollars = `$${(booking.amount_cents / 100).toFixed(0)} ${booking.currency}`;
+  const timeInClientTz = isSeries
+    ? items.map((item, idx) => `${idx + 1}. ${formatReadableDateTime(item.start_utc, clientTz)}`).join('\n')
+    : formatReadableDateTime(booking.start_utc, clientTz);
+  const timeInPracticeTz = isSeries
+    ? items.map((item, idx) => `${idx + 1}. ${formatReadableDateTime(item.start_utc, practiceTz)}`).join('\n')
+    : formatReadableDateTime(booking.start_utc, practiceTz);
+  const totalAmountCents = items.reduce((sum, item) => sum + Number(item.amount_cents || 0), 0);
+  const amountDollars = `$${(totalAmountCents / 100).toFixed(0)} ${booking.currency}${isSeries ? ` (${items.length} sessions)` : ''}`;
   const mimeType = `text/calendar; method=${method}; charset=UTF-8`;
   const icsFilename = `meniscus-${booking.reference_code.toLowerCase()}.ics`;
 
@@ -273,8 +293,8 @@ export async function sendBookingNotifications({
         <tr style="border-top: 1px solid #edf2f6;">
           <td style="padding: 9px 0; color: #546370;">When</td>
           <td style="padding: 9px 0; color: #19242e;">
-            ${escapeHtml(timeInClientTz)}
-            ${clientTz !== practiceTz ? `<br><span style="font-size: 12px; color: #546370;">Practice time: ${escapeHtml(timeInPracticeTz)}</span>` : ''}
+            ${escapeHtml(timeInClientTz).replace(/\n/g, '<br>')}
+            ${clientTz !== practiceTz ? `<br><span style="font-size: 12px; color: #546370;">Practice time:<br>${escapeHtml(timeInPracticeTz).replace(/\n/g, '<br>')}</span>` : ''}
           </td>
         </tr>
         ${

@@ -287,3 +287,415 @@ export function verifyCandidateSlot({
   }
   return { ok: true, slot: match };
 }
+
+/**
+ * Resolve recurring cadence configuration (weekly / biweekly) and bounds from PRACTICE_CONFIG.
+ */
+export function getRecurrenceConfig(config = PRACTICE_CONFIG) {
+  const rec = config?.schedule?.recurrence || {};
+  return {
+    cadences: rec.cadences || {
+      weekly: { id: 'weekly', label: 'Weekly', intervalDays: 7 },
+      biweekly: { id: 'biweekly', label: 'Biweekly', intervalDays: 14 }
+    },
+    minOccurrences: Number(rec.minOccurrences || 2),
+    maxOccurrences: Number(rec.maxOccurrences || 4),
+    defaultOccurrences: Number(rec.defaultOccurrences || 4),
+    eligibleSessionIds: Array.isArray(rec.eligibleSessionIds)
+      ? rec.eligibleSessionIds
+      : ['ongoing', 'initial', 'immersion']
+  };
+}
+
+/**
+ * Find the nearest open replacement slot for a conflicting occurrence within +/- searchDays
+ * (preferring the same wall-clock time on nearby days, then nearest open time on the same/nearby day).
+ */
+function findNearestReplacementSlot({
+  sessionId,
+  mode,
+  targetStartMs,
+  targetHour,
+  targetMinute,
+  nowMs,
+  protonBusy,
+  dbBusy,
+  config,
+  monthCache,
+  reservedWindows,
+  bufferMinutes
+}) {
+  const tz = config.timezone;
+  const horizonDays = config.schedule.horizonDays;
+  const latestAllowedMs = nowMs + horizonDays * 86_400_000;
+  const earliestAllowedMs = nowMs + config.schedule.minNoticeHours * 3_600_000;
+  const bufMs = Math.max(0, Number(bufferMinutes ?? config.schedule.bufferMinutes)) * 60_000;
+
+  function getMonthDays(year, month) {
+    const mStr = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+    if (!monthCache.has(mStr)) {
+      monthCache.set(
+        mStr,
+        computeMonthSlots({
+          sessionId,
+          mode,
+          monthStr: mStr,
+          nowMs,
+          protonBusy,
+          dbBusy,
+          config
+        }).days
+      );
+    }
+    return monthCache.get(mStr);
+  }
+
+  function conflictsWithReserved(slotStartMs, slotEndMs) {
+    for (const rw of reservedWindows) {
+      if (slotStartMs < rw.endMs + bufMs && slotEndMs + bufMs > rw.startMs) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Clamp search center inside bookable window if targetStartMs exceeded horizon
+  const anchorMs = Math.min(targetStartMs, latestAllowedMs - 3_600_000);
+  const anchorParts = getZonedParts(anchorMs, tz);
+  const targetMinutesOfDay = targetHour * 60 + targetMinute;
+
+  let bestSlot = null;
+  let bestScore = Infinity;
+
+  // Search up to +/- 7 days around the target date
+  for (let delta = -7; delta <= 7; delta++) {
+    const dayNoonMs = zonedDateTimeToUtcMs(
+      anchorParts.year,
+      anchorParts.month,
+      anchorParts.day + delta,
+      12,
+      0,
+      0,
+      tz
+    );
+    if (dayNoonMs + 12 * 3_600_000 < earliestAllowedMs) continue;
+    if (dayNoonMs - 12 * 3_600_000 > latestAllowedMs) continue;
+
+    const p = getZonedParts(dayNoonMs, tz);
+    const ymd = formatYmd(p.year, p.month, p.day);
+    const days = getMonthDays(p.year, p.month);
+    const slots = days[ymd] || [];
+
+    for (const slot of slots) {
+      const sMs = Date.parse(slot.startUtc);
+      const eMs = Date.parse(slot.endUtc);
+      if (conflictsWithReserved(sMs, eMs)) continue;
+
+      const sp = getZonedParts(sMs, tz);
+      const slotMinutesOfDay = sp.hour * 60 + sp.minute;
+      const timeDiffMin = Math.abs(slotMinutesOfDay - targetMinutesOfDay);
+      const dayDistance = Math.abs(sMs - targetStartMs) / 86_400_000;
+      // Prefer forward dates slightly on ties and strongly reward matching the requested wall-clock time
+      const forwardBias = sMs >= targetStartMs ? 0 : 0.15;
+      const score = dayDistance * 100 + (timeDiffMin / 60) * 18 + forwardBias;
+
+      if (score < bestScore) {
+        bestScore = score;
+        bestSlot = {
+          startUtc: slot.startUtc,
+          endUtc: slot.endUtc,
+          ymd
+        };
+      }
+    }
+  }
+
+  return bestSlot;
+}
+
+/**
+ * Preview and validate a recurring series (2..4 sessions, weekly or biweekly) starting at firstStartUtc.
+ * Checks weekly windows, Proton ICS busy events, D1 holds, 24h min notice, 30m buffer, and 60-day horizon.
+ * When any occurrence conflicts, suggests the nearest open replacement slot inline.
+ */
+export function previewRecurringSeries({
+  sessionId,
+  mode,
+  firstStartUtc,
+  cadence = 'biweekly',
+  count = 4,
+  overrides = {},
+  nowMs = Date.now(),
+  protonBusy = [],
+  dbBusy = [],
+  config = PRACTICE_CONFIG
+}) {
+  const session = getSessionById(sessionId);
+  const modeCfg = getModeById(mode);
+  if (!session || !modeCfg) {
+    return { ok: false, error: 'Unknown session type or setting.' };
+  }
+
+  const recCfg = getRecurrenceConfig(config);
+  const cadenceCfg = recCfg.cadences[String(cadence || '').trim().toLowerCase()];
+  if (!cadenceCfg) {
+    return { ok: false, error: 'Unsupported recurrence cadence. Choose weekly or biweekly.' };
+  }
+
+  const numCount = Number(count);
+  if (
+    !Number.isInteger(numCount) ||
+    numCount < recCfg.minOccurrences ||
+    numCount > recCfg.maxOccurrences
+  ) {
+    return {
+      ok: false,
+      error: `Recurring series must include between ${recCfg.minOccurrences} and ${recCfg.maxOccurrences} sessions.`
+    };
+  }
+
+  const firstStartMs = Date.parse(firstStartUtc);
+  if (!Number.isFinite(firstStartMs)) {
+    return { ok: false, error: 'Invalid first session start time.' };
+  }
+
+  const tz = config.timezone;
+  const firstParts = getZonedParts(firstStartMs, tz);
+  const latestAllowedMs = nowMs + config.schedule.horizonDays * 86_400_000;
+  const earliestAllowedMs = nowMs + config.schedule.minNoticeHours * 3_600_000;
+  const bufferMinutes = config.schedule.bufferMinutes;
+  const bufMs = Math.max(0, bufferMinutes) * 60_000;
+  const durationMs = session.durationMinutes * 60_000;
+
+  const monthCache = new Map();
+  function getMonthDays(year, month) {
+    const mStr = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`;
+    if (!monthCache.has(mStr)) {
+      monthCache.set(
+        mStr,
+        computeMonthSlots({
+          sessionId: session.id,
+          mode: modeCfg.id,
+          monthStr: mStr,
+          nowMs,
+          protonBusy,
+          dbBusy,
+          config
+        }).days
+      );
+    }
+    return monthCache.get(mStr);
+  }
+
+  const overrideMap = {};
+  if (Array.isArray(overrides)) {
+    overrides.forEach((val, idx) => {
+      if (val) overrideMap[idx] = String(val).trim();
+    });
+  } else if (overrides && typeof overrides === 'object') {
+    for (const [k, v] of Object.entries(overrides)) {
+      if (v) overrideMap[Number(k)] = String(v).trim();
+    }
+  }
+
+  // First pass: validate requested/overridden slots and record confirmed windows
+  const occurrences = [];
+  const reservedWindows = [];
+
+  for (let i = 0; i < numCount; i++) {
+    const scheduledMs =
+      i === 0
+        ? firstStartMs
+        : zonedDateTimeToUtcMs(
+            firstParts.year,
+            firstParts.month,
+            firstParts.day + i * cadenceCfg.intervalDays,
+            firstParts.hour,
+            firstParts.minute,
+            0,
+            tz
+          );
+    const scheduledIso = new Date(scheduledMs).toISOString();
+    const overrideIso = overrideMap[i] || null;
+    const candidateMs = overrideIso ? Date.parse(overrideIso) : scheduledMs;
+    const candidateIso = Number.isFinite(candidateMs) ? new Date(candidateMs).toISOString() : scheduledIso;
+    const candParts = getZonedParts(Number.isFinite(candidateMs) ? candidateMs : scheduledMs, tz);
+    const candYmd = formatYmd(candParts.year, candParts.month, candParts.day);
+    const days = getMonthDays(candParts.year, candParts.month);
+    const daySlots = days[candYmd] || [];
+    const match = daySlots.find(s => s.startUtc === candidateIso);
+
+    let overlapsSeries = false;
+    if (match) {
+      const sMs = Date.parse(match.startUtc);
+      const eMs = Date.parse(match.endUtc);
+      overlapsSeries = reservedWindows.some(rw => sMs < rw.endMs + bufMs && eMs + bufMs > rw.startMs);
+    }
+
+    if (match && !overlapsSeries) {
+      const sMs = Date.parse(match.startUtc);
+      const eMs = Date.parse(match.endUtc);
+      reservedWindows.push({ startMs: sMs, endMs: eMs });
+      occurrences.push({
+        index: i,
+        seriesIndex: i + 1,
+        scheduledStartUtc: scheduledIso,
+        startUtc: match.startUtc,
+        endUtc: match.endUtc,
+        ymd: candYmd,
+        status: overrideIso ? 'swapped' : 'available',
+        isOverridden: Boolean(overrideIso),
+        reason: null,
+        suggestedSlot: null
+      });
+    } else {
+      let reason = 'That time is unavailable.';
+      if (!Number.isFinite(candidateMs)) {
+        reason = 'Invalid date or time.';
+      } else if (candidateMs > latestAllowedMs) {
+        reason = `Outside the ${config.schedule.horizonDays}-day booking window.`;
+      } else if (candidateMs < earliestAllowedMs) {
+        reason = `Requires at least ${config.schedule.minNoticeHours} hours notice.`;
+      } else if (overlapsSeries) {
+        reason = 'Overlaps another session in this series.';
+      }
+
+      occurrences.push({
+        index: i,
+        seriesIndex: i + 1,
+        scheduledStartUtc: scheduledIso,
+        startUtc: candidateIso,
+        endUtc: new Date((Number.isFinite(candidateMs) ? candidateMs : scheduledMs) + durationMs).toISOString(),
+        ymd: candYmd,
+        status: 'conflict',
+        isOverridden: Boolean(overrideIso),
+        reason,
+        suggestedSlot: null
+      });
+    }
+  }
+
+  // Second pass: compute nearest open replacement slots for any conflicts without colliding with valid occurrences
+  const suggestionReserved = [...reservedWindows];
+  for (const occ of occurrences) {
+    if (occ.status !== 'conflict') continue;
+    const targetMs = Date.parse(occ.startUtc);
+    const suggestion = findNearestReplacementSlot({
+      sessionId: session.id,
+      mode: modeCfg.id,
+      targetStartMs: Number.isFinite(targetMs) ? targetMs : firstStartMs,
+      targetHour: firstParts.hour,
+      targetMinute: firstParts.minute,
+      nowMs,
+      protonBusy,
+      dbBusy,
+      config,
+      monthCache,
+      reservedWindows: suggestionReserved,
+      bufferMinutes
+    });
+    if (suggestion) {
+      occ.suggestedSlot = suggestion;
+      suggestionReserved.push({
+        startMs: Date.parse(suggestion.startUtc),
+        endMs: Date.parse(suggestion.endUtc)
+      });
+    }
+  }
+
+  const hasConflicts = occurrences.some(o => o.status === 'conflict');
+  return {
+    ok: true,
+    sessionId: session.id,
+    mode: modeCfg.id,
+    cadence: cadenceCfg.id,
+    cadenceLabel: cadenceCfg.label,
+    intervalDays: cadenceCfg.intervalDays,
+    count: numCount,
+    durationMinutes: session.durationMinutes,
+    unitAmountCents: session.amountCents,
+    totalAmountCents: session.amountCents * numCount,
+    currency: config.currency,
+    totalPriceFormatted: `$${((session.amountCents * numCount) / 100).toFixed(0)} ${config.currency}`,
+    practiceTimezone: tz,
+    horizonDays: config.schedule.horizonDays,
+    hasConflicts,
+    allAvailable: !hasConflicts,
+    occurrences
+  };
+}
+
+/**
+ * Verify an explicit list of startUtc timestamps as a valid, non-overlapping recurring series.
+ */
+export function verifyRecurringSlots({
+  sessionId,
+  mode,
+  startUtcs,
+  nowMs = Date.now(),
+  protonBusy = [],
+  dbBusy = [],
+  config = PRACTICE_CONFIG
+}) {
+  const session = getSessionById(sessionId);
+  const modeCfg = getModeById(mode);
+  if (!session || !modeCfg) {
+    return { ok: false, reason: 'Unknown session type or setting.' };
+  }
+
+  if (!Array.isArray(startUtcs) || startUtcs.length === 0) {
+    return { ok: false, reason: 'At least one session time is required.' };
+  }
+
+  const recCfg = getRecurrenceConfig(config);
+  if (startUtcs.length > recCfg.maxOccurrences) {
+    return {
+      ok: false,
+      reason: `A recurring series can include at most ${recCfg.maxOccurrences} sessions.`
+    };
+  }
+
+  const bufMs = Math.max(0, Number(config.schedule.bufferMinutes || 0)) * 60_000;
+  const validatedSlots = [];
+
+  for (let i = 0; i < startUtcs.length; i++) {
+    const rawStart = String(startUtcs[i] || '').trim();
+    const check = verifyCandidateSlot({
+      sessionId: session.id,
+      mode: modeCfg.id,
+      startUtc: rawStart,
+      nowMs,
+      protonBusy,
+      dbBusy,
+      config
+    });
+    if (!check.ok) {
+      return {
+        ok: false,
+        reason: `Session ${i + 1} is no longer available. Please pick a replacement opening.`,
+        conflictingIndex: i,
+        conflictingStartUtc: rawStart
+      };
+    }
+
+    const sMs = Date.parse(check.slot.startUtc);
+    const eMs = Date.parse(check.slot.endUtc);
+    for (let j = 0; j < validatedSlots.length; j++) {
+      const prev = validatedSlots[j];
+      const prevStart = Date.parse(prev.startUtc);
+      const prevEnd = Date.parse(prev.endUtc);
+      if (sMs < prevEnd + bufMs && eMs + bufMs > prevStart) {
+        return {
+          ok: false,
+          reason: `Session ${i + 1} overlaps with session ${j + 1} (including the ${config.schedule.bufferMinutes}-minute integration buffer).`,
+          conflictingIndex: i,
+          conflictingStartUtc: check.slot.startUtc
+        };
+      }
+    }
+
+    validatedSlots.push(check.slot);
+  }
+
+  return { ok: true, slots: validatedSlots };
+}
