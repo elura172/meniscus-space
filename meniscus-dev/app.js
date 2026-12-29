@@ -1,5 +1,5 @@
 import { fragment } from './meniscus-shader.js';
-import { STUDIO_CONFIG, parseWorkHash } from './studio.config.js';
+import { parseWorkHash, STUDIO_CONFIG } from './studio.config.js';
 
 const PHI = 1.618034;
 const INV_PHI = 0.618034;
@@ -11,7 +11,7 @@ const STUDY_OPTICS = {
   default: [1.0, 1.0],
   refraction: [1.85, 1.05],
   proportion: [1.05, 1.58],
-  archive: [0.68, 0.70]
+  archive: [0.68, 0.7]
 };
 
 const canvas = document.querySelector('#surface');
@@ -48,7 +48,7 @@ let currentOptics = [1.0, 1.0];
 let targetOptics = [1.0, 1.0];
 let currentDispersion = 1.0;
 let targetDispersion = 1.0;
-let rippleOrigin = [0, 0];
+const rippleOrigin = [0, 0];
 let rippleRadius = 0;
 let rippleAmp = 0;
 let tensionHold = false;
@@ -61,13 +61,15 @@ let markPulseTimer = 0;
 let archiveEchoTimer = 0;
 
 const SHADER_PRESETS = {
-  obsidian: { dispersion: 1.0,  optics: [1.0, 1.0],   swell: CALM_SWELL },
-  prism:    { dispersion: 1.65, optics: [1.95, 1.38], swell: 1.44 },
-  glass:    { dispersion: 0.42, optics: [0.65, 0.72], swell: 0.78 }
+  obsidian: { dispersion: 1.0, optics: [1.0, 1.0], swell: CALM_SWELL },
+  prism: { dispersion: 1.65, optics: [1.95, 1.38], swell: 1.44 },
+  glass: { dispersion: 0.42, optics: [0.65, 0.72], swell: 0.78 }
 };
 
 function uvSpan() {
-  return innerHeight * (1 - INV_PHI) + Math.min(innerWidth, innerHeight) * INV_PHI;
+  return (
+    innerHeight * (1 - INV_PHI) + Math.min(innerWidth, innerHeight) * INV_PHI
+  );
 }
 
 function toUV(clientX, clientY) {
@@ -99,7 +101,11 @@ function triggerCapillaryDrop(clientX, clientY, strength = 0.55) {
 function dropFromElement(el, strength = 0.52) {
   if (!el || reduced.matches) return;
   const r = el.getBoundingClientRect();
-  triggerCapillaryDrop(r.left + r.width * INV_PHI2, r.top + r.height * 0.5, strength);
+  triggerCapillaryDrop(
+    r.left + r.width * INV_PHI2,
+    r.top + r.height * 0.5,
+    strength
+  );
 }
 
 const gl = canvas?.getContext('webgl', {
@@ -129,7 +135,12 @@ function loop(now) {
     Math.abs(targetOptics[1] - currentOptics[1]) > 0.005;
   const dispSettling = Math.abs(targetDispersion - currentDispersion) > 0.004;
   const activeFluid =
-    trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || swellSettling || opticsSettling || dispSettling;
+    trailEnergy > 0.012 ||
+    Math.abs(rippleAmp) > 0.004 ||
+    tensionHold ||
+    swellSettling ||
+    opticsSettling ||
+    dispSettling;
   const minInterval = activeFluid ? 0 : 66.6;
   const elapsed = lastDraw ? now - lastDraw : 0;
   if (lastDraw && minInterval > 0 && elapsed < minInterval - 4) return;
@@ -162,7 +173,7 @@ function loop(now) {
   }
 
   if (pointerActive && targetMouse[0] < 900) {
-    const follow = 1 - Math.pow(1 - INV_PHI2, dt * 26);
+    const follow = 1 - (1 - INV_PHI2) ** (dt * 26);
     if (trail[0] > 900) {
       resetTrail(targetMouse[0], targetMouse[1]);
     } else {
@@ -207,7 +218,8 @@ function loop(now) {
   }
 
   if (dispSettling) {
-    currentDispersion += (targetDispersion - currentDispersion) * Math.min(1, dt * 4.5);
+    currentDispersion +=
+      (targetDispersion - currentDispersion) * Math.min(1, dt * 4.5);
   } else {
     currentDispersion = targetDispersion;
   }
@@ -216,8 +228,10 @@ function loop(now) {
   if (pendingWavelengthNm !== null && now - lastWavelengthFlushAt >= 100) {
     if (pendingWavelengthNm !== lastFlushedWavelengthNm) {
       lastFlushedWavelengthNm = pendingWavelengthNm;
-      if (datumLabelEl) datumLabelEl.textContent = `dev.meniscus.space · λ ${pendingWavelengthNm}nm`;
-      if (activePlateWavelengthEl) activePlateWavelengthEl.textContent = `λ ${pendingWavelengthNm}nm`;
+      if (datumLabelEl)
+        datumLabelEl.textContent = `dev.meniscus.space · λ ${pendingWavelengthNm}nm`;
+      if (activePlateWavelengthEl)
+        activePlateWavelengthEl.textContent = `λ ${pendingWavelengthNm}nm`;
     }
     lastWavelengthFlushAt = now;
     pendingWavelengthNm = null;
@@ -240,7 +254,11 @@ function resize(paint = true) {
   const w = Math.max(1, innerWidth);
   const h = Math.max(1, innerHeight);
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  const baseScale = Math.min(dpr, 1180 / Math.max(w, h), Math.sqrt(620000 / (w * h)));
+  const baseScale = Math.min(
+    dpr,
+    1180 / Math.max(w, h),
+    Math.sqrt(620000 / (w * h))
+  );
   const scale = Math.max(0.35, baseScale * resScale);
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
@@ -249,7 +267,9 @@ function resize(paint = true) {
     const kpx = Math.round((canvas.width * canvas.height) / 1000);
     telemetryEl.textContent = `${canvas.width}×${canvas.height} · ~${kpx}k px · 15–60fps`;
   }
-  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
+  document.querySelectorAll('.work-ledger').forEach((l) => {
+    ledgerBounds.delete(l);
+  });
   if (syncViewport && !lost) syncViewport();
   if (paint && draw && !lost) draw();
   updateRailIndicators();
@@ -276,7 +296,10 @@ function setup() {
     }
     return shader;
   }
-  const vertex = compile(gl.VERTEX_SHADER, 'attribute vec2 aPos;void main(){gl_Position=vec4(aPos,0.0,1.0);}');
+  const vertex = compile(
+    gl.VERTEX_SHADER,
+    'attribute vec2 aPos;void main(){gl_Position=vec4(aPos,0.0,1.0);}'
+  );
   const pixel = compile(gl.FRAGMENT_SHADER, fragment);
   const program = gl.createProgram();
   gl.attachShader(program, vertex);
@@ -285,20 +308,31 @@ function setup() {
   gl.linkProgram(program);
   gl.deleteShader(vertex);
   gl.deleteShader(pixel);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+    throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
 
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+    gl.STATIC_DRAW
+  );
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
   const u = Object.fromEntries(
-    ['uRes', 'uTime', 'uTrail[0]', 'uTrailEnergy', 'uSwell', 'uRipple', 'uOptics', 'uDispersion'].map(n => [
-      n,
-      gl.getUniformLocation(program, n)
-    ])
+    [
+      'uRes',
+      'uTime',
+      'uTrail[0]',
+      'uTrailEnergy',
+      'uSwell',
+      'uRipple',
+      'uOptics',
+      'uDispersion'
+    ].map((n) => [n, gl.getUniformLocation(program, n)])
   );
 
   syncViewport = () => {
@@ -311,7 +345,13 @@ function setup() {
     gl.uniform2fv(u['uTrail[0]'], trail);
     gl.uniform1f(u.uTrailEnergy, trailEnergy);
     gl.uniform1f(u.uSwell, currentSwell);
-    gl.uniform4f(u.uRipple, rippleOrigin[0], rippleOrigin[1], rippleRadius, rippleAmp);
+    gl.uniform4f(
+      u.uRipple,
+      rippleOrigin[0],
+      rippleOrigin[1],
+      rippleRadius,
+      rippleAmp
+    );
     gl.uniform2f(u.uOptics, currentOptics[0], currentOptics[1]);
     gl.uniform1f(u.uDispersion, currentDispersion);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -345,7 +385,7 @@ function sync() {
   start();
 }
 
-canvas?.addEventListener('webglcontextlost', event => {
+canvas?.addEventListener('webglcontextlost', (event) => {
   event.preventDefault();
   lost = true;
   stop();
@@ -361,20 +401,31 @@ canvas?.addEventListener('webglcontextrestored', () => {
   }
 });
 window.addEventListener('resize', scheduleResize, { passive: true });
-window.addEventListener('scroll', () => {
-  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
-}, { passive: true });
+window.addEventListener(
+  'scroll',
+  () => {
+    document.querySelectorAll('.work-ledger').forEach((l) => {
+      ledgerBounds.delete(l);
+    });
+  },
+  { passive: true }
+);
 reduced.addEventListener('change', sync);
 
 function canInteract(event) {
-  return !reduced.matches && !document.hidden && !event.target.closest('input, textarea, .brief-form');
+  return (
+    !reduced.matches &&
+    !document.hidden &&
+    !event.target.closest('input, textarea, .brief-form')
+  );
 }
 
 function queueSpectralWavelength(nx, ny, plateEl = null) {
   if (reduced.matches) return;
   const wave = 0.5 + 0.5 * Math.sin(nx * 2.4 - ny * 1.9 + time * 0.14);
   pendingWavelengthNm = Math.round(442 + wave * 214);
-  if (plateEl) activePlateWavelengthEl = plateEl.querySelector('.plate-wavelength');
+  if (plateEl)
+    activePlateWavelengthEl = plateEl.querySelector('.plate-wavelength');
   clearTimeout(datumSpectrumTimer);
   datumSpectrumTimer = setTimeout(() => {
     pendingWavelengthNm = null;
@@ -394,14 +445,21 @@ function feedTracer(clientX, clientY, boost = 0) {
   targetMouse[0] = nx;
   targetMouse[1] = ny;
   pointerActive = true;
-  trailEnergy = Math.min(1, Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost));
+  trailEnergy = Math.min(
+    1,
+    Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost)
+  );
   queueSpectralWavelength(nx, ny);
 }
 
 window.addEventListener(
   'pointermove',
-  event => {
-    if (holdTimer && !tensionHold && Math.hypot(event.clientX - downX, event.clientY - downY) > 10) {
+  (event) => {
+    if (
+      holdTimer &&
+      !tensionHold &&
+      Math.hypot(event.clientX - downX, event.clientY - downY) > 10
+    ) {
       clearTimeout(holdTimer);
       holdTimer = 0;
     }
@@ -413,13 +471,15 @@ window.addEventListener(
 
 window.addEventListener(
   'pointerdown',
-  event => {
+  (event) => {
     if (!canInteract(event)) return;
     downX = event.clientX;
     downY = event.clientY;
     feedTracer(event.clientX, event.clientY, INV_PHI2);
 
-    const onContent = event.target.closest('a, button, .stage-view, .surface-epigraph');
+    const onContent = event.target.closest(
+      'a, button, .stage-view, .surface-epigraph'
+    );
     if (currentView === 'index' && !onContent && event.button === 0) {
       clearTimeout(holdTimer);
       holdTimer = setTimeout(() => {
@@ -433,7 +493,7 @@ window.addEventListener(
 
 window.addEventListener(
   'pointerup',
-  event => {
+  (event) => {
     releaseTensionHold(true);
     if (event.pointerType === 'touch') {
       pointerActive = false;
@@ -443,7 +503,9 @@ window.addEventListener(
   { passive: true }
 );
 
-window.addEventListener('pointercancel', () => releaseTensionHold(false), { passive: true });
+window.addEventListener('pointercancel', () => releaseTensionHold(false), {
+  passive: true
+});
 document.documentElement.addEventListener('pointerleave', () => {
   releaseTensionHold(false);
   pointerActive = false;
@@ -455,7 +517,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 // Unified pointer, horizontal touch scrub (10px dead zone), and keyboard optical bench
-document.querySelectorAll('.work-ledger').forEach(ledger => {
+document.querySelectorAll('.work-ledger').forEach((ledger) => {
   function refreshBounds() {
     const rect = ledger.getBoundingClientRect();
     const b = { left: rect.left, width: Math.max(1, rect.width) };
@@ -496,12 +558,18 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
 
   ledger.addEventListener(
     'pointerdown',
-    event => {
+    (event) => {
       refreshBounds();
       if (event.pointerType !== 'mouse') {
         const item = event.target.closest('.ledger-item');
         const plate = event.target.closest('.specimen-plate');
-        touchScrub = { x: event.clientX, y: event.clientY, locked: null, item, plate };
+        touchScrub = {
+          x: event.clientX,
+          y: event.clientY,
+          locked: null,
+          item,
+          plate
+        };
       }
     },
     { passive: true }
@@ -509,7 +577,7 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
 
   ledger.addEventListener(
     'pointermove',
-    event => {
+    (event) => {
       const b = ledgerBounds.get(ledger) || refreshBounds();
       if (event.pointerType !== 'mouse') {
         if (!touchScrub || touchScrub.locked === 'v') return;
@@ -553,7 +621,7 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
     { passive: true }
   );
 
-  ledger.querySelectorAll('.specimen-plate').forEach(plate => {
+  ledger.querySelectorAll('.specimen-plate').forEach((plate) => {
     let keyU = 0;
     plate.addEventListener('focus', () => {
       if (reduced.matches) return;
@@ -565,7 +633,7 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
       plate.style.setProperty('--seam-u', '0');
       ledger.style.setProperty('--seam-u', '0');
     });
-    plate.addEventListener('keydown', event => {
+    plate.addEventListener('keydown', (event) => {
       let nextU = null;
       if (event.key === 'ArrowRight') nextU = Math.min(1, keyU + 0.25);
       else if (event.key === 'ArrowLeft') nextU = Math.max(-1, keyU - 0.25);
@@ -575,7 +643,11 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
       event.preventDefault();
       keyU = Number(nextU.toFixed(2));
       if (!reduced.matches) {
-        applySeamNormalized((keyU + 1) / 2, plate.closest('.ledger-item'), plate);
+        applySeamNormalized(
+          (keyU + 1) / 2,
+          plate.closest('.ledger-item'),
+          plate
+        );
       }
     });
   });
@@ -606,7 +678,9 @@ let hasBooted = false;
 let veilTimer = 0;
 let lastIndicatorKey = '';
 
-const PROJECTS_BY_SLUG = new Map((STUDIO_CONFIG.projects || []).map(p => [p.slug, p]));
+const PROJECTS_BY_SLUG = new Map(
+  (STUDIO_CONFIG.projects || []).map((p) => [p.slug, p])
+);
 
 function buildWorkHash(slug = activeWorkSlug, scope = activeWorkScope) {
   const base = slug ? `#work/${encodeURIComponent(slug)}` : '#work';
@@ -622,40 +696,62 @@ function updateWorkDocumentTitle() {
 }
 
 function applyWorkScopeFilter(scope, { syncUrl = false } = {}) {
-  const validScope = (STUDIO_CONFIG.scopeOptions || []).some(s => s.id === scope) ? scope : '';
+  const validScope = (STUDIO_CONFIG.scopeOptions || []).some(
+    (s) => s.id === scope
+  )
+    ? scope
+    : '';
   activeWorkScope = validScope;
 
-  document.querySelectorAll('#work-filter-bar [data-work-scope]').forEach(btn => {
-    const active = (btn.dataset.workScope || '') === validScope;
-    btn.classList.toggle('is-selected', active);
-    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-  });
+  document
+    .querySelectorAll('#work-filter-bar [data-work-scope]')
+    .forEach((btn) => {
+      const active = (btn.dataset.workScope || '') === validScope;
+      btn.classList.toggle('is-selected', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
 
-  document.querySelectorAll('#work-projects-ledger .spec-tag-btn').forEach(btn => {
-    btn.classList.toggle('is-active', Boolean(validScope && btn.dataset.workScope === validScope));
-  });
+  document
+    .querySelectorAll('#work-projects-ledger .spec-tag-btn')
+    .forEach((btn) => {
+      btn.classList.toggle(
+        'is-active',
+        Boolean(validScope && btn.dataset.workScope === validScope)
+      );
+    });
 
-  const items = [...document.querySelectorAll('#work-projects-ledger .ledger-item')];
+  const items = [
+    ...document.querySelectorAll('#work-projects-ledger .ledger-item')
+  ];
   let visibleCount = 0;
-  items.forEach(item => {
-    const scopes = String(item.dataset.scopes || '').split(/\s+/).filter(Boolean);
+  items.forEach((item) => {
+    const scopes = String(item.dataset.scopes || '')
+      .split(/\s+/)
+      .filter(Boolean);
     const match = !validScope || scopes.includes(validScope);
     item.hidden = !match;
     if (match) visibleCount++;
     else if (item.classList.contains('is-expanded')) {
       item.classList.remove('is-expanded');
-      item.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'false');
+      item
+        .querySelector('.ledger-trigger')
+        ?.setAttribute('aria-expanded', 'false');
       if (item.dataset.slug === activeWorkSlug) activeWorkSlug = '';
     }
   });
 
   const countEl = document.querySelector('#work-filter-count');
-  if (countEl) countEl.textContent = `Showing ${visibleCount} of ${items.length}`;
+  if (countEl)
+    countEl.textContent = `Showing ${visibleCount} of ${items.length}`;
   const emptyEl = document.querySelector('#work-empty-state');
   if (emptyEl) emptyEl.hidden = visibleCount > 0;
 
   if (syncUrl && currentView === 'work') {
-    history.replaceState(history.state, '', buildWorkHash(activeWorkSlug, activeWorkScope));
+    history.replaceState(
+      history.state,
+      '',
+      buildWorkHash(activeWorkSlug, activeWorkScope)
+    );
     updateWorkDocumentTitle();
   }
 }
@@ -669,21 +765,28 @@ function expandWorkSlug(slug, { scroll = false } = {}) {
     updateWorkDocumentTitle();
     return;
   }
-  const target = items.find(i => i.dataset.slug === slug);
+  const target = items.find((i) => i.dataset.slug === slug);
   if (!target) return;
   if (target.hidden && activeWorkScope) {
     applyWorkScopeFilter('', { syncUrl: false });
   }
-  items.forEach(item => {
+  items.forEach((item) => {
     const isTarget = item === target;
     item.classList.toggle('is-expanded', isTarget);
-    item.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', isTarget ? 'true' : 'false');
+    item
+      .querySelector('.ledger-trigger')
+      ?.setAttribute('aria-expanded', isTarget ? 'true' : 'false');
   });
   activeWorkSlug = slug;
   syncStageTide();
   updateWorkDocumentTitle();
   if (scroll) {
-    requestAnimationFrame(() => target.scrollIntoView({ behavior: reduced.matches ? 'auto' : 'smooth', block: 'nearest' }));
+    requestAnimationFrame(() =>
+      target.scrollIntoView({
+        behavior: reduced.matches ? 'auto' : 'smooth',
+        block: 'nearest'
+      })
+    );
   }
 }
 
@@ -726,22 +829,29 @@ function openWorkLightbox(slug, triggerEl = null) {
     inquireLink.dataset.inquireScope = project.inquireScope || 'fullstack';
   }
   if (!dialog.open) dialog.showModal();
-  document.querySelector('#work-lightbox-close')?.focus({ preventScroll: true });
+  document
+    .querySelector('#work-lightbox-close')
+    ?.focus({ preventScroll: true });
 }
 
 function closeWorkLightbox() {
   const dialog = document.querySelector('#work-lightbox');
   if (dialog?.open) dialog.close();
-  const returnEl = lightboxReturnFocus && document.contains(lightboxReturnFocus) ? lightboxReturnFocus : null;
+  const returnEl =
+    lightboxReturnFocus && document.contains(lightboxReturnFocus)
+      ? lightboxReturnFocus
+      : null;
   lightboxReturnFocus = null;
   returnEl?.focus?.({ preventScroll: true });
 }
 
-document.querySelector('#work-lightbox')?.addEventListener('cancel', event => {
-  event.preventDefault();
-  closeWorkLightbox();
-});
-document.querySelector('#work-lightbox')?.addEventListener('click', event => {
+document
+  .querySelector('#work-lightbox')
+  ?.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    closeWorkLightbox();
+  });
+document.querySelector('#work-lightbox')?.addEventListener('click', (event) => {
   if (event.target === event.currentTarget) closeWorkLightbox();
 });
 
@@ -752,7 +862,8 @@ function syncBenchSliders() {
   const swellReadout = document.querySelector('#swell-readout');
   if (dispSlider) dispSlider.value = targetDispersion.toFixed(2);
   if (dispReadout) dispReadout.textContent = `${targetDispersion.toFixed(2)}×`;
-  if (swellSlider) swellSlider.value = Math.max(0.6, Math.min(1.8, targetSwell)).toFixed(2);
+  if (swellSlider)
+    swellSlider.value = Math.max(0.6, Math.min(1.8, targetSwell)).toFixed(2);
   if (swellReadout) swellReadout.textContent = `${targetSwell.toFixed(2)}×`;
 }
 
@@ -808,7 +919,12 @@ function updateRailIndicators(previewEl = hoveredNavLink) {
     indicator.style.transform = baseTransform;
     indicator.style.opacity = isPreview ? '0.52' : '1';
 
-    if (lastIndicatorKey && lastIndicatorKey !== key && !reduced.matches && indicator.animate) {
+    if (
+      lastIndicatorKey &&
+      lastIndicatorKey !== key &&
+      !reduced.matches &&
+      indicator.animate
+    ) {
       indicator.animate(
         [
           { transform: `${baseTransform} scaleY(1)` },
@@ -826,7 +942,7 @@ function updateRailIndicators(previewEl = hoveredNavLink) {
   }
 }
 
-document.querySelectorAll('.index-links [data-dialog]').forEach(link => {
+document.querySelectorAll('.index-links [data-dialog]').forEach((link) => {
   link.addEventListener(
     'pointerenter',
     () => {
@@ -908,7 +1024,9 @@ function clearFieldError(el) {
 }
 
 function syncNoteControls() {
-  const hasBudget = Boolean(document.querySelector('#budget-pill-bar [data-budget].is-selected'));
+  const hasBudget = Boolean(
+    document.querySelector('#budget-pill-bar [data-budget].is-selected')
+  );
   const hasAny =
     Boolean(nameField?.value.trim()) ||
     Boolean(emailField?.value.trim()) ||
@@ -928,7 +1046,9 @@ function syncNoteControls() {
 }
 
 function selectScopePill(scopeId, forceOn = false) {
-  const pill = document.querySelector(`#scope-pill-bar [data-scope="${scopeId}"]`);
+  const pill = document.querySelector(
+    `#scope-pill-bar [data-scope="${scopeId}"]`
+  );
   if (!pill) return;
   const next = forceOn ? true : !selectedScopes.has(scopeId);
   if (next) selectedScopes.add(scopeId);
@@ -946,11 +1066,11 @@ try {
   }
 } catch {}
 
-[nameField, timelineField].forEach(el => {
+[nameField, timelineField].forEach((el) => {
   el?.addEventListener('input', () => syncNoteControls());
 });
 
-[emailField, refUrlField].forEach(el => {
+[emailField, refUrlField].forEach((el) => {
   el?.addEventListener('input', () => {
     clearFieldError(el);
     syncNoteControls();
@@ -965,7 +1085,7 @@ noteField?.addEventListener('input', () => {
   } catch {}
 });
 
-noteField?.addEventListener('keydown', event => {
+noteField?.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
     event.preventDefault();
     inquiryForm?.requestSubmit();
@@ -988,7 +1108,9 @@ function applyViewCommit(id) {
     });
   }
 
-  document.querySelectorAll('.is-veiling').forEach(el => el.classList.remove('is-veiling'));
+  document.querySelectorAll('.is-veiling').forEach((el) => {
+    el.classList.remove('is-veiling');
+  });
   Object.entries(stageViews).forEach(([key, section]) => {
     if (section) section.hidden = key !== id;
   });
@@ -996,13 +1118,16 @@ function applyViewCommit(id) {
   if (id === 'inquire') syncNoteControls();
 
   if (didChange && hasBooted) {
-    const target = isStage ? stageViews[id]?.querySelector('h2') : document.querySelector('.masthead a');
+    const target = isStage
+      ? stageViews[id]?.querySelector('h2')
+      : document.querySelector('.masthead a');
     target?.focus({ preventScroll: true });
   }
 }
 
 function renderView(id) {
-  if (hasBooted && id === currentView && (committedView === id || veilTimer)) return;
+  if (hasBooted && id === currentView && (committedView === id || veilTimer))
+    return;
   currentView = id;
   releaseTensionHold(false);
   clearTimeout(veilTimer);
@@ -1015,7 +1140,7 @@ function renderView(id) {
       ? 'Meniscus / dev · Full-spectrum web engineering & interactive systems'
       : `${titles[id]} · Meniscus / dev`;
 
-  document.querySelectorAll('.index-links [data-dialog]').forEach(link => {
+  document.querySelectorAll('.index-links [data-dialog]').forEach((link) => {
     const active = link.dataset.dialog === id;
     link.classList.toggle('is-active', active);
     if (active) link.setAttribute('aria-current', 'page');
@@ -1023,8 +1148,14 @@ function renderView(id) {
   });
   updateRailIndicators();
 
-  if (committedView !== id && hasBooted && !keyboardInstant && !reduced.matches) {
-    const outgoing = stageViews[committedView] || document.querySelector('#surface-epigraph');
+  if (
+    committedView !== id &&
+    hasBooted &&
+    !keyboardInstant &&
+    !reduced.matches
+  ) {
+    const outgoing =
+      stageViews[committedView] || document.querySelector('#surface-epigraph');
     if (outgoing && !outgoing.hidden) {
       outgoing.classList.add('is-veiling');
       veilTimer = setTimeout(() => applyViewCommit(id), 145);
@@ -1043,7 +1174,9 @@ function syncHash() {
     if (parsed.slug) {
       expandWorkSlug(parsed.slug, { scroll: hasBooted });
     } else {
-      const currentlyExpanded = document.querySelector('#work-projects-ledger .ledger-item.is-expanded:not([hidden])');
+      const currentlyExpanded = document.querySelector(
+        '#work-projects-ledger .ledger-item.is-expanded:not([hidden])'
+      );
       activeWorkSlug = currentlyExpanded?.dataset.slug || '';
       updateWorkDocumentTitle();
     }
@@ -1055,11 +1188,13 @@ function syncHash() {
 window.addEventListener('hashchange', syncHash);
 window.addEventListener('popstate', syncHash);
 
-document.addEventListener('click', async event => {
+document.addEventListener('click', async (event) => {
   const skipLink = event.target.closest('.skip-link');
   if (skipLink) {
     event.preventDefault();
-    const target = stageViews[committedView]?.querySelector('h2') || document.querySelector('#surface-epigraph');
+    const target =
+      stageViews[committedView]?.querySelector('h2') ||
+      document.querySelector('#surface-epigraph');
     target?.focus({ preventScroll: true });
     return;
   }
@@ -1077,7 +1212,9 @@ document.addEventListener('click', async event => {
   if (openBenchFromWork) {
     event.preventDefault();
     setBenchDockOpen(true);
-    document.querySelector('#surface-bench-dock [data-shader-preset]')?.focus({ preventScroll: true });
+    document
+      .querySelector('#surface-bench-dock [data-shader-preset]')
+      ?.focus({ preventScroll: true });
     dropFromElement(openBenchFromWork, 0.46);
     return;
   }
@@ -1099,7 +1236,7 @@ document.addEventListener('click', async event => {
     event.preventDefault();
     benchManualOverride = false;
     targetDispersion = 1.0;
-    document.querySelectorAll('[data-shader-preset]').forEach(b => {
+    document.querySelectorAll('[data-shader-preset]').forEach((b) => {
       const active = b.dataset.shaderPreset === 'obsidian';
       b.classList.toggle('is-selected', active);
       b.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -1124,7 +1261,10 @@ document.addEventListener('click', async event => {
     }
     datumBtn.classList.add('is-pulsed');
     clearTimeout(datumPulseTimer);
-    datumPulseTimer = setTimeout(() => datumBtn.classList.remove('is-pulsed'), 620);
+    datumPulseTimer = setTimeout(
+      () => datumBtn.classList.remove('is-pulsed'),
+      620
+    );
     return;
   }
 
@@ -1149,10 +1289,18 @@ document.addEventListener('click', async event => {
 
     if (study === 'refraction') {
       currentOptics = [2.95, 1.15];
-      triggerCapillaryDrop(r.left + r.width * 0.5, r.top + r.height * 0.51, 0.72);
+      triggerCapillaryDrop(
+        r.left + r.width * 0.5,
+        r.top + r.height * 0.51,
+        0.72
+      );
     } else if (study === 'proportion') {
       currentOptics = [1.18, 2.55];
-      triggerCapillaryDrop(r.left + r.width * 0.57, r.top + r.height * 0.594, 0.72);
+      triggerCapillaryDrop(
+        r.left + r.width * 0.57,
+        r.top + r.height * 0.594,
+        0.72
+      );
     } else if (study === 'archive') {
       currentOptics = [0.4, 0.42];
       clearTimeout(archiveEchoTimer);
@@ -1190,7 +1338,11 @@ document.addEventListener('click', async event => {
   if (workScopeBtn) {
     event.preventDefault();
     const nextScope = workScopeBtn.dataset.workScope || '';
-    const toggled = workScopeBtn.classList.contains('spec-tag-btn') && activeWorkScope === nextScope ? '' : nextScope;
+    const toggled =
+      workScopeBtn.classList.contains('spec-tag-btn') &&
+      activeWorkScope === nextScope
+        ? ''
+        : nextScope;
     applyWorkScopeFilter(toggled, { syncUrl: true });
     dropFromElement(workScopeBtn, 0.34);
     return;
@@ -1208,7 +1360,7 @@ document.addEventListener('click', async event => {
     const slug = copyProjBtn.dataset.copySlug || '';
     const canonical = `${STUDIO_CONFIG.publicSiteUrl}/#work/${encodeURIComponent(slug)}`;
     const linkStatusEl = document.querySelector('#work-link-status');
-    const announce = msg => {
+    const announce = (msg) => {
       if (!linkStatusEl) return;
       linkStatusEl.textContent = '';
       requestAnimationFrame(() => {
@@ -1237,12 +1389,18 @@ document.addEventListener('click', async event => {
     if (document.querySelector('#work-lightbox')?.open) closeWorkLightbox();
     const scopeId = scopeLink.dataset.inquireScope;
     if (scopeId) selectScopePill(scopeId, true);
-    triggerCapillaryDrop(event.clientX || innerWidth * 0.4, event.clientY || innerHeight * 0.5, 0.58);
+    triggerCapillaryDrop(
+      event.clientX || innerWidth * 0.4,
+      event.clientY || innerHeight * 0.5,
+      0.58
+    );
     if (currentView !== 'inquire') openStage('inquire', false);
     const briefItem = document.querySelector('#inquire-view .ledger-item');
     if (briefItem && !briefItem.classList.contains('is-expanded')) {
       briefItem.classList.add('is-expanded');
-      briefItem.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'true');
+      briefItem
+        .querySelector('.ledger-trigger')
+        ?.setAttribute('aria-expanded', 'true');
     }
     return;
   }
@@ -1259,7 +1417,9 @@ document.addEventListener('click', async event => {
   if (budgetPill) {
     event.preventDefault();
     const wasSelected = budgetPill.classList.contains('is-selected');
-    const pills = [...document.querySelectorAll('#budget-pill-bar [data-budget]')];
+    const pills = [
+      ...document.querySelectorAll('#budget-pill-bar [data-budget]')
+    ];
     pills.forEach((p, idx) => {
       const active = !wasSelected && p === budgetPill;
       p.classList.toggle('is-selected', active);
@@ -1275,7 +1435,7 @@ document.addEventListener('click', async event => {
   if (copyBtn) {
     event.preventDefault();
     const copyStatusEl = document.querySelector('#copy-email-status');
-    const announceCopyStatus = msg => {
+    const announceCopyStatus = (msg) => {
       if (!copyStatusEl) return;
       copyStatusEl.textContent = '';
       requestAnimationFrame(() => {
@@ -1290,7 +1450,9 @@ document.addEventListener('click', async event => {
       dropFromElement(copyBtn, 0.45);
     } catch {
       copyBtn.textContent = 'Copy failed';
-      announceCopyStatus(`Copy failed. Use the mailto link for ${STUDIO_CONFIG.defaultContactEmail}.`);
+      announceCopyStatus(
+        `Copy failed. Use the mailto link for ${STUDIO_CONFIG.defaultContactEmail}.`
+      );
     }
     copyResetTimer = setTimeout(() => {
       copyBtn.textContent = 'Copy';
@@ -1301,17 +1463,31 @@ document.addEventListener('click', async event => {
 
   const homeMark = event.target.closest('[data-surface-home]');
   if (homeMark) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    )
+      return;
     event.preventDefault();
     if (reduced.matches) {
       time = (time + 1.2) % 10240.0;
       paintStaticIfReduced();
     } else {
-      triggerCapillaryDrop(event.clientX || innerWidth * 0.12, event.clientY || 64, currentView !== 'index' ? 0.62 : 0.52);
+      triggerCapillaryDrop(
+        event.clientX || innerWidth * 0.12,
+        event.clientY || 64,
+        currentView !== 'index' ? 0.62 : 0.52
+      );
     }
     homeMark.classList.add('is-pulsed');
     clearTimeout(markPulseTimer);
-    markPulseTimer = setTimeout(() => homeMark.classList.remove('is-pulsed'), 520);
+    markPulseTimer = setTimeout(
+      () => homeMark.classList.remove('is-pulsed'),
+      520
+    );
     if (currentView !== 'index') closeStage(false);
     return;
   }
@@ -1327,7 +1503,7 @@ document.addEventListener('click', async event => {
       targetOptics = [...preset.optics];
       targetSwell = preset.swell;
       syncBenchSliders();
-      document.querySelectorAll('[data-shader-preset]').forEach(b => {
+      document.querySelectorAll('[data-shader-preset]').forEach((b) => {
         const active = b === presetBtn;
         b.classList.toggle('is-selected', active);
         b.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -1345,10 +1521,24 @@ document.addEventListener('click', async event => {
 
   const trigger = event.target.closest('[data-dialog]');
   if (trigger) {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    )
+      return;
     event.preventDefault();
-    triggerCapillaryDrop(event.clientX || innerWidth * 0.2, event.clientY || innerHeight * INV_PHI2, 0.56);
-    if (trigger.closest('.index-links') && currentView === trigger.dataset.dialog) {
+    triggerCapillaryDrop(
+      event.clientX || innerWidth * 0.2,
+      event.clientY || innerHeight * INV_PHI2,
+      0.56
+    );
+    if (
+      trigger.closest('.index-links') &&
+      currentView === trigger.dataset.dialog
+    ) {
       closeStage(false);
     } else {
       openStage(trigger.dataset.dialog, false);
@@ -1364,22 +1554,32 @@ document.addEventListener('click', async event => {
     if (item) {
       const expanding = !item.classList.contains('is-expanded');
       if (expanding && ledger) {
-        ledger.querySelectorAll('.ledger-item.is-expanded').forEach(sib => {
+        ledger.querySelectorAll('.ledger-item.is-expanded').forEach((sib) => {
           if (sib !== item) {
             sib.classList.remove('is-expanded');
-            sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', 'false');
+            sib
+              .querySelector('.ledger-trigger')
+              ?.setAttribute('aria-expanded', 'false');
           }
         });
       }
       item.classList.toggle('is-expanded', expanding);
       ledgerTrigger.setAttribute('aria-expanded', expanding ? 'true' : 'false');
       if (ledger?.id === 'work-projects-ledger' && currentView === 'work') {
-        activeWorkSlug = expanding ? (item.dataset.slug || '') : '';
-        history.replaceState(history.state, '', buildWorkHash(activeWorkSlug, activeWorkScope));
+        activeWorkSlug = expanding ? item.dataset.slug || '' : '';
+        history.replaceState(
+          history.state,
+          '',
+          buildWorkHash(activeWorkSlug, activeWorkScope)
+        );
         updateWorkDocumentTitle();
       }
       syncStageTide();
-      triggerCapillaryDrop(event.clientX || innerWidth * 0.5, event.clientY || innerHeight * 0.45, expanding ? 0.42 : 0.26);
+      triggerCapillaryDrop(
+        event.clientX || innerWidth * 0.5,
+        event.clientY || innerHeight * 0.45,
+        expanding ? 0.42 : 0.26
+      );
     }
     return;
   }
@@ -1392,16 +1592,20 @@ document.addEventListener('click', async event => {
     if (refUrlField) refUrlField.value = '';
     if (noteField) noteField.value = '';
     selectedScopes.clear();
-    document.querySelectorAll('#scope-pill-bar [data-scope]').forEach(p => {
+    document.querySelectorAll('#scope-pill-bar [data-scope]').forEach((p) => {
       p.classList.remove('is-selected');
       p.setAttribute('aria-pressed', 'false');
     });
-    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach((p, idx) => {
-      p.classList.remove('is-selected');
-      p.setAttribute('aria-checked', 'false');
-      p.tabIndex = idx === 0 ? 0 : -1;
+    document
+      .querySelectorAll('#budget-pill-bar [data-budget]')
+      .forEach((p, idx) => {
+        p.classList.remove('is-selected');
+        p.setAttribute('aria-checked', 'false');
+        p.tabIndex = idx === 0 ? 0 : -1;
+      });
+    [emailField, refUrlField, noteField].forEach((el) => {
+      clearFieldError(el);
     });
-    [emailField, refUrlField, noteField].forEach(el => clearFieldError(el));
     try {
       sessionStorage.removeItem('meniscus.dev.brief');
     } catch {}
@@ -1415,13 +1619,15 @@ document.addEventListener('click', async event => {
 });
 
 const budgetGroupEl = document.querySelector('#budget-pill-bar');
-budgetGroupEl?.addEventListener('keydown', event => {
+budgetGroupEl?.addEventListener('keydown', (event) => {
   const pills = [...budgetGroupEl.querySelectorAll('[role="radio"]')];
   const idx = pills.indexOf(event.target?.closest('[role="radio"]'));
   if (idx === -1 || pills.length === 0) return;
   let next = -1;
-  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (idx + 1) % pills.length;
-  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (idx - 1 + pills.length) % pills.length;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+    next = (idx + 1) % pills.length;
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+    next = (idx - 1 + pills.length) % pills.length;
   else if (event.key === 'Home') next = 0;
   else if (event.key === 'End') next = pills.length - 1;
   if (next === -1) return;
@@ -1438,7 +1644,7 @@ budgetGroupEl?.addEventListener('keydown', event => {
 });
 
 // Project brief submission -> POST /api/inquire (Cloudflare Email Service)
-inquiryForm?.addEventListener('submit', async event => {
+inquiryForm?.addEventListener('submit', async (event) => {
   event.preventDefault();
   const nameEl = inquiryForm.querySelector('#inq-name');
   const emailEl = inquiryForm.querySelector('#inq-email');
@@ -1446,7 +1652,8 @@ inquiryForm?.addEventListener('submit', async event => {
   const refUrlEl = inquiryForm.querySelector('#inq-ref-url');
   const websiteEl = inquiryForm.querySelector('#inq-website');
   const selectedBudget =
-    document.querySelector('#budget-pill-bar [data-budget].is-selected')?.dataset.budget || '';
+    document.querySelector('#budget-pill-bar [data-budget].is-selected')
+      ?.dataset.budget || '';
 
   const email = emailEl?.value.trim() || '';
   const referenceUrl = refUrlEl?.value.trim() || '';
@@ -1470,7 +1677,9 @@ inquiryForm?.addEventListener('submit', async event => {
     }
   };
 
-  [emailEl, refUrlEl, noteField].forEach(el => clearFieldError(el));
+  [emailEl, refUrlEl, noteField].forEach((el) => {
+    clearFieldError(el);
+  });
   dropFromElement(submitBtn || inquiryForm, 0.78);
 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -1498,7 +1707,10 @@ inquiryForm?.addEventListener('submit', async event => {
 
   if (message.length < 8) {
     setFieldError(noteField, 'inq-status');
-    setStatus('Share a brief sentence or two about your project (at least 8 characters).', true);
+    setStatus(
+      'Share a brief sentence or two about your project (at least 8 characters).',
+      true
+    );
     noteField?.focus();
     return;
   }
@@ -1524,7 +1736,8 @@ inquiryForm?.addEventListener('submit', async event => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.delivered === false) {
       setStatus(
-        data.error || 'Email delivery is unavailable right now. Your brief is still here — write directly to',
+        data.error ||
+          'Email delivery is unavailable right now. Your brief is still here — write directly to',
         true,
         true
       );
@@ -1537,16 +1750,20 @@ inquiryForm?.addEventListener('submit', async event => {
     if (timelineEl) timelineEl.value = '';
     if (refUrlEl) refUrlEl.value = '';
     selectedScopes.clear();
-    document.querySelectorAll('#scope-pill-bar [data-scope]').forEach(p => {
+    document.querySelectorAll('#scope-pill-bar [data-scope]').forEach((p) => {
       p.classList.remove('is-selected');
       p.setAttribute('aria-pressed', 'false');
     });
-    document.querySelectorAll('#budget-pill-bar [data-budget]').forEach((p, idx) => {
-      p.classList.remove('is-selected');
-      p.setAttribute('aria-checked', 'false');
-      p.tabIndex = idx === 0 ? 0 : -1;
+    document
+      .querySelectorAll('#budget-pill-bar [data-budget]')
+      .forEach((p, idx) => {
+        p.classList.remove('is-selected');
+        p.setAttribute('aria-checked', 'false');
+        p.tabIndex = idx === 0 ? 0 : -1;
+      });
+    [emailField, refUrlField, noteField].forEach((el) => {
+      clearFieldError(el);
     });
-    [emailField, refUrlField, noteField].forEach(el => clearFieldError(el));
     try {
       sessionStorage.removeItem('meniscus.dev.brief');
     } catch {}
@@ -1555,7 +1772,11 @@ inquiryForm?.addEventListener('submit', async event => {
     const ref = data.reference ? ` (${data.reference})` : '';
     setStatus(`Received${ref} · replies in 1–2 business days`, false);
   } catch {
-    setStatus('Network paused. Your brief is intact — write directly to', true, true);
+    setStatus(
+      'Network paused. Your brief is intact — write directly to',
+      true,
+      true
+    );
   } finally {
     if (submitBtn) submitBtn.disabled = false;
   }
@@ -1568,24 +1789,40 @@ function flashShortcutKey(keyName) {
   setTimeout(() => el.classList.remove('is-pressed'), 300);
 }
 
-window.addEventListener('keydown', event => {
+window.addEventListener('keydown', (event) => {
   if (event.isComposing) return;
 
   const noMod = !event.metaKey && !event.ctrlKey && !event.altKey;
 
   if (noMod) {
-    const navItem = event.target?.closest?.('.ledger-trigger, .index-links [data-dialog]');
+    const navItem = event.target?.closest?.(
+      '.ledger-trigger, .index-links [data-dialog]'
+    );
     if (navItem) {
       const group = navItem.closest('.work-ledger, .index-links');
       const items = group
-        ? [...group.querySelectorAll(navItem.matches('.ledger-trigger') ? '.ledger-trigger' : '[data-dialog]')]
+        ? [
+            ...group.querySelectorAll(
+              navItem.matches('.ledger-trigger')
+                ? '.ledger-trigger'
+                : '[data-dialog]'
+            )
+          ]
         : [];
       const idx = items.indexOf(navItem);
       if (idx !== -1 && items.length > 1) {
-        const isHoriz = group.classList.contains('index-links') && innerWidth <= 600;
+        const isHoriz =
+          group.classList.contains('index-links') && innerWidth <= 600;
         let next = -1;
-        if (event.key === 'ArrowDown' || (isHoriz && event.key === 'ArrowRight')) next = (idx + 1) % items.length;
-        else if (event.key === 'ArrowUp' || (isHoriz && event.key === 'ArrowLeft'))
+        if (
+          event.key === 'ArrowDown' ||
+          (isHoriz && event.key === 'ArrowRight')
+        )
+          next = (idx + 1) % items.length;
+        else if (
+          event.key === 'ArrowUp' ||
+          (isHoriz && event.key === 'ArrowLeft')
+        )
           next = (idx - 1 + items.length) % items.length;
         else if (event.key === 'Home') next = 0;
         else if (event.key === 'End') next = items.length - 1;
@@ -1599,7 +1836,10 @@ window.addEventListener('keydown', event => {
   }
 
   // Guard editable form controls BEFORE Escape so Escape inside inputs never closes the inquiry view
-  if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (
+    event.target?.closest?.('input, textarea, select, [contenteditable="true"]')
+  )
+    return;
 
   if (noMod && event.key === 'Escape') {
     const dock = document.querySelector('#surface-bench-dock');
@@ -1618,7 +1858,8 @@ window.addEventListener('keydown', event => {
   }
 
   // Modifier-gated global shortcuts (Alt+Shift + physical key code, WCAG 2.2 SC 2.1.4)
-  if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey) return;
+  if (!event.altKey || !event.shiftKey || event.ctrlKey || event.metaKey)
+    return;
   const shortcutMap = {
     KeyW: { target: 'work', key: 'w' },
     KeyC: { target: 'capabilities', key: 'c' },
@@ -1629,7 +1870,10 @@ window.addEventListener('keydown', event => {
   if (match) {
     event.preventDefault();
     flashShortcutKey(match.key);
-    dropFromElement(document.querySelector(`.index-links [data-dialog="${match.target}"]`), 0.48);
+    dropFromElement(
+      document.querySelector(`.index-links [data-dialog="${match.target}"]`),
+      0.48
+    );
     openStage(match.target, true);
   }
 });
@@ -1642,10 +1886,13 @@ const swellReadout = document.querySelector('#swell-readout');
 
 dispersionSlider?.addEventListener('input', () => {
   benchManualOverride = true;
-  const val = Math.max(0.35, Math.min(1.8, parseFloat(dispersionSlider.value) || 1.0));
+  const val = Math.max(
+    0.35,
+    Math.min(1.8, parseFloat(dispersionSlider.value) || 1.0)
+  );
   targetDispersion = val;
   if (dispersionReadout) dispersionReadout.textContent = `${val.toFixed(2)}×`;
-  document.querySelectorAll('[data-shader-preset]').forEach(b => {
+  document.querySelectorAll('[data-shader-preset]').forEach((b) => {
     b.classList.remove('is-selected');
     b.setAttribute('aria-pressed', 'false');
   });
@@ -1657,10 +1904,13 @@ dispersionSlider?.addEventListener('input', () => {
 
 swellSlider?.addEventListener('input', () => {
   benchManualOverride = true;
-  const val = Math.max(0.6, Math.min(1.8, parseFloat(swellSlider.value) || CALM_SWELL));
+  const val = Math.max(
+    0.6,
+    Math.min(1.8, parseFloat(swellSlider.value) || CALM_SWELL)
+  );
   targetSwell = val;
   if (swellReadout) swellReadout.textContent = `${val.toFixed(2)}×`;
-  document.querySelectorAll('[data-shader-preset]').forEach(b => {
+  document.querySelectorAll('[data-shader-preset]').forEach((b) => {
     b.classList.remove('is-selected');
     b.setAttribute('aria-pressed', 'false');
   });

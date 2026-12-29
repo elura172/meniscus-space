@@ -7,9 +7,13 @@ function getLiveLunarCycleInfo() {
   const synodicMonthMs = 29.530588853 * 24 * 60 * 60 * 1000;
   const refNewMoon = Date.UTC(2025, 0, 29, 12, 36, 0);
   const phaseProgress =
-    ((((Date.now() - refNewMoon) % synodicMonthMs) + synodicMonthMs) % synodicMonthMs) /
+    ((((Date.now() - refNewMoon) % synodicMonthMs) + synodicMonthMs) %
+      synodicMonthMs) /
     synodicMonthMs;
-  const lunarDay = Math.max(1, Math.min(30, Math.floor(phaseProgress * 30) + 1));
+  const lunarDay = Math.max(
+    1,
+    Math.min(30, Math.floor(phaseProgress * 30) + 1)
+  );
   const tide = lunarDay <= 15 ? 'Waxing' : 'Waning';
   return { lunarDay, tide };
 }
@@ -65,7 +69,10 @@ function escapeXml(str) {
 }
 
 function wrapLines(text, maxChars, maxLines) {
-  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const words = String(text || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   const lines = [];
   let current = '';
   for (const word of words) {
@@ -88,10 +95,16 @@ export async function handleOgImageRequest(request, _env) {
   const preset = VIEW_PRESETS[viewKey] || VIEW_PRESETS.index;
 
   const title = (url.searchParams.get('title') || preset.title).slice(0, 120);
-  const subtitle = (url.searchParams.get('subtitle') || preset.subtitle).slice(0, 220);
+  const subtitle = (url.searchParams.get('subtitle') || preset.subtitle).slice(
+    0,
+    220
+  );
   const kicker = (url.searchParams.get('kicker') || preset.kicker).slice(0, 80);
   const { lunarDay, tide } = getLiveLunarCycleInfo();
-  const badge = (url.searchParams.get('lunar') || `AIR.MENISCUS.SPACE · LUNAR DAY ${lunarDay} (${tide})`).slice(0, 72);
+  const badge = (
+    url.searchParams.get('lunar') ||
+    `AIR.MENISCUS.SPACE · LUNAR DAY ${lunarDay} (${tide})`
+  ).slice(0, 72);
 
   const navItems = [
     { idx: '01', label: 'Sessions' },
@@ -194,7 +207,8 @@ export async function handleOgImageRequest(request, _env) {
     headers: {
       'Content-Type': 'image/svg+xml; charset=utf-8',
       'Cache-Control': 'public, max-age=3600, s-maxage=3600',
-      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+      'Content-Security-Policy':
+        "default-src 'none'; frame-ancestors 'none'; sandbox",
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff'
     }

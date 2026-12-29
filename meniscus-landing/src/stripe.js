@@ -60,15 +60,20 @@ export async function createBookingPaymentIntent({ env, booking, session }) {
 }
 
 export async function retrieveStripePaymentIntent(env, paymentIntentId) {
-  const res = await fetch(`${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(paymentIntentId)}`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${String(env.STRIPE_SECRET_KEY).trim()}`
+  const res = await fetch(
+    `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(paymentIntentId)}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${String(env.STRIPE_SECRET_KEY).trim()}`
+      }
     }
-  });
+  );
   const data = await res.json();
   if (!res.ok) {
-    const msg = data?.error?.message || `Unable to verify payment status (HTTP ${res.status})`;
+    const msg =
+      data?.error?.message ||
+      `Unable to verify payment status (HTTP ${res.status})`;
     throw new Error(msg);
   }
   return data;

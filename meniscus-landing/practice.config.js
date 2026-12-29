@@ -30,12 +30,12 @@ export const PRACTICE_CONFIG = {
         3: [{ start: '14:30', end: '18:30' }], // Wednesday
         4: [{ start: '14:30', end: '18:30' }], // Thursday
         5: [{ start: '14:30', end: '18:30' }], // Friday
-        6: [{ start: '11:00', end: '16:00' }]  // Saturday
+        6: [{ start: '11:00', end: '16:00' }] // Saturday
       },
       in_person: {
         3: [{ start: '14:30', end: '18:30' }], // Wednesday
         5: [{ start: '14:30', end: '18:30' }], // Friday
-        6: [{ start: '11:00', end: '16:00' }]  // Saturday
+        6: [{ start: '11:00', end: '16:00' }] // Saturday
       }
     }
   },
@@ -45,13 +45,15 @@ export const PRACTICE_CONFIG = {
       id: 'online',
       label: 'Online',
       shortDetail: 'Private video room',
-      publicNote: 'Standing private room link (plus simple instructions if preparing a warm herbal compress at home) is shared upon confirmation.'
+      publicNote:
+        'Standing private room link (plus simple instructions if preparing a warm herbal compress at home) is shared upon confirmation.'
     },
     in_person: {
       id: 'in_person',
       label: 'In-person',
       shortDetail: 'Quiet studio',
-      publicNote: 'Exact studio address and arrival notes (with warm herbal oil compresses prepared for you) are shared upon confirmation.'
+      publicNote:
+        'Exact studio address and arrival notes (with warm herbal oil compresses prepared for you) are shared upon confirmation.'
     }
   },
 
@@ -60,7 +62,8 @@ export const PRACTICE_CONFIG = {
       id: 'ongoing',
       idx: '01',
       title: 'Breath & Movement',
-      domain: '75 min · Gentle Joint Clearing (Né-Jang), Vessel Breath & Custom Routine',
+      domain:
+        '75 min · Gentle Joint Clearing (Né-Jang), Vessel Breath & Custom Routine',
       durationMinutes: 75,
       amountCents: 16500,
       priceFormatted: '$165 CAD',
@@ -73,7 +76,8 @@ export const PRACTICE_CONFIG = {
       id: 'initial',
       idx: '02',
       title: 'Vocal Resonance & Settling',
-      domain: '60 min · Five Acoustic Tones, Breath Cadence & Nervous-System Reset',
+      domain:
+        '60 min · Five Acoustic Tones, Breath Cadence & Nervous-System Reset',
       durationMinutes: 60,
       amountCents: 14000,
       priceFormatted: '$140 CAD',
@@ -86,7 +90,8 @@ export const PRACTICE_CONFIG = {
       id: 'immersion',
       idx: '03',
       title: 'Warm Compress & Deep Restoration',
-      domain: '90 min · Nervous-System Recovery, Spiced-Oil Compress (Hor-mé) & Grounding',
+      domain:
+        '90 min · Nervous-System Recovery, Spiced-Oil Compress (Hor-mé) & Grounding',
       durationMinutes: 90,
       amountCents: 19500,
       priceFormatted: '$195 CAD',
@@ -139,7 +144,7 @@ export function getSessionPrep(sessionId) {
 }
 
 export function getSessionById(sessionId) {
-  return PRACTICE_CONFIG.sessions.find(s => s.id === sessionId) || null;
+  return PRACTICE_CONFIG.sessions.find((s) => s.id === sessionId) || null;
 }
 
 export function getModeById(modeId) {

@@ -3,7 +3,10 @@ import { handleApiRequest } from './router.js';
 function withApiSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
   if (!headers.has('Strict-Transport-Security')) {
-    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    headers.set(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains'
+    );
   }
   if (!headers.has('X-Content-Type-Options')) {
     headers.set('X-Content-Type-Options', 'nosniff');
@@ -15,7 +18,10 @@ function withApiSecurityHeaders(response: Response): Response {
     headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   }
   if (!headers.has('Content-Security-Policy')) {
-    headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    headers.set(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-ancestors 'none'"
+    );
   }
   return new Response(response.body, {
     status: response.status,

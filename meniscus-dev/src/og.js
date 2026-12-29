@@ -54,7 +54,10 @@ function escapeXml(str) {
 }
 
 function wrapLines(text, maxChars, maxLines) {
-  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  const words = String(text || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   const lines = [];
   let current = '';
   for (const word of words) {
@@ -77,7 +80,10 @@ export async function handleOgImageRequest(request) {
   const preset = VIEW_PRESETS[viewKey] || VIEW_PRESETS.index;
 
   const title = (url.searchParams.get('title') || preset.title).slice(0, 120);
-  const subtitle = (url.searchParams.get('subtitle') || preset.subtitle).slice(0, 220);
+  const subtitle = (url.searchParams.get('subtitle') || preset.subtitle).slice(
+    0,
+    220
+  );
   const kicker = (url.searchParams.get('kicker') || preset.kicker).slice(0, 80);
 
   const navItems = [
@@ -181,7 +187,8 @@ export async function handleOgImageRequest(request) {
     headers: {
       'Content-Type': 'image/svg+xml; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
-      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+      'Content-Security-Policy':
+        "default-src 'none'; frame-ancestors 'none'; sandbox",
       'X-Frame-Options': 'DENY',
       'X-Content-Type-Options': 'nosniff'
     }

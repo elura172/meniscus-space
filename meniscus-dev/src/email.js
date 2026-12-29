@@ -10,22 +10,33 @@ function escapeHtml(str) {
 
 export function sanitizeHeaderText(str) {
   return String(str || '')
-    .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+    .replace(/[\r\n\p{Cc}]+/gu, ' ')
     .trim();
 }
 
 async function dispatchEmail(env, message) {
-  const configuredProvider = String(env?.EMAIL_PROVIDER || 'auto').trim().toLowerCase();
-  const fromAddress = sanitizeHeaderText(env?.EMAIL_FROM || 'studio@meniscus.space');
+  const configuredProvider = String(env?.EMAIL_PROVIDER || 'auto')
+    .trim()
+    .toLowerCase();
+  const fromAddress = sanitizeHeaderText(
+    env?.EMAIL_FROM || 'studio@meniscus.space'
+  );
   const resendKey = String(env?.RESEND_API_KEY || '').trim();
-  const hasCfEmailBinding = Boolean(env?.EMAIL && typeof env.EMAIL.send === 'function');
+  const hasCfEmailBinding = Boolean(
+    env?.EMAIL && typeof env.EMAIL.send === 'function'
+  );
   const safeSubject = sanitizeHeaderText(message.subject);
-  const safeFromName = sanitizeHeaderText(message.fromName) || STUDIO_CONFIG.studioName;
+  const safeFromName =
+    sanitizeHeaderText(message.fromName) || STUDIO_CONFIG.studioName;
   const safeTo = sanitizeHeaderText(message.to);
   const safeReplyTo = sanitizeHeaderText(message.replyTo || fromAddress);
 
   // 1. Native Cloudflare Email Service Workers Binding
-  if ((configuredProvider === 'cloudflare' || configuredProvider === 'auto') && hasCfEmailBinding && fromAddress) {
+  if (
+    (configuredProvider === 'cloudflare' || configuredProvider === 'auto') &&
+    hasCfEmailBinding &&
+    fromAddress
+  ) {
     const result = await env.EMAIL.send({
       to: safeTo,
       from: { email: fromAddress, name: safeFromName },
@@ -34,11 +45,19 @@ async function dispatchEmail(env, message) {
       text: message.text,
       html: message.html
     });
-    return { delivered: true, provider: 'cloudflare', messageId: result?.messageId || null };
+    return {
+      delivered: true,
+      provider: 'cloudflare',
+      messageId: result?.messageId || null
+    };
   }
 
   // 2. Optional Resend HTTP Fallback
-  if ((configuredProvider === 'resend' || configuredProvider === 'auto') && resendKey && fromAddress) {
+  if (
+    (configuredProvider === 'resend' || configuredProvider === 'auto') &&
+    resendKey &&
+    fromAddress
+  ) {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -89,9 +108,13 @@ export async function sendProjectInquiry({
   referenceUrl = '',
   message
 }) {
-  const recipient = String(env?.CONTACT_EMAIL || STUDIO_CONFIG.defaultContactEmail).trim();
-  const scopeList = scopes.length > 0 ? scopes.join(' · ') : 'General / Full-Spectrum';
-  const subjectName = sanitizeHeaderText(senderName || senderEmail) || 'Visitor';
+  const recipient = String(
+    env?.CONTACT_EMAIL || STUDIO_CONFIG.defaultContactEmail
+  ).trim();
+  const scopeList =
+    scopes.length > 0 ? scopes.join(' · ') : 'General / Full-Spectrum';
+  const subjectName =
+    sanitizeHeaderText(senderName || senderEmail) || 'Visitor';
   const receivedIso = new Date().toISOString();
 
   const text = [
@@ -109,7 +132,7 @@ export async function sendProjectInquiry({
     'BRIEF:',
     message
   ]
-    .filter(line => line !== null)
+    .filter((line) => line !== null)
     .join('\n');
 
   const html = `

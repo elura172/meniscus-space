@@ -1,10 +1,10 @@
-import http from 'node:http';
-import { readFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
-import { handleApiRequest } from './src/router.js';
+import { fileURLToPath } from 'node:url';
 import { createLocalD1 } from './src/local-d1.js';
+import { handleApiRequest } from './src/router.js';
 
 const safeRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
 
@@ -19,7 +19,10 @@ function loadDotDevVars() {
     const eq = trimmed.indexOf('=');
     if (eq > 0) {
       const k = trimmed.slice(0, eq).trim();
-      const v = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+      const v = trimmed
+        .slice(eq + 1)
+        .trim()
+        .replace(/^['"]|['"]$/g, '');
       loaded[k] = v;
     }
   }
@@ -64,7 +67,9 @@ async function bridgeApiRequest(req, res) {
   const fullUrl = `http://${LOCAL_HOST}${safePath}`;
   const reqPath = safePath.split('?')[0].replace(/\/+$/, '');
   const maxBytes =
-    reqPath === '/api/webhooks/stripe' ? MAX_BRIDGE_BYTES_WEBHOOK : MAX_BRIDGE_BYTES_DEFAULT;
+    reqPath === '/api/webhooks/stripe'
+      ? MAX_BRIDGE_BYTES_WEBHOOK
+      : MAX_BRIDGE_BYTES_DEFAULT;
 
   let bodyBuffer;
   if (req.method !== 'GET' && req.method !== 'HEAD') {
@@ -102,7 +107,12 @@ async function bridgeApiRequest(req, res) {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) {
     const lk = k.toLowerCase();
-    if (lk === 'cf-connecting-ip' || lk === 'x-local-client-ip' || lk === 'host') continue;
+    if (
+      lk === 'cf-connecting-ip' ||
+      lk === 'x-local-client-ip' ||
+      lk === 'host'
+    )
+      continue;
     if (Array.isArray(v)) headers.set(k, v.join(', '));
     else if (typeof v === 'string') headers.set(k, v);
   }
@@ -131,44 +141,53 @@ async function bridgeApiRequest(req, res) {
   res.end(req.method === 'HEAD' ? undefined : Buffer.from(arrayBuf));
 }
 
-http.createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url || '/', 'http://localhost');
+http
+  .createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', 'http://localhost');
 
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-      await bridgeApiRequest(req, res);
-      return;
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+        await bridgeApiRequest(req, res);
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+        return;
+      }
+
+      const relPath = decodeURIComponent(
+        url.pathname === '/' ? '/index.html' : url.pathname
+      );
+      const filename = path.resolve(safeRoot, '.' + relPath);
+      const relative = path.relative(safeRoot, filename);
+
+      if (
+        relative.startsWith('..') ||
+        path.isAbsolute(relative) ||
+        !ALLOWED_PUBLIC_FILES.has(relative)
+      ) {
+        res
+          .writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+          .end('Not found');
+        return;
+      }
+
+      const data = await readFile(filename);
+      res.writeHead(200, {
+        'Content-Type':
+          types[path.extname(filename)] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      res.end(req.method === 'HEAD' ? undefined : data);
+    } catch (err) {
+      console.error('Server error:', err);
+      res
+        .writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+        .end('Internal error');
     }
-
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { Allow: 'GET, HEAD' }).end();
-      return;
-    }
-
-    const relPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filename = path.resolve(safeRoot, '.' + relPath);
-    const relative = path.relative(safeRoot, filename);
-
-    if (
-      relative.startsWith('..') ||
-      path.isAbsolute(relative) ||
-      !ALLOWED_PUBLIC_FILES.has(relative)
-    ) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
-      return;
-    }
-
-    const data = await readFile(filename);
-    res.writeHead(200, {
-      'Content-Type': types[path.extname(filename)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    res.end(req.method === 'HEAD' ? undefined : data);
-  } catch (err) {
-    console.error('Server error:', err);
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Internal error');
-  }
-}).listen(port, LOCAL_BIND_HOST, () => {
-  console.log(`Meniscus practice & booking server: http://localhost:${port}`);
-});
+  })
+  .listen(port, LOCAL_BIND_HOST, () => {
+    console.log(`Meniscus practice & booking server: http://localhost:${port}`);
+  });

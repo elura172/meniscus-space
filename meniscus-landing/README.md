@@ -1,6 +1,6 @@
 # Meniscus — Independent practice
 
-Run `npm run dev` and open http://localhost:4173. No dependencies or build step. `npm run check` validates JavaScript syntax.
+Install dependencies with `npm ci`, then run `npm run dev` and open http://localhost:4173. Built and deployed to Cloudflare Workers with `vite`, `@cloudflare/vite-plugin`, and `cf` (`npm run build` runs `cf build`; `npm run deploy` builds and deploys), with `number-flow` as a runtime dependency. Run `npm run check` to validate JavaScript syntax and `npm test` to run the test suite.
 
 ## Current version
 

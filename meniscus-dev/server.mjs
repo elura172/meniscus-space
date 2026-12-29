@@ -1,8 +1,8 @@
-import http from 'node:http';
-import { readFile } from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { handleApiRequest } from './src/router.js';
 
 const safeRoot = path.resolve(fileURLToPath(new URL('.', import.meta.url)));
@@ -18,7 +18,10 @@ function loadDotDevVars() {
     const eq = trimmed.indexOf('=');
     if (eq > 0) {
       const k = trimmed.slice(0, eq).trim();
-      const v = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+      const v = trimmed
+        .slice(eq + 1)
+        .trim()
+        .replace(/^['"]|['"]$/g, '');
       loaded[k] = v;
     }
   }
@@ -49,7 +52,9 @@ const port = Number(process.env.PORT || 4174);
 const MAX_BRIDGE_BYTES = 32 * 1024;
 
 function getSafeLocalHost(rawHost) {
-  const cleaned = String(rawHost || '').trim().toLowerCase();
+  const cleaned = String(rawHost || '')
+    .trim()
+    .toLowerCase();
   if (cleaned === `localhost:${port}` || cleaned === `127.0.0.1:${port}`) {
     return cleaned;
   }
@@ -123,44 +128,53 @@ async function bridgeApiRequest(req, res) {
   res.end(req.method === 'HEAD' ? undefined : Buffer.from(arrayBuf));
 }
 
-http.createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url || '/', 'http://localhost');
+http
+  .createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || '/', 'http://localhost');
 
-    if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-      await bridgeApiRequest(req, res);
-      return;
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+        await bridgeApiRequest(req, res);
+        return;
+      }
+
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+        return;
+      }
+
+      const relPath = decodeURIComponent(
+        url.pathname === '/' ? '/index.html' : url.pathname
+      );
+      const filename = path.resolve(safeRoot, '.' + relPath);
+      const relative = path.relative(safeRoot, filename);
+
+      if (
+        relative.startsWith('..') ||
+        path.isAbsolute(relative) ||
+        !ALLOWED_PUBLIC_FILES.has(relative)
+      ) {
+        res
+          .writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+          .end('Not found');
+        return;
+      }
+
+      const data = await readFile(filename);
+      res.writeHead(200, {
+        'Content-Type':
+          types[path.extname(filename)] || 'application/octet-stream',
+        'Cache-Control': 'no-cache',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      res.end(req.method === 'HEAD' ? undefined : data);
+    } catch (err) {
+      console.error('Server error:', err);
+      res
+        .writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' })
+        .end('Internal error');
     }
-
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
-      res.writeHead(405, { Allow: 'GET, HEAD' }).end();
-      return;
-    }
-
-    const relPath = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filename = path.resolve(safeRoot, '.' + relPath);
-    const relative = path.relative(safeRoot, filename);
-
-    if (
-      relative.startsWith('..') ||
-      path.isAbsolute(relative) ||
-      !ALLOWED_PUBLIC_FILES.has(relative)
-    ) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
-      return;
-    }
-
-    const data = await readFile(filename);
-    res.writeHead(200, {
-      'Content-Type': types[path.extname(filename)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-      'X-Content-Type-Options': 'nosniff'
-    });
-    res.end(req.method === 'HEAD' ? undefined : data);
-  } catch (err) {
-    console.error('Server error:', err);
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Internal error');
-  }
-}).listen(port, '127.0.0.1', () => {
-  console.log(`Meniscus Dev studio server: http://localhost:${port}`);
-});
+  })
+  .listen(port, '127.0.0.1', () => {
+    console.log(`Meniscus Dev studio server: http://localhost:${port}`);
+  });

@@ -1,8 +1,8 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { handleOgImageRequest } from '../src/og.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -22,7 +22,10 @@ test('OG SVG endpoint returns strict sandbox CSP and X-Frame-Options', async () 
 });
 
 test('public/_headers defines HSTS, CSP, and immutable asset caching', () => {
-  const headersText = readFileSync(path.join(pkgRoot, 'public', '_headers'), 'utf8');
+  const headersText = readFileSync(
+    path.join(pkgRoot, 'public', '_headers'),
+    'utf8'
+  );
   assert.match(headersText, /Strict-Transport-Security:\s*max-age=31536000/i);
   assert.match(headersText, /Content-Security-Policy:/i);
   assert.match(headersText, /\/assets\/\*/);
@@ -53,7 +56,10 @@ test('expressive UI contracts: 60fps WebGL, wavefront polarity toggle, glass tok
   assert.match(css, /--glass-fill:/);
   assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\)/);
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\)/);
-  assert.doesNotMatch(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/);
+  assert.doesNotMatch(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/
+  );
 
   // 60fps active loop, rAF resize, wavefront hysteresis thresholds, cached ledger bounds, and static reduced-motion paint
   assert.match(appJs, /const minInterval = activeFluid \? 0 : 66\.6;/);
@@ -63,4 +69,3 @@ test('expressive UI contracts: 60fps WebGL, wavefront polarity toggle, glass tok
   assert.match(appJs, /function paintStaticIfReduced\(\)/);
   assert.match(appJs, /function getLedgerBounds\(\)/);
 });
-

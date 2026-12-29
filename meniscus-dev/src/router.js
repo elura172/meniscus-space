@@ -50,7 +50,9 @@ async function readBoundedJson(request, maxBytes = MAX_JSON_BYTES) {
 
 function isValidEmail(email) {
   const s = String(email || '').trim();
-  return s.length >= 5 && s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+  return (
+    s.length >= 5 && s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
+  );
 }
 
 function generateBriefReference() {
@@ -75,17 +77,22 @@ function getTrustedClientIp(request) {
 function checkRateLimit(request) {
   const ip = getTrustedClientIp(request);
   const now = Date.now();
-  const recent = (rateBuckets.get(ip) || []).filter(ts => now - ts < RATE_WINDOW_MS);
+  const recent = (rateBuckets.get(ip) || []).filter(
+    (ts) => now - ts < RATE_WINDOW_MS
+  );
   if (recent.length >= RATE_MAX_REQUESTS) {
     rateBuckets.set(ip, recent);
-    const retryAfterSec = Math.max(1, Math.ceil((RATE_WINDOW_MS - (now - recent[0])) / 1000));
+    const retryAfterSec = Math.max(
+      1,
+      Math.ceil((RATE_WINDOW_MS - (now - recent[0])) / 1000)
+    );
     return { ok: false, retryAfterSec };
   }
   recent.push(now);
   rateBuckets.set(ip, recent);
   if (rateBuckets.size > 500) {
     for (const [key, stamps] of rateBuckets.entries()) {
-      const alive = stamps.filter(ts => now - ts < RATE_WINDOW_MS);
+      const alive = stamps.filter((ts) => now - ts < RATE_WINDOW_MS);
       if (alive.length === 0) rateBuckets.delete(key);
       else rateBuckets.set(key, alive);
     }
@@ -103,13 +110,18 @@ function isValidReferenceUrl(raw) {
   }
 }
 
-const VALID_SCOPES = new Map(STUDIO_CONFIG.scopeOptions.map(opt => [opt.id, opt.label]));
+const VALID_SCOPES = new Map(
+  STUDIO_CONFIG.scopeOptions.map((opt) => [opt.id, opt.label])
+);
 
 export async function handleApiRequest(request, env, _ctx) {
   const url = new URL(request.url);
   const { pathname } = url;
 
-  if (pathname === '/api/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+  if (
+    pathname === '/api/health' &&
+    (request.method === 'GET' || request.method === 'HEAD')
+  ) {
     return jsonResponse({
       ok: true,
       service: 'meniscus-dev',
@@ -118,7 +130,10 @@ export async function handleApiRequest(request, env, _ctx) {
     });
   }
 
-  if (pathname === '/api/og' && (request.method === 'GET' || request.method === 'HEAD')) {
+  if (
+    pathname === '/api/og' &&
+    (request.method === 'GET' || request.method === 'HEAD')
+  ) {
     return handleOgImageRequest(request, env);
   }
 
@@ -126,7 +141,10 @@ export async function handleApiRequest(request, env, _ctx) {
     const limitCheck = checkRateLimit(request);
     if (!limitCheck.ok) {
       return jsonResponse(
-        { error: 'Too many notes in a short window. Please email directly or wait a few minutes.' },
+        {
+          error:
+            'Too many notes in a short window. Please email directly or wait a few minutes.'
+        },
         429,
         { 'Retry-After': String(limitCheck.retryAfterSec) }
       );
@@ -141,30 +159,59 @@ export async function handleApiRequest(request, env, _ctx) {
 
     // Silent honeypot trap for automated form bots
     if (String(payload?.website || '').trim().length > 0) {
-      return jsonResponse({ ok: true, reference: generateBriefReference(), delivered: true, provider: 'accepted' }, 200);
+      return jsonResponse(
+        {
+          ok: true,
+          reference: generateBriefReference(),
+          delivered: true,
+          provider: 'accepted'
+        },
+        200
+      );
     }
 
-    const senderName = String(payload?.name || '').trim().slice(0, 120);
-    const senderEmail = String(payload?.email || '').trim().slice(0, 254);
-    const timeline = String(payload?.timeline || '').trim().slice(0, 80);
-    const budget = String(payload?.budget || '').trim().slice(0, 80);
-    const referenceUrl = String(payload?.referenceUrl || '').trim().slice(0, 300);
-    const message = String(payload?.message || '').trim().slice(0, 4000);
+    const senderName = String(payload?.name || '')
+      .trim()
+      .slice(0, 120);
+    const senderEmail = String(payload?.email || '')
+      .trim()
+      .slice(0, 254);
+    const timeline = String(payload?.timeline || '')
+      .trim()
+      .slice(0, 80);
+    const budget = String(payload?.budget || '')
+      .trim()
+      .slice(0, 80);
+    const referenceUrl = String(payload?.referenceUrl || '')
+      .trim()
+      .slice(0, 300);
+    const message = String(payload?.message || '')
+      .trim()
+      .slice(0, 4000);
     const rawScopes = Array.isArray(payload?.scopes) ? payload.scopes : [];
     const scopes = rawScopes
-      .map(id => VALID_SCOPES.get(String(id || '').trim()))
+      .map((id) => VALID_SCOPES.get(String(id || '').trim()))
       .filter(Boolean);
 
     if (!isValidEmail(senderEmail)) {
-      return jsonResponse({ error: 'Please enter a valid email address so I can reply.' }, 400);
+      return jsonResponse(
+        { error: 'Please enter a valid email address so I can reply.' },
+        400
+      );
     }
 
     if (!isValidReferenceUrl(referenceUrl)) {
-      return jsonResponse({ error: 'Reference link must start with https:// or http://.' }, 400);
+      return jsonResponse(
+        { error: 'Reference link must start with https:// or http://.' },
+        400
+      );
     }
 
     if (message.length < 8) {
-      return jsonResponse({ error: 'Share a brief sentence or two about what you are building.' }, 400);
+      return jsonResponse(
+        { error: 'Share a brief sentence or two about what you are building.' },
+        400
+      );
     }
 
     const referenceCode = generateBriefReference();
@@ -220,7 +267,9 @@ export async function handleApiRequest(request, env, _ctx) {
   }
 
   if (pathname === '/api/inquire') {
-    return jsonResponse({ error: 'Method not allowed.' }, 405, { Allow: 'POST' });
+    return jsonResponse({ error: 'Method not allowed.' }, 405, {
+      Allow: 'POST'
+    });
   }
 
   return jsonResponse({ error: 'API route not found.' }, 404);

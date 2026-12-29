@@ -1,22 +1,28 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { handleApiRequest } from '../src/router.js';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { handleOgImageRequest } from '../src/og.js';
-import { STUDIO_CONFIG, parseWorkHash } from '../studio.config.js';
+import { handleApiRequest } from '../src/router.js';
+import { parseWorkHash, STUDIO_CONFIG } from '../studio.config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
 
 test('GET /api/health returns ok and GET /api/og enforces sandbox CSP', async () => {
-  const healthRes = await handleApiRequest(new Request('https://dev.meniscus.space/api/health'), {});
+  const healthRes = await handleApiRequest(
+    new Request('https://dev.meniscus.space/api/health'),
+    {}
+  );
   assert.equal(healthRes.status, 200);
   const health = await healthRes.json();
   assert.equal(health.ok, true);
 
-  const ogRes = await handleApiRequest(new Request('https://dev.meniscus.space/api/og'), {});
+  const ogRes = await handleApiRequest(
+    new Request('https://dev.meniscus.space/api/og'),
+    {}
+  );
   assert.equal(ogRes.status, 200);
   assert.equal(
     ogRes.headers.get('Content-Security-Policy'),
@@ -35,7 +41,8 @@ test('POST /api/inquire returns 503 when email delivery is unconfigured', async 
     body: JSON.stringify({
       name: 'Ada',
       email: 'ada@example.com',
-      message: 'We would love to build a calm edge-rendered studio site together.'
+      message:
+        'We would love to build a calm edge-rendered studio site together.'
     })
   });
   const res = await handleApiRequest(req, {});
@@ -107,7 +114,8 @@ test('POST /api/inquire delivers via EMAIL binding, strips CRLF headers, and ign
     body: JSON.stringify({
       name: 'Ada',
       email: 'ada@example.com',
-      message: 'Sixth inquiry from same CF-Connecting-IP should be rate limited.'
+      message:
+        'Sixth inquiry from same CF-Connecting-IP should be rate limited.'
     })
   });
   const limitedRes = await handleApiRequest(sixthReq, env);
@@ -116,7 +124,10 @@ test('POST /api/inquire delivers via EMAIL binding, strips CRLF headers, and ign
 });
 
 test('public/_headers defines HSTS, CSP, and immutable asset caching', () => {
-  const headersText = readFileSync(path.join(pkgRoot, 'public', '_headers'), 'utf8');
+  const headersText = readFileSync(
+    path.join(pkgRoot, 'public', '_headers'),
+    'utf8'
+  );
   assert.match(headersText, /Strict-Transport-Security:\s*max-age=31536000/i);
   assert.match(headersText, /Content-Security-Policy:/i);
   assert.match(headersText, /\/assets\/\*/);
@@ -126,7 +137,10 @@ test('public/_headers defines HSTS, CSP, and immutable asset caching', () => {
 test('index.html exposes visible required/min-length instructions and polite copy-email live region', () => {
   const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
   assert.match(html, /Email\s*<span class="optional-tag">\(required\)<\/span>/);
-  assert.match(html, /What are we building\?\s*<span class="optional-tag">\(required · min 8 chars\)<\/span>/);
+  assert.match(
+    html,
+    /What are we building\?\s*<span class="optional-tag">\(required · min 8 chars\)<\/span>/
+  );
   assert.match(
     html,
     /<span[^>]+class="[^"]*sr-only[^"]*"[^>]+id="copy-email-status"[^>]+role="status"[^>]+aria-live="polite"[^>]*>/
@@ -139,7 +153,10 @@ test('expressive UI contracts: persistent Surface Bench dock, 60fps WebGL, GPU r
   const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
 
   // Persistent collapsible Surface Bench dock in left rail + controls
-  assert.match(html, /id="surface-bench-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="surface-bench-dock"/);
+  assert.match(
+    html,
+    /id="surface-bench-toggle"[^>]*aria-expanded="false"[^>]*aria-controls="surface-bench-dock"/
+  );
   assert.match(html, /id="surface-bench-dock"[^>]*hidden/);
   assert.match(html, /id="dispersion-slider"/);
   assert.match(html, /id="swell-slider"/);
@@ -152,7 +169,10 @@ test('expressive UI contracts: persistent Surface Bench dock, 60fps WebGL, GPU r
   assert.match(css, /--glass-fill:/);
   assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\)/);
   assert.match(css, /@media \(prefers-reduced-transparency: reduce\)/);
-  assert.doesNotMatch(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/);
+  assert.doesNotMatch(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/
+  );
   assert.match(css, /touch-action:\s*pan-y/);
 
   // 60fps active loop, throttled rAF wavelength flush, GPU scaleY indicator, keyboard optical bench
@@ -167,30 +187,60 @@ test('expressive UI contracts: persistent Surface Bench dock, 60fps WebGL, GPU r
 
 test('7977cb45: parseWorkHash, project preview assets, capability filters, copy-link, and native lightbox', () => {
   // Pure hash parsing for project slugs, scope filters, aliases, and invalid inputs
-  assert.deepEqual(parseWorkHash('#work/meniscus-air'), { view: 'work', slug: 'meniscus-air', scope: '' });
-  assert.deepEqual(parseWorkHash('#work?scope=shader'), { view: 'work', slug: '', scope: 'shader' });
+  assert.deepEqual(parseWorkHash('#work/meniscus-air'), {
+    view: 'work',
+    slug: 'meniscus-air',
+    scope: ''
+  });
+  assert.deepEqual(parseWorkHash('#work?scope=shader'), {
+    view: 'work',
+    slug: '',
+    scope: 'shader'
+  });
   assert.deepEqual(parseWorkHash('#projects/heliophase?scope=fullstack'), {
     view: 'work',
     slug: 'heliophase',
     scope: 'fullstack'
   });
-  assert.deepEqual(parseWorkHash('#work/nonexistent-slug?scope=bogus'), { view: 'work', slug: '', scope: '' });
-  assert.deepEqual(parseWorkHash('#contact'), { view: 'inquire', slug: '', scope: '' });
+  assert.deepEqual(parseWorkHash('#work/nonexistent-slug?scope=bogus'), {
+    view: 'work',
+    slug: '',
+    scope: ''
+  });
+  assert.deepEqual(parseWorkHash('#contact'), {
+    view: 'inquire',
+    slug: '',
+    scope: ''
+  });
   assert.deepEqual(parseWorkHash(''), { view: 'index', slug: '', scope: '' });
 
   // All 6 structured projects have real 16:10 SVG preview files in public/work/
   assert.equal(STUDIO_CONFIG.projects.length, 6);
   for (const project of STUDIO_CONFIG.projects) {
     assert.ok(project.slug && project.previewSrc.startsWith('/work/'));
-    const assetPath = path.join(pkgRoot, 'public', project.previewSrc.replace(/^\//, ''));
-    assert.equal(existsSync(assetPath), true, `Missing preview visual: ${assetPath}`);
+    const assetPath = path.join(
+      pkgRoot,
+      'public',
+      project.previewSrc.replace(/^\//, '')
+    );
+    assert.equal(
+      existsSync(assetPath),
+      true,
+      `Missing preview visual: ${assetPath}`
+    );
     const svg = readFileSync(assetPath, 'utf8');
-    assert.match(svg, /viewBox="0 0 800 500"/, `Expected 16:10 viewBox on ${project.slug}`);
+    assert.match(
+      svg,
+      /viewBox="0 0 800 500"/,
+      `Expected 16:10 viewBox on ${project.slug}`
+    );
   }
 
   // Private builds are explicitly labeled redacted/annotated
-  const heliophase = STUDIO_CONFIG.projects.find(p => p.slug === 'heliophase');
-  const troy = STUDIO_CONFIG.projects.find(p => p.slug === 'troy-benoit-art');
+  const heliophase = STUDIO_CONFIG.projects.find(
+    (p) => p.slug === 'heliophase'
+  );
+  const troy = STUDIO_CONFIG.projects.find((p) => p.slug === 'troy-benoit-art');
   assert.match(heliophase.previewCaption, /Redacted/i);
   assert.match(troy.previewCaption, /Redacted/i);
 
@@ -199,7 +249,10 @@ test('7977cb45: parseWorkHash, project preview assets, capability filters, copy-
   const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
   assert.match(html, /id="work-filter-bar"/);
   assert.match(html, /id="work-filter-count"/);
-  assert.match(html, /id="work-link-status"[^>]*role="status"[^>]*aria-live="polite"/);
+  assert.match(
+    html,
+    /id="work-link-status"[^>]*role="status"[^>]*aria-live="polite"/
+  );
   assert.match(html, /<dialog[^>]*id="work-lightbox"/);
   assert.match(html, /data-copy-slug="meniscus-air"/);
   assert.match(html, /data-preview-slug="heliophase"/);
@@ -207,4 +260,3 @@ test('7977cb45: parseWorkHash, project preview assets, capability filters, copy-
   assert.match(appJs, /openWorkLightbox/);
   assert.match(appJs, /navigator\.clipboard/);
 });
-

@@ -56,7 +56,15 @@ export function isValidTimeZone(tz) {
 
 export function getZonedParts(utcMs, timeZone) {
   const parts = getFormatter(timeZone).formatToParts(new Date(utcMs));
-  const out = { year: 0, month: 0, day: 0, weekday: 0, hour: 0, minute: 0, second: 0 };
+  const out = {
+    year: 0,
+    month: 0,
+    day: 0,
+    weekday: 0,
+    hour: 0,
+    minute: 0,
+    second: 0
+  };
   for (const p of parts) {
     if (p.type === 'year') out.year = Number(p.value);
     else if (p.type === 'month') out.month = Number(p.value);
@@ -71,7 +79,14 @@ export function getZonedParts(utcMs, timeZone) {
 
 function getOffsetMsAt(utcMs, timeZone) {
   const p = getZonedParts(utcMs, timeZone);
-  const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
+  const asUtc = Date.UTC(
+    p.year,
+    p.month - 1,
+    p.day,
+    p.hour,
+    p.minute,
+    p.second
+  );
   const roundedUtc = Math.floor(utcMs / 1000) * 1000;
   return asUtc - roundedUtc;
 }
@@ -80,7 +95,15 @@ function getOffsetMsAt(utcMs, timeZone) {
  * Convert wall-clock date/time in an IANA timeZone to exact UTC milliseconds.
  * Two-pass offset refinement handles DST transitions cleanly.
  */
-export function zonedDateTimeToUtcMs(year, month, day, hour = 0, minute = 0, second = 0, timeZone = 'UTC') {
+export function zonedDateTimeToUtcMs(
+  year,
+  month,
+  day,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  timeZone = 'UTC'
+) {
   const naiveUtc = Date.UTC(year, month - 1, day, hour, minute, second);
   const offset1 = getOffsetMsAt(naiveUtc, timeZone);
   const pass1 = naiveUtc - offset1;

@@ -1,47 +1,52 @@
-import { PRACTICE_CONFIG, getSessionById, getModeById, getSessionPrep } from '../practice.config.js';
-import { isValidTimeZone, zonedDateTimeToUtcMs } from './time.js';
-import { fetchProtonBusyWindows } from './ics.js';
 import {
-  fetchDbBusyIntervals,
+  getModeById,
+  getSessionById,
+  getSessionPrep,
+  PRACTICE_CONFIG
+} from '../practice.config.js';
+import {
   computeMonthSlots,
-  verifyCandidateSlot,
+  fetchDbBusyIntervals,
+  findEarliestAvailableDate,
   getMaxBookableMonth,
-  findEarliestAvailableDate
+  verifyCandidateSlot
 } from './availability.js';
 import {
-  generateSecureToken,
   generateReferenceCode,
+  generateSecureToken,
   sha256Hex,
   timingSafeEqualStrings,
-  verifyStripeWebhookSignature,
-  verifyPractitionerActionToken
+  verifyPractitionerActionToken,
+  verifyStripeWebhookSignature
 } from './crypto.js';
 import {
-  isStripeConfigured,
-  createBookingPaymentIntent,
-  retrieveStripePaymentIntent
-} from './stripe.js';
-import {
-  resolvePrivateSettingDetails,
   buildBookingCalendarArtifact,
+  resolvePrivateSettingDetails,
   sendBookingNotifications,
   sendInquiryNotification,
   sendWaitlistNotifications
 } from './email.js';
+import { fetchProtonBusyWindows } from './ics.js';
 import {
-  ensureMatrixTables,
-  getMatrixConfig,
-  ensureSanctuaryThread,
-  ensureBookingMatrixThread,
-  createInquiryMatrixThread,
-  postMessageToMatrixThread,
   connectClientMatrixId,
+  createInquiryMatrixThread,
+  ensureBookingMatrixThread,
+  ensureMatrixTables,
+  ensureSanctuaryThread,
+  generateNgaksoDemoWav,
+  getMatrixConfig,
   loadSerializedThreadState,
-  syncControlRoomCommands,
+  postMessageToMatrixThread,
   proxyMatrixMedia,
-  generateNgaksoDemoWav
+  syncControlRoomCommands
 } from './matrix.js';
 import { handleOgImageRequest } from './og.js';
+import {
+  createBookingPaymentIntent,
+  isStripeConfigured,
+  retrieveStripePaymentIntent
+} from './stripe.js';
+import { isValidTimeZone, zonedDateTimeToUtcMs } from './time.js';
 
 const MAX_JSON_BYTES = 64 * 1024;
 const CANONICAL_SITE_ORIGIN = 'https://air.meniscus.space';
@@ -75,10 +80,19 @@ function getTrustedClientIp(request) {
 
 let ratePruneCounter = 0;
 
-async function enforceRateLimit(db, request, env, routeGroup, maxRequests, windowMs) {
+async function enforceRateLimit(
+  db,
+  request,
+  env,
+  routeGroup,
+  maxRequests,
+  windowMs
+) {
   if (!db) return null;
   const ip = getTrustedClientIp(request);
-  const salt = String(env?.PRACTITIONER_SECRET || env?.PUBLIC_SITE_URL || 'meniscus-rl');
+  const salt = String(
+    env?.PRACTITIONER_SECRET || env?.PUBLIC_SITE_URL || 'meniscus-rl'
+  );
   const bucketKey = await sha256Hex(`${salt}:${routeGroup}:${ip}`);
   const nowMs = Date.now();
 
@@ -108,7 +122,10 @@ async function enforceRateLimit(db, request, env, routeGroup, maxRequests, windo
     const elapsed = Math.max(0, nowMs - Number(row.window_start));
     const retryAfterSec = Math.max(1, Math.ceil((windowMs - elapsed) / 1000));
     return jsonResponse(
-      { error: 'Too many requests in a short window. Please pause a moment and try again.' },
+      {
+        error:
+          'Too many requests in a short window. Please pause a moment and try again.'
+      },
       429,
       { 'Retry-After': String(retryAfterSec) }
     );
@@ -160,19 +177,28 @@ async function readJsonBody(request) {
 }
 
 export function getSiteOrigin(request, env) {
-  const configured = String(env?.PUBLIC_SITE_URL || '').trim().replace(/\/+$/, '');
+  const configured = String(env?.PUBLIC_SITE_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
   if (configured) {
     try {
       const parsed = new URL(configured);
-      const isLoopback = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
-      if (parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLoopback)) {
+      const isLoopback =
+        parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+      if (
+        parsed.protocol === 'https:' ||
+        (parsed.protocol === 'http:' && isLoopback)
+      ) {
         return `${parsed.protocol}//${parsed.host}`;
       }
     } catch {}
   }
   try {
     const u = new URL(request.url);
-    if (u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1')) {
+    if (
+      u.protocol === 'http:' &&
+      (u.hostname === 'localhost' || u.hostname === '127.0.0.1')
+    ) {
       return `${u.protocol}//${u.host}`;
     }
   } catch {}
@@ -181,12 +207,19 @@ export function getSiteOrigin(request, env) {
 
 function isValidEmail(email) {
   const s = String(email || '').trim();
-  return s.length >= 5 && s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+  return (
+    s.length >= 5 && s.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s)
+  );
 }
 
 function scheduleBackground(ctx, promise) {
-  const guarded = Promise.resolve(promise).catch(err => {
-    console.error(JSON.stringify({ event: 'background_task_error', message: err?.message || String(err) }));
+  const guarded = Promise.resolve(promise).catch((err) => {
+    console.error(
+      JSON.stringify({
+        event: 'background_task_error',
+        message: err?.message || String(err)
+      })
+    );
   });
   if (ctx && typeof ctx.waitUntil === 'function') {
     ctx.waitUntil(guarded);
@@ -195,16 +228,24 @@ function scheduleBackground(ctx, promise) {
   return guarded;
 }
 
-function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = null) {
+function serializeConfirmedBooking(
+  booking,
+  env,
+  siteOrigin,
+  rawManageToken = null
+) {
   const isConfirmed = booking.status === 'confirmed';
-  const setting = isConfirmed ? resolvePrivateSettingDetails(env, booking.mode) : null;
+  const setting = isConfirmed
+    ? resolvePrivateSettingDetails(env, booking.mode)
+    : null;
   const manageUrl = rawManageToken
     ? `${siteOrigin}/#manage?token=${encodeURIComponent(rawManageToken)}`
     : null;
   const icsDownloadPath = rawManageToken ? '/api/bookings/ics' : null;
 
   const rescheduleCutoffMs =
-    Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+    Date.parse(booking.start_utc) -
+    PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
 
   return {
     id: booking.id,
@@ -310,8 +351,12 @@ async function finalizeBookingConfirmation({
       .run();
   }
 
-  const wonTransition = Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
-  const freshBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+  const wonTransition =
+    Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
+  const freshBooking = await db
+    .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+    .bind(booking.id)
+    .first();
 
   if (wonTransition && rotateManageToken && freshBooking) {
     await db
@@ -342,9 +387,11 @@ async function finalizeBookingConfirmation({
       siteOrigin,
       rawManageToken: effectiveManageToken,
       eventKind: 'confirmed'
-    }).then(async outcome => {
+    }).then(async (outcome) => {
       await db
-        .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+        .prepare(
+          `UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`
+        )
         .bind(outcome.status, new Date().toISOString(), freshBooking.id)
         .run();
     });
@@ -353,10 +400,22 @@ async function finalizeBookingConfirmation({
     if (awaited) await awaited;
   }
 
-  return { booking: freshBooking, thread, rawManageToken: effectiveManageToken, wonTransition };
+  return {
+    booking: freshBooking,
+    thread,
+    rawManageToken: effectiveManageToken,
+    wonTransition
+  };
 }
 
-async function checkSlotOverlapInDb(db, bookingId, startUtc, endUtc, bufferMinutes, nowIso) {
+async function checkSlotOverlapInDb(
+  db,
+  bookingId,
+  startUtc,
+  endUtc,
+  bufferMinutes,
+  nowIso
+) {
   const startMs = Date.parse(startUtc);
   const endMs = Date.parse(endUtc);
   const bufMs = Math.max(0, bufferMinutes) * 60_000;
@@ -384,12 +443,20 @@ async function checkSlotOverlapInDb(db, bookingId, startUtc, endUtc, bufferMinut
 async function authenticatePractitioner(request, env) {
   const secret = String(env?.PRACTITIONER_SECRET || '').trim();
   if (!secret) {
-    return { ok: false, status: 503, error: 'PRACTITIONER_SECRET is not configured on this Worker.' };
+    return {
+      ok: false,
+      status: 503,
+      error: 'PRACTITIONER_SECRET is not configured on this Worker.'
+    };
   }
   const auth = request.headers.get('Authorization') || '';
   const match = /^Bearer\s+(.+)$/i.exec(auth.trim());
   if (!match) {
-    return { ok: false, status: 401, error: 'Missing Bearer authorization token.' };
+    return {
+      ok: false,
+      status: 401,
+      error: 'Missing Bearer authorization token.'
+    };
   }
   const valid = await timingSafeEqualStrings(match[1].trim(), secret);
   if (!valid) {
@@ -398,6 +465,11 @@ async function authenticatePractitioner(request, env) {
   return { ok: true };
 }
 
+/**
+ * @param {Request} request
+ * @param {Record<string, any>} env
+ * @param {ExecutionContext | null} [ctx]
+ */
 export async function handleApiRequest(request, env, ctx = null) {
   const url = new URL(request.url);
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
@@ -406,7 +478,10 @@ export async function handleApiRequest(request, env, ctx = null) {
 
   try {
     // 0. GET /api/og (Dynamic Satori Swiss Monograph OpenGraph SVG Card)
-    if ((pathname === '/api/og' || pathname === '/api/og.svg') && method === 'GET') {
+    if (
+      (pathname === '/api/og' || pathname === '/api/og.svg') &&
+      method === 'GET'
+    ) {
       return await handleOgImageRequest(request, env);
     }
 
@@ -435,13 +510,15 @@ export async function handleApiRequest(request, env, ctx = null) {
           )
         },
         modes: Object.values(PRACTICE_CONFIG.modes),
-        sessions: PRACTICE_CONFIG.sessions.map(s => ({
+        sessions: PRACTICE_CONFIG.sessions.map((s) => ({
           ...s,
           prep: getSessionPrep(s.id)
         })),
         payment: {
           mode: stripeReady ? 'stripe' : 'request',
-          stripePublishableKey: stripeReady ? String(env.STRIPE_PUBLISHABLE_KEY).trim() : null
+          stripePublishableKey: stripeReady
+            ? String(env.STRIPE_PUBLISHABLE_KEY).trim()
+            : null
         },
         calendar: {
           protonFeedConfigured: protonSynced
@@ -469,7 +546,10 @@ export async function handleApiRequest(request, env, ctx = null) {
     }
 
     if (!db) {
-      return jsonResponse({ error: 'Booking database binding (DB) is unavailable.' }, 503);
+      return jsonResponse(
+        { error: 'Booking database binding (DB) is unavailable.' },
+        503
+      );
     }
 
     await ensureMatrixTables(db);
@@ -495,7 +575,10 @@ export async function handleApiRequest(request, env, ctx = null) {
       const monthStr = url.searchParams.get('month') || defaultMonth;
 
       if (!getSessionById(sessionId) || !getModeById(mode)) {
-        return jsonResponse({ error: 'Invalid session or setting parameter.' }, 400);
+        return jsonResponse(
+          { error: 'Invalid session or setting parameter.' },
+          400
+        );
       }
       const mMatch = /^(\d{4})-(\d{2})$/.exec(monthStr);
       if (!mMatch) {
@@ -507,7 +590,9 @@ export async function handleApiRequest(request, env, ctx = null) {
       if (excludeToken) {
         const tokenHash = await sha256Hex(excludeToken);
         const existing = await db
-          .prepare(`SELECT id FROM bookings WHERE manage_token_hash = ?1 AND status = 'confirmed'`)
+          .prepare(
+            `SELECT id FROM bookings WHERE manage_token_hash = ?1 AND status = 'confirmed'`
+          )
           .bind(tokenHash)
           .first();
         if (existing?.id) excludeBookingId = existing.id;
@@ -515,18 +600,48 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       const year = Number(mMatch[1]);
       const month = Number(mMatch[2]);
-      const horizonEndMs = nowMs + PRACTICE_CONFIG.schedule.horizonDays * 86_400_000;
-      const rangeStartMs = zonedDateTimeToUtcMs(year, month, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) - 86_400_000;
-      const rangeEndMs = zonedDateTimeToUtcMs(year, month + 1, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) + 86_400_000;
+      const horizonEndMs =
+        nowMs + PRACTICE_CONFIG.schedule.horizonDays * 86_400_000;
+      const rangeStartMs =
+        zonedDateTimeToUtcMs(
+          year,
+          month,
+          1,
+          0,
+          0,
+          0,
+          PRACTICE_CONFIG.timezone
+        ) - 86_400_000;
+      const rangeEndMs =
+        zonedDateTimeToUtcMs(
+          year,
+          month + 1,
+          1,
+          0,
+          0,
+          0,
+          PRACTICE_CONFIG.timezone
+        ) + 86_400_000;
       const fetchStartMs = Math.min(rangeStartMs, nowMs - 86_400_000);
       const fetchEndMs = Math.max(rangeEndMs, horizonEndMs + 86_400_000);
 
       // Single-pass Proton ICS + D1 query spanning requested month and bookable horizon
       const [protonResult] = await Promise.all([
-        fetchProtonBusyWindows(env?.PROTON_ICS_URL, fetchStartMs, fetchEndMs, PRACTICE_CONFIG.timezone),
+        fetchProtonBusyWindows(
+          env?.PROTON_ICS_URL,
+          fetchStartMs,
+          fetchEndMs,
+          PRACTICE_CONFIG.timezone
+        ),
         syncControlRoomCommands(db, env)
       ]);
-      const dbBusy = await fetchDbBusyIntervals(db, fetchStartMs, fetchEndMs, nowMs, excludeBookingId);
+      const dbBusy = await fetchDbBusyIntervals(
+        db,
+        fetchStartMs,
+        fetchEndMs,
+        nowMs,
+        excludeBookingId
+      );
 
       const availability = computeMonthSlots({
         sessionId,
@@ -568,35 +683,69 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // 2b. POST /api/waitlist (Structured 1:1 session waitlist when preferred times are full)
     if (pathname === '/api/waitlist' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'waitlist', 8, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'waitlist',
+        8,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
       const session = getSessionById(body.sessionId || 'ongoing');
       const modeCfg = getModeById(body.mode || 'online');
       if (!session || !modeCfg) {
-        return jsonResponse({ error: 'Please select a valid session and setting.' }, 400);
+        return jsonResponse(
+          { error: 'Please select a valid session and setting.' },
+          400
+        );
       }
 
-      const clientName = String(body.clientName || '').trim().slice(0, 120);
-      const clientEmail = String(body.clientEmail || '').trim().toLowerCase().slice(0, 254);
-      const clientPhone = String(body.clientPhone || '').trim().slice(0, 60);
+      const clientName = String(body.clientName || '')
+        .trim()
+        .slice(0, 120);
+      const clientEmail = String(body.clientEmail || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 254);
+      const clientPhone = String(body.clientPhone || '')
+        .trim()
+        .slice(0, 60);
       const preferredDaysRaw = Array.isArray(body.preferredDays)
-        ? body.preferredDays.map(d => String(d || '').trim()).filter(Boolean).join(', ')
+        ? body.preferredDays
+            .map((d) => String(d || '').trim())
+            .filter(Boolean)
+            .join(', ')
         : String(body.preferredDays || '').trim();
       const preferredDays = preferredDaysRaw.slice(0, 160);
-      const rawPrefTime = String(body.preferredTime || 'flexible').trim().toLowerCase();
-      const preferredTime = ['morning', 'afternoon', 'evening', 'flexible'].includes(rawPrefTime)
+      const rawPrefTime = String(body.preferredTime || 'flexible')
+        .trim()
+        .toLowerCase();
+      const preferredTime = [
+        'morning',
+        'afternoon',
+        'evening',
+        'flexible'
+      ].includes(rawPrefTime)
         ? rawPrefTime
         : 'flexible';
-      const dateWindow = String(body.dateWindow || '').trim().slice(0, 120);
-      const notes = String(body.notes || '').trim().slice(0, 2000);
+      const dateWindow = String(body.dateWindow || '')
+        .trim()
+        .slice(0, 120);
+      const notes = String(body.notes || '')
+        .trim()
+        .slice(0, 2000);
 
       if (clientName.length < 2) {
         return jsonResponse({ error: 'Please share your name.' }, 400);
       }
       if (!isValidEmail(clientEmail)) {
-        return jsonResponse({ error: 'Please enter a valid email address so we can notify you.' }, 400);
+        return jsonResponse(
+          { error: 'Please enter a valid email address so we can notify you.' },
+          400
+        );
       }
 
       await ensureWaitlistTable(db);
@@ -650,41 +799,68 @@ export async function handleApiRequest(request, env, ctx = null) {
       const awaited = scheduleBackground(ctx, mailTask);
       if (awaited) await awaited;
 
-      return jsonResponse({
-        ok: true,
-        id,
-        status: 'open',
-        sessionId: session.id,
-        sessionTitle: session.title,
-        mode: modeCfg.id,
-        modeLabel: modeCfg.label,
-        createdAt
-      }, 201);
+      return jsonResponse(
+        {
+          ok: true,
+          id,
+          status: 'open',
+          sessionId: session.id,
+          sessionTitle: session.title,
+          mode: modeCfg.id,
+          modeLabel: modeCfg.label,
+          createdAt
+        },
+        201
+      );
     }
 
     // 3. POST /api/bookings/intent
     if (pathname === '/api/bookings/intent' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'bookings_intent', 12, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'bookings_intent',
+        12,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
       const session = getSessionById(body.sessionId);
       const modeCfg = getModeById(body.mode);
       if (!session || !modeCfg) {
-        return jsonResponse({ error: 'Please select a valid session and setting.' }, 400);
+        return jsonResponse(
+          { error: 'Please select a valid session and setting.' },
+          400
+        );
       }
 
       const startUtc = String(body.startUtc || '').trim();
       const startMs = Date.parse(startUtc);
       if (!Number.isFinite(startMs)) {
-        return jsonResponse({ error: 'Please select a valid session date and time.' }, 400);
+        return jsonResponse(
+          { error: 'Please select a valid session date and time.' },
+          400
+        );
       }
 
-      const clientName = String(body.clientName || '').trim().slice(0, 120);
-      const clientEmail = String(body.clientEmail || '').trim().toLowerCase().slice(0, 254);
-      const clientPhone = String(body.clientPhone || '').trim().slice(0, 60);
-      const intakeIntention = String(body.intakeIntention || '').trim().slice(0, 4000);
-      const intakeCareNotes = String(body.intakeCareNotes || '').trim().slice(0, 4000);
+      const clientName = String(body.clientName || '')
+        .trim()
+        .slice(0, 120);
+      const clientEmail = String(body.clientEmail || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 254);
+      const clientPhone = String(body.clientPhone || '')
+        .trim()
+        .slice(0, 60);
+      const intakeIntention = String(body.intakeIntention || '')
+        .trim()
+        .slice(0, 4000);
+      const intakeCareNotes = String(body.intakeCareNotes || '')
+        .trim()
+        .slice(0, 4000);
       const clientTimezone = isValidTimeZone(body.clientTimezone)
         ? body.clientTimezone
         : PRACTICE_CONFIG.timezone;
@@ -693,13 +869,28 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ error: 'Please share your name.' }, 400);
       }
       if (!isValidEmail(clientEmail)) {
-        return jsonResponse({ error: 'Please enter a valid email address for your confirmation and calendar invite.' }, 400);
+        return jsonResponse(
+          {
+            error:
+              'Please enter a valid email address for your confirmation and calendar invite.'
+          },
+          400
+        );
       }
       if (intakeIntention.length < 4) {
-        return jsonResponse({ error: 'Please share a few words about what is bringing you in.' }, 400);
+        return jsonResponse(
+          { error: 'Please share a few words about what is bringing you in.' },
+          400
+        );
       }
       if (body.agreedPolicy !== true) {
-        return jsonResponse({ error: 'Please confirm the practice agreement and 24-hour rescheduling boundary.' }, 400);
+        return jsonResponse(
+          {
+            error:
+              'Please confirm the practice agreement and 24-hour rescheduling boundary.'
+          },
+          400
+        );
       }
 
       const nowMs = Date.now();
@@ -720,7 +911,12 @@ export async function handleApiRequest(request, env, ctx = null) {
       const rangeStartMs = startMs - 48 * 3_600_000;
       const rangeEndMs = startMs + 48 * 3_600_000;
       const [protonResult, dbBusy] = await Promise.all([
-        fetchProtonBusyWindows(env?.PROTON_ICS_URL, rangeStartMs, rangeEndMs, PRACTICE_CONFIG.timezone),
+        fetchProtonBusyWindows(
+          env?.PROTON_ICS_URL,
+          rangeStartMs,
+          rangeEndMs,
+          PRACTICE_CONFIG.timezone
+        ),
         fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs)
       ]);
 
@@ -809,8 +1005,17 @@ export async function handleApiRequest(request, env, ctx = null) {
         nowIso
       );
       if (raced) {
-        await db.prepare(`DELETE FROM bookings WHERE id = ?1`).bind(bookingId).run();
-        return jsonResponse({ error: 'That time was just claimed moments ago. Please choose another opening.' }, 409);
+        await db
+          .prepare(`DELETE FROM bookings WHERE id = ?1`)
+          .bind(bookingId)
+          .run();
+        return jsonResponse(
+          {
+            error:
+              'That time was just claimed moments ago. Please choose another opening.'
+          },
+          409
+        );
       }
 
       let paymentIntent;
@@ -821,7 +1026,10 @@ export async function handleApiRequest(request, env, ctx = null) {
           session
         });
       } catch (stripeErr) {
-        await db.prepare(`DELETE FROM bookings WHERE id = ?1`).bind(bookingId).run();
+        await db
+          .prepare(`DELETE FROM bookings WHERE id = ?1`)
+          .bind(bookingId)
+          .run();
         throw stripeErr;
       }
 
@@ -831,42 +1039,66 @@ export async function handleApiRequest(request, env, ctx = null) {
            SET payment_provider = ?1, payment_intent_id = ?2, updated_at = ?3
            WHERE id = ?4`
         )
-        .bind(paymentIntent.provider, paymentIntent.paymentIntentId, new Date().toISOString(), bookingId)
+        .bind(
+          paymentIntent.provider,
+          paymentIntent.paymentIntentId,
+          new Date().toISOString(),
+          bookingId
+        )
         .run();
 
-      return jsonResponse({
-        bookingId,
-        referenceCode,
-        holdExpiresAt,
-        amountCents: session.amountCents,
-        priceFormatted: session.priceFormatted,
-        currency: PRACTICE_CONFIG.currency,
-        paymentMode: paymentIntent.provider,
-        paymentIntentId: paymentIntent.paymentIntentId,
-        clientSecret: paymentIntent.clientSecret,
-        manageToken: rawManageToken
-      }, 201);
+      return jsonResponse(
+        {
+          bookingId,
+          referenceCode,
+          holdExpiresAt,
+          amountCents: session.amountCents,
+          priceFormatted: session.priceFormatted,
+          currency: PRACTICE_CONFIG.currency,
+          paymentMode: paymentIntent.provider,
+          paymentIntentId: paymentIntent.paymentIntentId,
+          clientSecret: paymentIntent.clientSecret,
+          manageToken: rawManageToken
+        },
+        201
+      );
     }
 
     // 3b. POST /api/bookings/release -> Cleanly release an active pending_payment hold when stepping back
     if (pathname === '/api/bookings/release' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'bookings_release', 20, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'bookings_release',
+        20,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
       const bookingId = String(body.bookingId || '').trim();
       const rawManageToken = String(body.manageToken || '').trim();
       if (!bookingId || !rawManageToken) {
-        return jsonResponse({ error: 'Missing booking release credentials.' }, 400);
+        return jsonResponse(
+          { error: 'Missing booking release credentials.' },
+          400
+        );
       }
 
-      const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(bookingId).first();
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(bookingId)
+        .first();
       if (!booking) {
         return jsonResponse({ ok: true, released: true });
       }
 
       const providedHash = await sha256Hex(rawManageToken);
-      const validToken = await timingSafeEqualStrings(providedHash, booking.manage_token_hash || '');
+      const validToken = await timingSafeEqualStrings(
+        providedHash,
+        booking.manage_token_hash || ''
+      );
       if (!validToken) {
         return jsonResponse({ error: 'Invalid booking release token.' }, 403);
       }
@@ -883,12 +1115,23 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ ok: true, released: true });
       }
 
-      return jsonResponse({ ok: true, released: booking.status === 'cancelled', status: booking.status });
+      return jsonResponse({
+        ok: true,
+        released: booking.status === 'cancelled',
+        status: booking.status
+      });
     }
 
     // 4. POST /api/bookings/confirm
     if (pathname === '/api/bookings/confirm' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'bookings_confirm', 20, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'bookings_confirm',
+        20,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
@@ -897,16 +1140,25 @@ export async function handleApiRequest(request, env, ctx = null) {
       const rawManageToken = String(body.manageToken || '').trim();
 
       if (!bookingId || !rawManageToken) {
-        return jsonResponse({ error: 'Missing booking confirmation credentials.' }, 400);
+        return jsonResponse(
+          { error: 'Missing booking confirmation credentials.' },
+          400
+        );
       }
 
-      const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(bookingId).first();
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(bookingId)
+        .first();
       if (!booking) {
         return jsonResponse({ error: 'Booking record not found.' }, 404);
       }
 
       const providedHash = await sha256Hex(rawManageToken);
-      const validToken = await timingSafeEqualStrings(providedHash, booking.manage_token_hash || '');
+      const validToken = await timingSafeEqualStrings(
+        providedHash,
+        booking.manage_token_hash || ''
+      );
       const siteOrigin = getSiteOrigin(request, env);
 
       if (!validToken) {
@@ -922,30 +1174,61 @@ export async function handleApiRequest(request, env, ctx = null) {
             tokenRotatedByWebhook: true
           });
         }
-        return jsonResponse({ error: 'Invalid booking confirmation token.' }, 403);
+        return jsonResponse(
+          { error: 'Invalid booking confirmation token.' },
+          403
+        );
       }
 
       if (booking.status === 'confirmed') {
-        const thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken });
+        const thread = await ensureBookingMatrixThread({
+          db,
+          env,
+          booking,
+          rawManageToken
+        });
         const matrixState = await loadSerializedThreadState(db, env, thread);
         return jsonResponse({
-          booking: serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken),
+          booking: serializeConfirmedBooking(
+            booking,
+            env,
+            siteOrigin,
+            rawManageToken
+          ),
           matrix: matrixState
         });
       }
       if (booking.status === 'pending_approval') {
-        const thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken });
+        const thread = await ensureBookingMatrixThread({
+          db,
+          env,
+          booking,
+          rawManageToken
+        });
         const matrixState = await loadSerializedThreadState(db, env, thread);
         return jsonResponse({
-          booking: serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken),
+          booking: serializeConfirmedBooking(
+            booking,
+            env,
+            siteOrigin,
+            rawManageToken
+          ),
           matrix: matrixState
         });
       }
       if (booking.status === 'cancelled') {
-        return jsonResponse({ error: 'This reservation hold expired before payment completed. Please select a new time.' }, 409);
+        return jsonResponse(
+          {
+            error:
+              'This reservation hold expired before payment completed. Please select a new time.'
+          },
+          409
+        );
       }
 
-      const requestedMethod = String(body.paymentMethod || '').trim().toLowerCase();
+      const requestedMethod = String(body.paymentMethod || '')
+        .trim()
+        .toLowerCase();
       const isStripeSettlement =
         booking.payment_provider === 'stripe' &&
         requestedMethod !== 'interac' &&
@@ -959,41 +1242,62 @@ export async function handleApiRequest(request, env, ctx = null) {
         const stripePi = await retrieveStripePaymentIntent(env, piToVerify);
         if (stripePi.status !== 'succeeded') {
           return jsonResponse(
-            { error: `Payment has not settled yet (status: ${stripePi.status}).` },
+            {
+              error: `Payment has not settled yet (status: ${stripePi.status}).`
+            },
             402
           );
         }
 
-        const { booking: confirmed, thread } = await finalizeBookingConfirmation({
-          db,
-          env,
-          ctx,
-          booking,
-          siteOrigin,
-          rawManageToken,
-          diagnosisSummary: body.diagnosisSummary || null
-        });
-        const matrixState = thread ? await loadSerializedThreadState(db, env, thread) : null;
+        const { booking: confirmed, thread } =
+          await finalizeBookingConfirmation({
+            db,
+            env,
+            ctx,
+            booking,
+            siteOrigin,
+            rawManageToken,
+            diagnosisSummary: body.diagnosisSummary || null
+          });
+        const matrixState = thread
+          ? await loadSerializedThreadState(db, env, thread)
+          : null;
 
         return jsonResponse({
-          booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken),
+          booking: serializeConfirmedBooking(
+            confirmed,
+            env,
+            siteOrigin,
+            rawManageToken
+          ),
           matrix: matrixState
         });
       }
 
       // Request-to-Book / Interac e-Transfer mode: never auto-confirm or disclose private coordinates.
       // Transition to pending_approval with a bounded 48-hour hold until authenticated practitioner approval.
-      if (booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now()) {
+      if (
+        booking.hold_expires_at &&
+        Date.parse(booking.hold_expires_at) <= Date.now()
+      ) {
         await db
-          .prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`)
+          .prepare(
+            `UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL WHERE id = ?1`
+          )
           .bind(booking.id)
           .run();
-        return jsonResponse({ error: 'Reservation hold expired. Please select a fresh time.' }, 409);
+        return jsonResponse(
+          { error: 'Reservation hold expired. Please select a fresh time.' },
+          409
+        );
       }
 
       const nowIso = new Date().toISOString();
-      const approvalExpiresAt = new Date(Date.now() + APPROVAL_HOLD_HOURS * 3_600_000).toISOString();
-      const nextProvider = requestedMethod === 'interac' ? 'interac' : 'request';
+      const approvalExpiresAt = new Date(
+        Date.now() + APPROVAL_HOLD_HOURS * 3_600_000
+      ).toISOString();
+      const nextProvider =
+        requestedMethod === 'interac' ? 'interac' : 'request';
       const transitionRes = await db
         .prepare(
           `UPDATE bookings
@@ -1006,8 +1310,13 @@ export async function handleApiRequest(request, env, ctx = null) {
         .bind(nextProvider, approvalExpiresAt, nowIso, booking.id)
         .run();
 
-      const wonTransition = Number(transitionRes?.meta?.changes ?? transitionRes?.changes ?? 0) === 1;
-      const pendingBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const wonTransition =
+        Number(transitionRes?.meta?.changes ?? transitionRes?.changes ?? 0) ===
+        1;
+      const pendingBooking = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(booking.id)
+        .first();
       const thread = await ensureBookingMatrixThread({
         db,
         env,
@@ -1023,9 +1332,11 @@ export async function handleApiRequest(request, env, ctx = null) {
           siteOrigin,
           rawManageToken,
           eventKind: 'confirmed'
-        }).then(async outcome => {
+        }).then(async (outcome) => {
           await db
-            .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+            .prepare(
+              `UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`
+            )
             .bind(outcome.status, new Date().toISOString(), pendingBooking.id)
             .run();
         });
@@ -1035,7 +1346,12 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       const matrixState = await loadSerializedThreadState(db, env, thread);
       return jsonResponse({
-        booking: serializeConfirmedBooking(pendingBooking, env, siteOrigin, rawManageToken),
+        booking: serializeConfirmedBooking(
+          pendingBooking,
+          env,
+          siteOrigin,
+          rawManageToken
+        ),
         matrix: matrixState
       });
     }
@@ -1048,9 +1364,16 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
       const rawBody = await readBoundedBodyText(request, 256 * 1024);
       const sigHeader = request.headers.get('Stripe-Signature') || '';
-      const validSig = await verifyStripeWebhookSignature(rawBody, sigHeader, webhookSecret);
+      const validSig = await verifyStripeWebhookSignature(
+        rawBody,
+        sigHeader,
+        webhookSecret
+      );
       if (!validSig) {
-        return jsonResponse({ error: 'Invalid Stripe webhook signature.' }, 400);
+        return jsonResponse(
+          { error: 'Invalid Stripe webhook signature.' },
+          400
+        );
       }
 
       const event = JSON.parse(rawBody);
@@ -1058,7 +1381,10 @@ export async function handleApiRequest(request, env, ctx = null) {
       const bookingId = pi?.metadata?.booking_id;
 
       if (event?.type === 'payment_intent.succeeded' && bookingId) {
-        const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(bookingId).first();
+        const booking = await db
+          .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+          .bind(bookingId)
+          .first();
         if (booking && booking.status === 'pending_payment') {
           await finalizeBookingConfirmation({
             db,
@@ -1070,7 +1396,8 @@ export async function handleApiRequest(request, env, ctx = null) {
           });
         }
       } else if (
-        (event?.type === 'payment_intent.canceled' || event?.type === 'payment_intent.payment_failed') &&
+        (event?.type === 'payment_intent.canceled' ||
+          event?.type === 'payment_intent.payment_failed') &&
         bookingId
       ) {
         await db
@@ -1090,7 +1417,10 @@ export async function handleApiRequest(request, env, ctx = null) {
     if (pathname === '/api/bookings/ics' && method === 'GET') {
       const rawToken = extractBearerToken(request);
       if (!rawToken) {
-        return jsonResponse({ error: 'Missing Authorization Bearer calendar token.' }, 401);
+        return jsonResponse(
+          { error: 'Missing Authorization Bearer calendar token.' },
+          401
+        );
       }
       const tokenHash = await sha256Hex(rawToken);
       const booking = await db
@@ -1125,15 +1455,23 @@ export async function handleApiRequest(request, env, ctx = null) {
     if (pathname === '/api/bookings/manage' && method === 'GET') {
       const rawToken = extractBearerToken(request);
       if (!rawToken) {
-        return jsonResponse({ error: 'Missing Authorization Bearer manage token.' }, 401);
+        return jsonResponse(
+          { error: 'Missing Authorization Bearer manage token.' },
+          401
+        );
       }
       const tokenHash = await sha256Hex(rawToken);
       const booking = await db
-        .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+        .prepare(
+          `SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`
+        )
         .bind(tokenHash)
         .first();
       if (!booking) {
-        return jsonResponse({ error: 'Reservation link not recognized or no longer active.' }, 404);
+        return jsonResponse(
+          { error: 'Reservation link not recognized or no longer active.' },
+          404
+        );
       }
 
       const siteOrigin = getSiteOrigin(request, env);
@@ -1153,14 +1491,26 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // 8. POST /api/bookings/reschedule
     if (pathname === '/api/bookings/reschedule' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'bookings_reschedule', 12, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'bookings_reschedule',
+        12,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
-      const rawToken = String(body.token || extractBearerToken(request) || '').trim();
+      const rawToken = String(
+        body.token || extractBearerToken(request) || ''
+      ).trim();
       const newStartUtc = String(body.newStartUtc || '').trim();
       if (!rawToken || !newStartUtc) {
-        return jsonResponse({ error: 'Missing reschedule token or target time.' }, 400);
+        return jsonResponse(
+          { error: 'Missing reschedule token or target time.' },
+          400
+        );
       }
 
       const newStartMs = Date.parse(newStartUtc);
@@ -1174,12 +1524,16 @@ export async function handleApiRequest(request, env, ctx = null) {
         .bind(tokenHash)
         .first();
       if (!booking || booking.status !== 'confirmed') {
-        return jsonResponse({ error: 'Only active confirmed sessions can be rescheduled.' }, 404);
+        return jsonResponse(
+          { error: 'Only active confirmed sessions can be rescheduled.' },
+          404
+        );
       }
 
       const nowMs = Date.now();
       const cutoffMs =
-        Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+        Date.parse(booking.start_utc) -
+        PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
       if (nowMs > cutoffMs) {
         return jsonResponse(
           {
@@ -1190,13 +1544,24 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
 
       if (new Date(newStartMs).toISOString() === booking.start_utc) {
-        return jsonResponse({ error: 'Please select a different time from your current reservation.' }, 400);
+        return jsonResponse(
+          {
+            error:
+              'Please select a different time from your current reservation.'
+          },
+          400
+        );
       }
 
       const rangeStartMs = newStartMs - 48 * 3_600_000;
       const rangeEndMs = newStartMs + 48 * 3_600_000;
       const [protonResult, dbBusy] = await Promise.all([
-        fetchProtonBusyWindows(env?.PROTON_ICS_URL, rangeStartMs, rangeEndMs, PRACTICE_CONFIG.timezone),
+        fetchProtonBusyWindows(
+          env?.PROTON_ICS_URL,
+          rangeStartMs,
+          rangeEndMs,
+          PRACTICE_CONFIG.timezone
+        ),
         fetchDbBusyIntervals(db, rangeStartMs, rangeEndMs, nowMs, booking.id)
       ]);
 
@@ -1228,10 +1593,20 @@ export async function handleApiRequest(request, env, ctx = null) {
                updated_at = ?5
            WHERE id = ?6 AND status = 'confirmed'`
         )
-        .bind(check.slot.startUtc, check.slot.endUtc, nextSeq, clientTz, nowIso, booking.id)
+        .bind(
+          check.slot.startUtc,
+          check.slot.endUtc,
+          nextSeq,
+          clientTz,
+          nowIso,
+          booking.id
+        )
         .run();
 
-      const updatedBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const updatedBooking = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(booking.id)
+        .first();
       const siteOrigin = getSiteOrigin(request, env);
 
       const emailTask = sendBookingNotifications({
@@ -1240,9 +1615,11 @@ export async function handleApiRequest(request, env, ctx = null) {
         siteOrigin,
         rawManageToken: rawToken,
         eventKind: 'rescheduled'
-      }).then(async outcome => {
+      }).then(async (outcome) => {
         await db
-          .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+          .prepare(
+            `UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`
+          )
           .bind(outcome.status, new Date().toISOString(), updatedBooking.id)
           .run();
       });
@@ -1251,25 +1628,47 @@ export async function handleApiRequest(request, env, ctx = null) {
       if (awaited) await awaited;
 
       return jsonResponse({
-        booking: serializeConfirmedBooking(updatedBooking, env, siteOrigin, rawToken)
+        booking: serializeConfirmedBooking(
+          updatedBooking,
+          env,
+          siteOrigin,
+          rawToken
+        )
       });
     }
 
     // 9. POST /api/inquiries (Row 02 Correspondence inside 03 Booking)
     if (pathname === '/api/inquiries' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'inquiries', 8, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'inquiries',
+        8,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
-      const senderName = String(body.name || '').trim().slice(0, 120);
-      const senderEmail = String(body.email || '').trim().toLowerCase().slice(0, 254);
-      const message = String(body.message || '').trim().slice(0, 4000);
+      const senderName = String(body.name || '')
+        .trim()
+        .slice(0, 120);
+      const senderEmail = String(body.email || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 254);
+      const message = String(body.message || '')
+        .trim()
+        .slice(0, 4000);
 
       if (message.length < 3) {
         return jsonResponse({ error: 'Write a few words first.' }, 400);
       }
       if (senderEmail && !isValidEmail(senderEmail)) {
-        return jsonResponse({ error: 'Please check your reply email address.' }, 400);
+        return jsonResponse(
+          { error: 'Please check your reply email address.' },
+          400
+        );
       }
 
       const id = crypto.randomUUID();
@@ -1290,7 +1689,12 @@ export async function handleApiRequest(request, env, ctx = null) {
         senderEmail,
         message
       });
-      const matrixState = await loadSerializedThreadState(db, env, thread, rawToken);
+      const matrixState = await loadSerializedThreadState(
+        db,
+        env,
+        thread,
+        rawToken
+      );
 
       const mailTask = sendInquiryNotification({
         env,
@@ -1302,14 +1706,17 @@ export async function handleApiRequest(request, env, ctx = null) {
       if (awaited) await awaited;
 
       const siteOrigin = getSiteOrigin(request, env);
-      return jsonResponse({
-        ok: true,
-        id,
-        createdAt,
-        inquiryToken: rawToken,
-        inquiryUrl: `${siteOrigin}/#inquiry?token=${encodeURIComponent(rawToken)}`,
-        matrix: matrixState
-      }, 201);
+      return jsonResponse(
+        {
+          ok: true,
+          id,
+          createdAt,
+          inquiryToken: rawToken,
+          inquiryUrl: `${siteOrigin}/#inquiry?token=${encodeURIComponent(rawToken)}`,
+          matrix: matrixState
+        },
+        201
+      );
     }
 
     // 9b. Matrix UI Wrapper Endpoints:
@@ -1322,20 +1729,42 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // POST /api/matrix/sanctuary/attune -> Seal Nature Codex Name & Post Check-in/Reflection into Matrix Sanctuary
     if (pathname === '/api/matrix/sanctuary/attune' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'sanctuary_attune', 15, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'sanctuary_attune',
+        15,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
-      const codexName = String(body.codexName || 'Quiet Moss').trim().slice(0, 80);
-      const elementKey = String(body.element || 'earth').trim().slice(0, 24);
-      const message = String(body.message || body.intention || '').trim().slice(0, 2000);
+      const codexName = String(body.codexName || 'Quiet Moss')
+        .trim()
+        .slice(0, 80);
+      const elementKey = String(body.element || 'earth')
+        .trim()
+        .slice(0, 24);
+      const message = String(body.message || body.intention || '')
+        .trim()
+        .slice(0, 2000);
       const passcode = String(body.passcode || '').trim();
 
       const cfg = getMatrixConfig(env);
       if (cfg.sanctuaryPasscode) {
-        const validPasscode = await timingSafeEqualStrings(passcode, cfg.sanctuaryPasscode);
+        const validPasscode = await timingSafeEqualStrings(
+          passcode,
+          cfg.sanctuaryPasscode
+        );
         if (!validPasscode) {
-          return jsonResponse({ error: 'Please enter the Sanctuary passcode to post into the circle.' }, 403);
+          return jsonResponse(
+            {
+              error:
+                'Please enter the Sanctuary passcode to post into the circle.'
+            },
+            403
+          );
         }
       }
 
@@ -1360,9 +1789,14 @@ export async function handleApiRequest(request, env, ctx = null) {
     // GET /api/matrix/thread?channel=booking|inquiry (Authorization: Bearer <token>)
     if (pathname === '/api/matrix/thread' && method === 'GET') {
       const rawToken = extractBearerToken(request);
-      const channel = String(url.searchParams.get('channel') || 'booking').trim();
+      const channel = String(
+        url.searchParams.get('channel') || 'booking'
+      ).trim();
       if (!rawToken) {
-        return jsonResponse({ error: 'Missing Authorization Bearer thread token.' }, 401);
+        return jsonResponse(
+          { error: 'Missing Authorization Bearer thread token.' },
+          401
+        );
       }
       const tokenHash = await sha256Hex(rawToken);
       let thread = await db
@@ -1372,11 +1806,18 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       if (!thread && channel === 'booking') {
         const booking = await db
-          .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+          .prepare(
+            `SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`
+          )
           .bind(tokenHash)
           .first();
         if (booking) {
-          thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken: rawToken });
+          thread = await ensureBookingMatrixThread({
+            db,
+            env,
+            booking,
+            rawManageToken: rawToken
+          });
         }
       }
 
@@ -1390,13 +1831,26 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // POST /api/matrix/thread/message -> Send a message from 1:1 Client Sanctuary (#manage) or 02 Correspondence
     if (pathname === '/api/matrix/thread/message' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'thread_message', 30, 5 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'thread_message',
+        30,
+        5 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
-      const rawToken = String(body.token || extractBearerToken(request) || '').trim();
-      const message = String(body.message || '').trim().slice(0, 4000);
-      const senderName = String(body.senderName || '').trim().slice(0, 120);
+      const rawToken = String(
+        body.token || extractBearerToken(request) || ''
+      ).trim();
+      const message = String(body.message || '')
+        .trim()
+        .slice(0, 4000);
+      const senderName = String(body.senderName || '')
+        .trim()
+        .slice(0, 120);
 
       if (!rawToken) {
         return jsonResponse({ error: 'Missing thread token.' }, 400);
@@ -1413,11 +1867,18 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       if (!thread) {
         const booking = await db
-          .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+          .prepare(
+            `SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`
+          )
           .bind(tokenHash)
           .first();
         if (booking) {
-          thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken: rawToken });
+          thread = await ensureBookingMatrixThread({
+            db,
+            env,
+            booking,
+            rawManageToken: rawToken
+          });
         }
       }
 
@@ -1440,22 +1901,40 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // POST /api/matrix/connect-id -> Connect personal @user:matrix.org ID for direct Element room invite
     if (pathname === '/api/matrix/connect-id' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'matrix_connect_id', 10, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'matrix_connect_id',
+        10,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const body = await readJsonBody(request);
       const matrixUserId = String(body.matrixUserId || '').trim();
       const channel = String(body.channel || 'sanctuary').trim();
-      const rawToken = String(body.token || extractBearerToken(request) || '').trim();
+      const rawToken = String(
+        body.token || extractBearerToken(request) || ''
+      ).trim();
       const passcode = String(body.passcode || '').trim();
 
       let thread = null;
       if (channel === 'sanctuary') {
         const cfg = getMatrixConfig(env);
         if (cfg.sanctuaryPasscode) {
-          const validPasscode = await timingSafeEqualStrings(passcode, cfg.sanctuaryPasscode);
+          const validPasscode = await timingSafeEqualStrings(
+            passcode,
+            cfg.sanctuaryPasscode
+          );
           if (!validPasscode) {
-            return jsonResponse({ error: 'Please enter the Sanctuary passcode to request a room invite.' }, 403);
+            return jsonResponse(
+              {
+                error:
+                  'Please enter the Sanctuary passcode to request a room invite.'
+              },
+              403
+            );
           }
         }
         thread = await ensureSanctuaryThread(db, env);
@@ -1468,7 +1947,10 @@ export async function handleApiRequest(request, env, ctx = null) {
       }
 
       if (!thread) {
-        return jsonResponse({ error: 'Could not locate Sanctuary thread to connect Matrix ID.' }, 404);
+        return jsonResponse(
+          { error: 'Could not locate Sanctuary thread to connect Matrix ID.' },
+          404
+        );
       }
 
       const connected = await connectClientMatrixId({
@@ -1490,22 +1972,38 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // POST /api/matrix/simulate-element -> Practitioner Element reply simulator (strictly authenticated & opt-in)
     if (pathname === '/api/matrix/simulate-element' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'practitioner_ops',
+        30,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const auth = await authenticatePractitioner(request, env);
       if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
 
-      if (String(env?.ENABLE_ELEMENT_SIMULATOR || '').trim().toLowerCase() !== 'true') {
+      if (
+        String(env?.ENABLE_ELEMENT_SIMULATOR || '')
+          .trim()
+          .toLowerCase() !== 'true'
+      ) {
         return jsonResponse(
-          { error: 'Element simulator is disabled. Set ENABLE_ELEMENT_SIMULATOR=true to enable it.' },
+          {
+            error:
+              'Element simulator is disabled. Set ENABLE_ELEMENT_SIMULATOR=true to enable it.'
+          },
           403
         );
       }
 
       const body = await readJsonBody(request);
       const rawToken = String(body.token || '').trim();
-      const channel = String(body.channel || (rawToken ? 'token' : 'sanctuary')).trim();
+      const channel = String(
+        body.channel || (rawToken ? 'token' : 'sanctuary')
+      ).trim();
       const message = String(body.message || '').trim();
       const includeAudio = Boolean(body.includeAudio);
 
@@ -1543,15 +2041,30 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // 10. Practitioner Action Links (HMAC-SHA256 safe GET inspection + explicit POST execution)
     if (pathname === '/api/practitioner/action' && method === 'GET') {
-      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'practitioner_ops',
+        30,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const secret = String(env?.PRACTITIONER_SECRET || '').trim();
       if (!secret) {
-        return jsonResponse({ ok: false, error: 'PRACTITIONER_SECRET is not configured on this Worker.' }, 503);
+        return jsonResponse(
+          {
+            ok: false,
+            error: 'PRACTITIONER_SECRET is not configured on this Worker.'
+          },
+          503
+        );
       }
 
-      const token = extractBearerToken(request) || String(url.searchParams.get('token') || '').trim();
+      const token =
+        extractBearerToken(request) ||
+        String(url.searchParams.get('token') || '').trim();
       const ver = await verifyPractitionerActionToken({ token, secret });
       if (!ver.ok) {
         return jsonResponse(
@@ -1565,12 +2078,18 @@ export async function handleApiRequest(request, env, ctx = null) {
         );
       }
 
-      const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(ver.bookingId).first();
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(ver.bookingId)
+        .first();
       if (!booking) {
         return jsonResponse({ ok: false, error: 'Booking not found.' }, 404);
       }
 
-      const holdExpired = Boolean(booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now());
+      const holdExpired = Boolean(
+        booking.hold_expires_at &&
+          Date.parse(booking.hold_expires_at) <= Date.now()
+      );
       const canExecute = booking.status === 'pending_approval' && !holdExpired;
 
       return jsonResponse({
@@ -1603,16 +2122,28 @@ export async function handleApiRequest(request, env, ctx = null) {
     }
 
     if (pathname === '/api/practitioner/action' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'practitioner_ops',
+        30,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const secret = String(env?.PRACTITIONER_SECRET || '').trim();
       if (!secret) {
-        return jsonResponse({ error: 'PRACTITIONER_SECRET is not configured on this Worker.' }, 503);
+        return jsonResponse(
+          { error: 'PRACTITIONER_SECRET is not configured on this Worker.' },
+          503
+        );
       }
 
       const body = await readJsonBody(request);
-      const token = String(body.token || extractBearerToken(request) || '').trim();
+      const token = String(
+        body.token || extractBearerToken(request) || ''
+      ).trim();
       const ver = await verifyPractitionerActionToken({ token, secret });
       if (!ver.ok) {
         return jsonResponse(
@@ -1621,7 +2152,10 @@ export async function handleApiRequest(request, env, ctx = null) {
         );
       }
 
-      const booking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(ver.bookingId).first();
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(ver.bookingId)
+        .first();
       if (!booking) {
         return jsonResponse({ error: 'Booking not found.' }, 404);
       }
@@ -1636,13 +2170,22 @@ export async function handleApiRequest(request, env, ctx = null) {
         );
       }
 
-      if (booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now()) {
+      if (
+        booking.hold_expires_at &&
+        Date.parse(booking.hold_expires_at) <= Date.now()
+      ) {
         await db
-          .prepare(`UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1 WHERE id = ?2 AND status = 'pending_approval'`)
+          .prepare(
+            `UPDATE bookings SET status = 'cancelled', hold_expires_at = NULL, updated_at = ?1 WHERE id = ?2 AND status = 'pending_approval'`
+          )
           .bind(new Date().toISOString(), booking.id)
           .run();
         return jsonResponse(
-          { error: 'This hold has expired and can no longer be processed.', expired: true, status: 'cancelled' },
+          {
+            error: 'This hold has expired and can no longer be processed.',
+            expired: true,
+            status: 'cancelled'
+          },
           410
         );
       }
@@ -1650,7 +2193,11 @@ export async function handleApiRequest(request, env, ctx = null) {
       const siteOrigin = getSiteOrigin(request, env);
 
       if (ver.action === 'approve') {
-        const { booking: confirmed, rawManageToken, wonTransition } = await finalizeBookingConfirmation({
+        const {
+          booking: confirmed,
+          rawManageToken,
+          wonTransition
+        } = await finalizeBookingConfirmation({
           db,
           env,
           ctx,
@@ -1661,18 +2208,28 @@ export async function handleApiRequest(request, env, ctx = null) {
         });
         if (!wonTransition) {
           return jsonResponse(
-            { error: 'This booking was already processed.', status: confirmed?.status || 'unknown' },
+            {
+              error: 'This booking was already processed.',
+              status: confirmed?.status || 'unknown'
+            },
             409
           );
         }
         return jsonResponse({
           ok: true,
           action: 'approve',
-          booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken)
+          booking: serializeConfirmedBooking(
+            confirmed,
+            env,
+            siteOrigin,
+            rawManageToken
+          )
         });
       }
 
-      const declineReason = String(body.reason || '').trim().slice(0, 600);
+      const declineReason = String(body.reason || '')
+        .trim()
+        .slice(0, 600);
       const nextSeq = Number(booking.ics_sequence || 0) + 1;
       const updateRes = await db
         .prepare(
@@ -1683,12 +2240,19 @@ export async function handleApiRequest(request, env, ctx = null) {
         .bind(nextSeq, new Date().toISOString(), booking.id)
         .run();
 
-      const wonDecline = Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
+      const wonDecline =
+        Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
       if (!wonDecline) {
-        return jsonResponse({ error: 'This booking was already processed.' }, 409);
+        return jsonResponse(
+          { error: 'This booking was already processed.' },
+          409
+        );
       }
 
-      const cancelled = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const cancelled = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(booking.id)
+        .first();
       const cancelTask = sendBookingNotifications({
         env,
         booking: cancelled,
@@ -1711,7 +2275,14 @@ export async function handleApiRequest(request, env, ctx = null) {
 
     // 10b. Practitioner Secret-Token Endpoints: GET /api/practitioner/bookings, POST /approve, POST /cancel
     if (pathname === '/api/practitioner/bookings' && method === 'GET') {
-      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'practitioner_ops',
+        30,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const auth = await authenticatePractitioner(request, env);
@@ -1731,7 +2302,10 @@ export async function handleApiRequest(request, env, ctx = null) {
         .run();
 
       const statusFilter = url.searchParams.get('status') || 'confirmed';
-      const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') || 50)));
+      const limit = Math.min(
+        200,
+        Math.max(1, Number(url.searchParams.get('limit') || 50))
+      );
 
       const rows = await db
         .prepare(
@@ -1755,7 +2329,9 @@ export async function handleApiRequest(request, env, ctx = null) {
 
       await ensureWaitlistTable(db);
       const waitlist = await db
-        .prepare(`SELECT * FROM waitlist_entries ORDER BY created_at DESC LIMIT 30`)
+        .prepare(
+          `SELECT * FROM waitlist_entries ORDER BY created_at DESC LIMIT 30`
+        )
         .all();
 
       return jsonResponse({
@@ -1766,17 +2342,32 @@ export async function handleApiRequest(request, env, ctx = null) {
       });
     }
 
-    if (pathname === '/api/practitioner/bookings/approve' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+    if (
+      pathname === '/api/practitioner/bookings/approve' &&
+      method === 'POST'
+    ) {
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'practitioner_ops',
+        30,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const auth = await authenticatePractitioner(request, env);
       if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
 
       const body = await readJsonBody(request);
-      const referenceOrId = String(body.bookingId || body.referenceCode || '').trim();
+      const referenceOrId = String(
+        body.bookingId || body.referenceCode || ''
+      ).trim();
       if (!referenceOrId) {
-        return jsonResponse({ error: 'Provide bookingId or referenceCode.' }, 400);
+        return jsonResponse(
+          { error: 'Provide bookingId or referenceCode.' },
+          400
+        );
       }
 
       const booking = await db
@@ -1795,36 +2386,57 @@ export async function handleApiRequest(request, env, ctx = null) {
         });
       }
       if (booking.status !== 'pending_approval') {
-        return jsonResponse({ error: `Cannot approve booking with status ${booking.status}.` }, 409);
+        return jsonResponse(
+          { error: `Cannot approve booking with status ${booking.status}.` },
+          409
+        );
       }
 
-      const { booking: confirmed, rawManageToken } = await finalizeBookingConfirmation({
-        db,
-        env,
-        ctx,
-        booking,
-        siteOrigin,
-        fromStatus: 'pending_approval',
-        rotateManageToken: true
-      });
+      const { booking: confirmed, rawManageToken } =
+        await finalizeBookingConfirmation({
+          db,
+          env,
+          ctx,
+          booking,
+          siteOrigin,
+          fromStatus: 'pending_approval',
+          rotateManageToken: true
+        });
 
       return jsonResponse({
         ok: true,
-        booking: serializeConfirmedBooking(confirmed, env, siteOrigin, rawManageToken)
+        booking: serializeConfirmedBooking(
+          confirmed,
+          env,
+          siteOrigin,
+          rawManageToken
+        )
       });
     }
 
     if (pathname === '/api/practitioner/bookings/cancel' && method === 'POST') {
-      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      const limited = await enforceRateLimit(
+        db,
+        request,
+        env,
+        'practitioner_ops',
+        30,
+        10 * 60_000
+      );
       if (limited) return limited;
 
       const auth = await authenticatePractitioner(request, env);
       if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
 
       const body = await readJsonBody(request);
-      const referenceOrId = String(body.bookingId || body.referenceCode || '').trim();
+      const referenceOrId = String(
+        body.bookingId || body.referenceCode || ''
+      ).trim();
       if (!referenceOrId) {
-        return jsonResponse({ error: 'Provide bookingId or referenceCode.' }, 400);
+        return jsonResponse(
+          { error: 'Provide bookingId or referenceCode.' },
+          400
+        );
       }
 
       const booking = await db
@@ -1835,7 +2447,9 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ error: 'Booking not found.' }, 404);
       }
 
-      const declineReason = String(body.reason || '').trim().slice(0, 600);
+      const declineReason = String(body.reason || '')
+        .trim()
+        .slice(0, 600);
       const nextSeq = Number(booking.ics_sequence || 0) + 1;
       await db
         .prepare(
@@ -1846,7 +2460,10 @@ export async function handleApiRequest(request, env, ctx = null) {
         .bind(nextSeq, new Date().toISOString(), booking.id)
         .run();
 
-      const cancelled = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const cancelled = await db
+        .prepare(`SELECT * FROM bookings WHERE id = ?1`)
+        .bind(booking.id)
+        .first();
       const cancelTask = sendBookingNotifications({
         env,
         booking: cancelled,

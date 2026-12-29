@@ -1,0 +1,22 @@
+{
+  "name": "meniscus-space",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "prepare": "lefthook install",
+    "lint": "biome lint .",
+    "format:check": "biome format .",
+    "typecheck": "tsc --noEmit -p meniscus-home/tsconfig.json && tsc --noEmit -p meniscus-landing/tsconfig.json && tsc --noEmit -p meniscus-dev/tsconfig.json",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm --prefix meniscus-home run check && npm --prefix meniscus-landing run check && npm --prefix meniscus-dev run check"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@cloudflare/workers-types": "^5.20261225.1",
+    "lefthook": "^2.3.3",
+    "typescript": "^7.1.2"
+  }
+}

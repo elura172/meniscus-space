@@ -1,6 +1,6 @@
-import { readdirSync, statSync } from 'node:fs';
-import { join, relative, extname } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { readdirSync, statSync } from 'node:fs';
+import { extname, join, relative } from 'node:path';
 
 const SKIP_DIRS = new Set([
   'node_modules',
@@ -44,4 +44,6 @@ for (const file of files) {
   execFileSync(process.execPath, ['--check', file], { stdio: 'inherit' });
 }
 
-console.log(`Syntax check passed (${files.length} files in ${relative(join(root, '..'), root) || '.'})`);
+console.log(
+  `Syntax check passed (${files.length} files in ${relative(join(root, '..'), root) || '.'})`
+);

@@ -1,23 +1,23 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createLocalD1 } from '../src/local-d1.js';
-import { handleApiRequest } from '../src/router.js';
-import { parseIcsBusyWindows } from '../src/ics.js';
-import { isValidTimeZone } from '../src/time.js';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { buildBookingCalendarArtifact } from '../src/email.js';
+import { parseIcsBusyWindows } from '../src/ics.js';
+import { createLocalD1 } from '../src/local-d1.js';
 import {
-  getMatrixConfig,
   buildMatrixEventStatements,
-  ensureSanctuaryThread,
-  createInquiryMatrixThread,
   connectClientMatrixId,
-  syncControlRoomCommands,
-  loadSerializedThreadState
+  createInquiryMatrixThread,
+  ensureSanctuaryThread,
+  getMatrixConfig,
+  loadSerializedThreadState,
+  syncControlRoomCommands
 } from '../src/matrix.js';
+import { handleApiRequest } from '../src/router.js';
 import { createBookingPaymentIntent } from '../src/stripe.js';
+import { isValidTimeZone } from '../src/time.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -39,10 +39,14 @@ function makeTestEnv(overrides = {}) {
 async function getFirstOpenSlot(env) {
   const now = new Date();
   for (let offset = 0; offset < 3; offset++) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+    const d = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1)
+    );
     const monthStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     const res = await handleApiRequest(
-      new Request(`https://air.meniscus.space/api/availability?session=ongoing&mode=online&month=${monthStr}`),
+      new Request(
+        `https://air.meniscus.space/api/availability?session=ongoing&mode=online&month=${monthStr}`
+      ),
       env
     );
     assert.equal(res.status, 200);
@@ -52,7 +56,9 @@ async function getFirstOpenSlot(env) {
       return data.days[dates[0]][0].startUtc;
     }
   }
-  throw new Error('Expected at least one open availability slot in next 3 months');
+  throw new Error(
+    'Expected at least one open availability slot in next 3 months'
+  );
 }
 
 test('Booking hold lifecycle: release, pending_approval privacy, Bearer auth, and practitioner approval rotation', async () => {
@@ -94,7 +100,10 @@ test('Booking hold lifecycle: release, pending_approval privacy, Bearer auth, an
           'Content-Type': 'application/json',
           'CF-Connecting-IP': '198.51.100.1'
         },
-        body: JSON.stringify({ bookingId: hold.bookingId, manageToken: hold.manageToken })
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          manageToken: hold.manageToken
+        })
       }),
       env
     );
@@ -146,11 +155,16 @@ test('Booking hold lifecycle: release, pending_approval privacy, Bearer auth, an
     assert.equal(confirmedData.booking.status, 'pending_approval');
     assert.equal(confirmedData.booking.setting, null);
     assert.equal(confirmedData.booking.icsDownloadPath, '/api/bookings/ics');
-    assert.equal(JSON.stringify(confirmedData).includes('secret-room.example.test'), false);
+    assert.equal(
+      JSON.stringify(confirmedData).includes('secret-room.example.test'),
+      false
+    );
 
     // 4. Query-string tokens are rejected on /api/bookings/manage and /api/bookings/ics; Bearer succeeds
     const qsManage = await handleApiRequest(
-      new Request(`https://air.meniscus.space/api/bookings/manage?token=${encodeURIComponent(hold2.manageToken)}`),
+      new Request(
+        `https://air.meniscus.space/api/bookings/manage?token=${encodeURIComponent(hold2.manageToken)}`
+      ),
       env
     );
     assert.equal(qsManage.status, 401);
@@ -167,7 +181,9 @@ test('Booking hold lifecycle: release, pending_approval privacy, Bearer auth, an
     assert.equal(managePayload.booking.setting, null);
 
     const qsIcs = await handleApiRequest(
-      new Request(`https://air.meniscus.space/api/bookings/ics?token=${encodeURIComponent(hold2.manageToken)}`),
+      new Request(
+        `https://air.meniscus.space/api/bookings/ics?token=${encodeURIComponent(hold2.manageToken)}`
+      ),
       env
     );
     assert.equal(qsIcs.status, 401);
@@ -185,30 +201,38 @@ test('Booking hold lifecycle: release, pending_approval privacy, Bearer auth, an
 
     // 5. Practitioner approval requires auth, transitions to confirmed, reveals coordinates & rotates token
     const unauthApprove = await handleApiRequest(
-      new Request('https://air.meniscus.space/api/practitioner/bookings/approve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ bookingId: hold2.bookingId })
-      }),
+      new Request(
+        'https://air.meniscus.space/api/practitioner/bookings/approve',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ bookingId: hold2.bookingId })
+        }
+      ),
       env
     );
     assert.equal(unauthApprove.status, 401);
 
     const authApprove = await handleApiRequest(
-      new Request('https://air.meniscus.space/api/practitioner/bookings/approve', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`
-        },
-        body: JSON.stringify({ bookingId: hold2.bookingId })
-      }),
+      new Request(
+        'https://air.meniscus.space/api/practitioner/bookings/approve',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${env.PRACTITIONER_SECRET}`
+          },
+          body: JSON.stringify({ bookingId: hold2.bookingId })
+        }
+      ),
       env
     );
     assert.equal(authApprove.status, 200);
     const approved = await authApprove.json();
     assert.equal(approved.booking.status, 'confirmed');
-    assert.ok(approved.booking.setting.locationLine.includes('secret-room.example.test'));
+    assert.ok(
+      approved.booking.setting.locationLine.includes('secret-room.example.test')
+    );
 
     // Old manage token is invalidated by rotation (hash lookup misses -> 404)
     const staleManage = await handleApiRequest(
@@ -235,14 +259,23 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     if (u.endsWith('/v1/payment_intents') && opts?.method === 'POST') {
       const piId = `pi_test_3ds_${++piCounter}`;
       return new Response(
-        JSON.stringify({ id: piId, client_secret: `${piId}_secret_xyz`, status: 'requires_payment_method' }),
+        JSON.stringify({
+          id: piId,
+          client_secret: `${piId}_secret_xyz`,
+          status: 'requires_payment_method'
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
     const piMatch = /\/v1\/payment_intents\/(pi_test_3ds_\d+)$/.exec(u);
     if (piMatch) {
       return new Response(
-        JSON.stringify({ id: piMatch[1], status: 'succeeded', amount: 16500, currency: 'cad' }),
+        JSON.stringify({
+          id: piMatch[1],
+          status: 'succeeded',
+          amount: 16500,
+          currency: 'cad'
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -255,7 +288,10 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     const intentRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/intent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.77'
+        },
         body: JSON.stringify({
           sessionId: 'ongoing',
           mode: 'online',
@@ -277,8 +313,14 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     const badRelease = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/release', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
-        body: JSON.stringify({ bookingId: hold.bookingId, manageToken: 'wrong-token' })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.77'
+        },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          manageToken: 'wrong-token'
+        })
       }),
       env
     );
@@ -288,15 +330,23 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     const release1 = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/release', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
-        body: JSON.stringify({ bookingId: hold.bookingId, manageToken: hold.manageToken })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.77'
+        },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          manageToken: hold.manageToken
+        })
       }),
       env
     );
     assert.equal(release1.status, 200);
     assert.equal((await release1.json()).released, true);
 
-    const rowAfterRelease = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+    const rowAfterRelease = await env.DB.prepare(
+      `SELECT status, hold_expires_at FROM bookings WHERE id = ?1`
+    )
       .bind(hold.bookingId)
       .first();
     assert.equal(rowAfterRelease.status, 'cancelled');
@@ -306,8 +356,14 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     const release2 = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/release', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.77' },
-        body: JSON.stringify({ bookingId: hold.bookingId, manageToken: hold.manageToken })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.77'
+        },
+        body: JSON.stringify({
+          bookingId: hold.bookingId,
+          manageToken: hold.manageToken
+        })
       }),
       env
     );
@@ -318,7 +374,10 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     const intent2Res = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/intent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.78' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.78'
+        },
         body: JSON.stringify({
           sessionId: 'ongoing',
           mode: 'online',
@@ -338,7 +397,10 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     const confirm3ds = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/confirm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.78' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.78'
+        },
         body: JSON.stringify({
           bookingId: hold2.bookingId,
           paymentIntentId: hold2.paymentIntentId,
@@ -357,8 +419,14 @@ test('POST /api/bookings/release auth, idempotency, and Stripe 3DS confirmation 
     const releaseConfirmed = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/release', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.78' },
-        body: JSON.stringify({ bookingId: hold2.bookingId, manageToken: hold2.manageToken })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.78'
+        },
+        body: JSON.stringify({
+          bookingId: hold2.bookingId,
+          manageToken: hold2.manageToken
+        })
       }),
       env
     );
@@ -378,7 +446,10 @@ test('Stripe createBookingPaymentIntent omits metadata[manage_token]', async () 
   globalThis.fetch = async (_url, opts) => {
     capturedBody = String(opts?.body || '');
     return new Response(
-      JSON.stringify({ id: 'pi_test_123', client_secret: 'pi_test_123_secret_abc' }),
+      JSON.stringify({
+        id: 'pi_test_123',
+        client_secret: 'pi_test_123_secret_abc'
+      }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }
     );
   };
@@ -400,7 +471,10 @@ test('Stripe createBookingPaymentIntent omits metadata[manage_token]', async () 
     });
     assert.equal(res.paymentIntentId, 'pi_test_123');
     assert.equal(capturedBody.includes('manage_token'), false);
-    assert.equal(capturedBody.includes('super-secret-token-must-not-leak'), false);
+    assert.equal(
+      capturedBody.includes('super-secret-token-must-not-leak'),
+      false
+    );
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -421,7 +495,10 @@ test('Matrix security: fail-closed practitioner role, no control-room fallback, 
       new Request('http://localhost:4173/api/matrix/simulate-element', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ channel: 'sanctuary', body: '!block 2026-08-01' })
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          body: '!block 2026-08-01'
+        })
       }),
       env
     );
@@ -431,8 +508,14 @@ test('Matrix security: fail-closed practitioner role, no control-room fallback, 
     const noPassConnect = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/connect-id', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.30' },
-        body: JSON.stringify({ channel: 'sanctuary', matrixUserId: '@alice:matrix.org' })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.30'
+        },
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          matrixUserId: '@alice:matrix.org'
+        })
       }),
       env
     );
@@ -441,7 +524,10 @@ test('Matrix security: fail-closed practitioner role, no control-room fallback, 
     const passButNoSanctuaryRoom = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/connect-id', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.31' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.31'
+        },
         body: JSON.stringify({
           channel: 'sanctuary',
           matrixUserId: '@alice:matrix.org',
@@ -468,7 +554,9 @@ test('Matrix security: fail-closed practitioner role, no control-room fallback, 
     );
     assert.equal(stmts.length, 1);
     await stmts[0].run();
-    const saved = await env.DB.prepare(`SELECT sender_role, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`)
+    const saved = await env.DB.prepare(
+      `SELECT sender_role, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`
+    )
       .bind('$ev_fail_closed')
       .first();
     assert.equal(saved.sender_role, 'member');
@@ -479,75 +567,92 @@ test('Matrix security: fail-closed practitioner role, no control-room fallback, 
     const insertStmts = [];
     for (let i = 0; i < 65; i++) {
       insertStmts.push(
-        env.DB
-          .prepare(
-            `INSERT INTO matrix_messages (
+        env.DB.prepare(
+          `INSERT INTO matrix_messages (
               id, thread_id, matrix_event_id, sender_role, sender_name, sender_matrix_id,
               msg_type, rx_category, rx_title, body, media_url, media_mime, media_duration_ms, is_pinned, created_at
             ) VALUES (?1, ?2, ?3, 'client', 'Member', '', 'text', '', '', ?4, '', '', 0, 0, ?5)`
-          )
-          .bind(`msg_${i}`, sanctuaryThread.id, `$ev_s_${i}`, `Stream note ${i}`, new Date(now + i * 1000).toISOString())
+        ).bind(
+          `msg_${i}`,
+          sanctuaryThread.id,
+          `$ev_s_${i}`,
+          `Stream note ${i}`,
+          new Date(now + i * 1000).toISOString()
+        )
       );
     }
     for (let i = 0; i < 25; i++) {
       insertStmts.push(
-        env.DB
-          .prepare(
-            `INSERT INTO matrix_messages (
+        env.DB.prepare(
+          `INSERT INTO matrix_messages (
               id, thread_id, matrix_event_id, sender_role, sender_name, sender_matrix_id,
               msg_type, rx_category, rx_title, body, media_url, media_mime, media_duration_ms, is_pinned, created_at
             ) VALUES (?1, ?2, ?3, 'practitioner', 'Meniscus', '', 'prescription', 'nejang', ?4, ?5, '', '', 0, 1, ?6)`
-          )
-          .bind(
-            `rx_${i}`,
-            sanctuaryThread.id,
-            `$ev_rx_${i}`,
-            `Rx ${i}`,
-            `Prescription ${i}`,
-            new Date(now + (100 + i) * 1000).toISOString()
-          )
+        ).bind(
+          `rx_${i}`,
+          sanctuaryThread.id,
+          `$ev_rx_${i}`,
+          `Rx ${i}`,
+          `Prescription ${i}`,
+          new Date(now + (100 + i) * 1000).toISOString()
+        )
       );
     }
     await env.DB.batch(insertStmts);
-    const threadState = await loadSerializedThreadState(env.DB, env, sanctuaryThread);
+    const threadState = await loadSerializedThreadState(
+      env.DB,
+      env,
+      sanctuaryThread
+    );
     assert.ok(threadState.messages.length <= 50);
     assert.ok(threadState.pinnedPrescriptions.length <= 20);
-    const streamIds = new Set(threadState.messages.map(m => m.id));
+    const streamIds = new Set(threadState.messages.map((m) => m.id));
     for (const rx of threadState.pinnedPrescriptions) {
       assert.equal(streamIds.has(rx.id), false);
     }
 
     // 6. Media proxy blocks unreferenced mxc:// (404), blocks HTML/SVG (415), allows audio with sandbox CSP
     const unlistedMedia = await handleApiRequest(
-      new Request('https://air.meniscus.space/api/matrix/media?mxc=mxc://matrix.org/not-in-db'),
+      new Request(
+        'https://air.meniscus.space/api/matrix/media?mxc=mxc://matrix.org/not-in-db'
+      ),
       env
     );
     assert.equal(unlistedMedia.status, 404);
 
-    await env.DB
-      .prepare(
-        `INSERT INTO matrix_messages (
+    await env.DB.prepare(
+      `INSERT INTO matrix_messages (
           id, thread_id, matrix_event_id, sender_role, sender_name, sender_matrix_id,
           msg_type, rx_category, rx_title, body, media_url, media_mime, media_duration_ms, is_pinned, created_at
         ) VALUES ('aud_1', ?1, '$ev_aud_1', 'practitioner', 'Meniscus', '', 'audio', 'ngakso', 'Tone', 'Voice', 'mxc://matrix.org/audio123', 'audio/ogg', 5000, 1, ?2)`
-      )
+    )
       .bind(sanctuaryThread.id, new Date().toISOString())
       .run();
 
     const origFetch = globalThis.fetch;
     try {
       globalThis.fetch = async () =>
-        new Response('<svg onload="alert(1)"/>', { status: 200, headers: { 'Content-Type': 'image/svg+xml' } });
+        new Response('<svg onload="alert(1)"/>', {
+          status: 200,
+          headers: { 'Content-Type': 'image/svg+xml' }
+        });
       const badMimeRes = await handleApiRequest(
-        new Request('https://air.meniscus.space/api/matrix/media?mxc=mxc://matrix.org/audio123'),
+        new Request(
+          'https://air.meniscus.space/api/matrix/media?mxc=mxc://matrix.org/audio123'
+        ),
         env
       );
       assert.equal(badMimeRes.status, 415);
 
       globalThis.fetch = async () =>
-        new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { 'Content-Type': 'audio/ogg' } });
+        new Response(new Uint8Array([1, 2, 3, 4]), {
+          status: 200,
+          headers: { 'Content-Type': 'audio/ogg' }
+        });
       const okAudioRes = await handleApiRequest(
-        new Request('https://air.meniscus.space/api/matrix/media?mxc=mxc://matrix.org/audio123'),
+        new Request(
+          'https://air.meniscus.space/api/matrix/media?mxc=mxc://matrix.org/audio123'
+        ),
         env
       );
       assert.equal(okAudioRes.status, 200);
@@ -587,15 +692,27 @@ test('ICS RRULE fast-forward, EXDATE, timezone cache, header sanitization & _hea
   const rangeStart = Date.UTC(2026, 6, 1, 0, 0, 0);
   const rangeEnd = Date.UTC(2026, 6, 10, 0, 0, 0);
   const t0 = performance.now();
-  const windows = parseIcsBusyWindows(ics, rangeStart, rangeEnd, 'America/Toronto');
+  const windows = parseIcsBusyWindows(
+    ics,
+    rangeStart,
+    rangeEnd,
+    'America/Toronto'
+  );
   const elapsedMs = performance.now() - t0;
 
-  assert.ok(elapsedMs < 150, `Expected fast-forwarded RRULE <150ms, took ${elapsedMs}ms`);
+  assert.ok(
+    elapsedMs < 150,
+    `Expected fast-forwarded RRULE <150ms, took ${elapsedMs}ms`
+  );
   // July 1..9 daily = 9 days minus EXDATE July 2 = 8 daily occurrences
-  const dailyHits = windows.filter(w => new Date(w.startMs).getUTCHours() === 14);
+  const dailyHits = windows.filter(
+    (w) => new Date(w.startMs).getUTCHours() === 14
+  );
   assert.equal(dailyHits.length, 8);
   assert.equal(
-    dailyHits.some(w => new Date(w.startMs).toISOString().startsWith('2026-07-02')),
+    dailyHits.some((w) =>
+      new Date(w.startMs).toISOString().startsWith('2026-07-02')
+    ),
     false
   );
   // Bounded COUNT=3 rule from 2018 must produce 0 occurrences in 2026
@@ -608,7 +725,11 @@ test('ICS RRULE fast-forward, EXDATE, timezone cache, header sanitization & _hea
     'END:VEVENT',
     'END:VCALENDAR'
   ].join('\r\n');
-  assert.equal(parseIcsBusyWindows(countedIcs, rangeStart, rangeEnd, 'America/Toronto').length, 0);
+  assert.equal(
+    parseIcsBusyWindows(countedIcs, rangeStart, rangeEnd, 'America/Toronto')
+      .length,
+    0
+  );
 
   // Cached timezone validation
   assert.equal(isValidTimeZone('America/Toronto'), true);
@@ -633,10 +754,16 @@ test('ICS RRULE fast-forward, EXDATE, timezone cache, header sanitization & _hea
     siteOrigin: 'https://air.meniscus.space',
     rawManageToken: 'tok123'
   });
-  assert.equal(pendingIcs.icsContent.includes('https://secret.example/room'), false);
+  assert.equal(
+    pendingIcs.icsContent.includes('https://secret.example/room'),
+    false
+  );
   assert.match(pendingIcs.icsContent, /CN="Ari; Blue Line"/);
 
-  const headersText = readFileSync(path.join(pkgRoot, 'public', '_headers'), 'utf8');
+  const headersText = readFileSync(
+    path.join(pkgRoot, 'public', '_headers'),
+    'utf8'
+  );
   assert.match(headersText, /Strict-Transport-Security:\s*max-age=31536000/i);
   assert.match(headersText, /Content-Security-Policy:/i);
   assert.match(headersText, /media-src 'self' blob:/i);
@@ -646,7 +773,10 @@ test('ICS RRULE fast-forward, EXDATE, timezone cache, header sanitization & _hea
 
 test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict application/json Content-Type across localhost and 127.0.0.1', async () => {
   const envWithSecret = makeTestEnv({ ENABLE_ELEMENT_SIMULATOR: 'true' });
-  const envWithoutSecret = makeTestEnv({ PRACTITIONER_SECRET: '', ENABLE_ELEMENT_SIMULATOR: 'true' });
+  const envWithoutSecret = makeTestEnv({
+    PRACTITIONER_SECRET: '',
+    ENABLE_ELEMENT_SIMULATOR: 'true'
+  });
   const envDisabled = makeTestEnv();
 
   try {
@@ -656,22 +786,36 @@ test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict appl
         new Request(`${origin}/api/matrix/simulate-element`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ channel: 'sanctuary', message: '!block 2026-08-01' })
+          body: JSON.stringify({
+            channel: 'sanctuary',
+            message: '!block 2026-08-01'
+          })
         }),
         envWithSecret
       );
-      assert.equal(unauthRes.status, 401, `Expected 401 for unauthenticated ${origin}`);
+      assert.equal(
+        unauthRes.status,
+        401,
+        `Expected 401 for unauthenticated ${origin}`
+      );
 
       // Missing Authorization with PRACTITIONER_SECRET unset -> 503
       const unsetRes = await handleApiRequest(
         new Request(`${origin}/api/matrix/simulate-element`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ channel: 'sanctuary', message: '!block 2026-08-01' })
+          body: JSON.stringify({
+            channel: 'sanctuary',
+            message: '!block 2026-08-01'
+          })
         }),
         envWithoutSecret
       );
-      assert.equal(unsetRes.status, 503, `Expected 503 when PRACTITIONER_SECRET is unset for ${origin}`);
+      assert.equal(
+        unsetRes.status,
+        503,
+        `Expected 503 when PRACTITIONER_SECRET is unset for ${origin}`
+      );
 
       // Invalid Bearer token -> 403
       const badTokenRes = await handleApiRequest(
@@ -681,11 +825,18 @@ test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict appl
             'Content-Type': 'application/json',
             Authorization: 'Bearer wrong-practitioner-secret'
           },
-          body: JSON.stringify({ channel: 'sanctuary', message: 'Unauthorized note' })
+          body: JSON.stringify({
+            channel: 'sanctuary',
+            message: 'Unauthorized note'
+          })
         }),
         envWithSecret
       );
-      assert.equal(badTokenRes.status, 403, `Expected 403 for invalid Bearer token on ${origin}`);
+      assert.equal(
+        badTokenRes.status,
+        403,
+        `Expected 403 for invalid Bearer token on ${origin}`
+      );
     }
 
     // Valid Bearer token when ENABLE_ELEMENT_SIMULATOR is unset -> 403
@@ -696,7 +847,10 @@ test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict appl
           'Content-Type': 'application/json',
           Authorization: `Bearer ${envDisabled.PRACTITIONER_SECRET}`
         },
-        body: JSON.stringify({ channel: 'sanctuary', message: 'Simulator disabled check' })
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          message: 'Simulator disabled check'
+        })
       }),
       envDisabled
     );
@@ -710,7 +864,10 @@ test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict appl
           'Content-Type': 'text/plain',
           Authorization: `Bearer ${envWithSecret.PRACTITIONER_SECRET}`
         },
-        body: JSON.stringify({ channel: 'sanctuary', message: 'Cross-origin simple POST attempt' })
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          message: 'Cross-origin simple POST attempt'
+        })
       }),
       envWithSecret
     );
@@ -723,7 +880,10 @@ test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict appl
         headers: {
           Authorization: `Bearer ${envWithSecret.PRACTITIONER_SECRET}`
         },
-        body: JSON.stringify({ channel: 'sanctuary', message: 'Missing content type' })
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          message: 'Missing content type'
+        })
       }),
       envWithSecret
     );
@@ -737,7 +897,10 @@ test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict appl
           'Content-Type': 'application/json; charset=utf-8',
           Authorization: `Bearer ${envWithSecret.PRACTITIONER_SECRET}`
         },
-        body: JSON.stringify({ channel: 'sanctuary', message: 'Evening breath practice check-in.' })
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          message: 'Evening breath practice check-in.'
+        })
       }),
       envWithSecret
     );
@@ -754,7 +917,11 @@ test('Matrix simulate-element enforces Bearer auth, opt-in flag, and strict appl
           'Content-Type': 'text/plain',
           'CF-Connecting-IP': '198.51.100.77'
         },
-        body: JSON.stringify({ name: 'Test', email: 'test@example.com', message: 'Hello there' })
+        body: JSON.stringify({
+          name: 'Test',
+          email: 'test@example.com',
+          message: 'Hello there'
+        })
       }),
       envWithSecret
     );
@@ -780,14 +947,23 @@ test('Sanctuary passcode enforcement on /api/matrix/connect-id & /attune and pre
   globalThis.fetch = async (url, opts) => {
     const urlStr = String(url);
     if (urlStr.includes('/invite')) {
-      invitedCalls.push({ url: urlStr, body: JSON.parse(String(opts?.body || '{}')) });
-      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    }
-    if (urlStr.includes('/createRoom')) {
-      return new Response(JSON.stringify({ room_id: '!dedicated_1to1:matrix.org' }), {
+      invitedCalls.push({
+        url: urlStr,
+        body: JSON.parse(String(opts?.body || '{}'))
+      });
+      return new Response(JSON.stringify({}), {
         status: 200,
         headers: { 'Content-Type': 'application/json' }
       });
+    }
+    if (urlStr.includes('/createRoom')) {
+      return new Response(
+        JSON.stringify({ room_id: '!dedicated_1to1:matrix.org' }),
+        {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        }
+      );
     }
     return new Response(JSON.stringify({ chunk: [] }), {
       status: 200,
@@ -800,20 +976,32 @@ test('Sanctuary passcode enforcement on /api/matrix/connect-id & /attune and pre
     const missingPassRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/connect-id', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
-        body: JSON.stringify({ channel: 'sanctuary', matrixUserId: '@member1:matrix.org' })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.40'
+        },
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          matrixUserId: '@member1:matrix.org'
+        })
       }),
       env
     );
     assert.equal(missingPassRes.status, 403);
-    assert.equal((await missingPassRes.text()).includes('quiet-water-42'), false);
+    assert.equal(
+      (await missingPassRes.text()).includes('quiet-water-42'),
+      false
+    );
     assert.equal(invitedCalls.length, 0);
 
     // 2. Mismatched passcode returns HTTP 403 and never issues invite
     const wrongPassRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/connect-id', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.41' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.41'
+        },
         body: JSON.stringify({
           channel: 'sanctuary',
           matrixUserId: '@member1:matrix.org',
@@ -830,7 +1018,10 @@ test('Sanctuary passcode enforcement on /api/matrix/connect-id & /attune and pre
     const okPassRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/connect-id', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.42' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.42'
+        },
         body: JSON.stringify({
           channel: 'sanctuary',
           matrixUserId: '@member1:matrix.org',
@@ -846,20 +1037,30 @@ test('Sanctuary passcode enforcement on /api/matrix/connect-id & /attune and pre
     assert.equal(okPayload.dedicatedRoomId, '!sanctuary:matrix.org');
     assert.equal(okPayload.inviteMode, 'live_invited');
     assert.equal(invitedCalls.length, 1);
-    assert.ok(invitedCalls[0].url.includes(encodeURIComponent('!sanctuary:matrix.org')));
+    assert.ok(
+      invitedCalls[0].url.includes(encodeURIComponent('!sanctuary:matrix.org'))
+    );
     assert.equal(invitedCalls[0].body.user_id, '@member1:matrix.org');
 
-    const sanctuaryRow = await env.DB
-      .prepare(`SELECT client_matrix_id FROM matrix_threads WHERE channel_type = 'sanctuary' AND context_id = 'nejang-sanctuary'`)
-      .first();
+    const sanctuaryRow = await env.DB.prepare(
+      `SELECT client_matrix_id FROM matrix_threads WHERE channel_type = 'sanctuary' AND context_id = 'nejang-sanctuary'`
+    ).first();
     assert.equal(sanctuaryRow.client_matrix_id, '');
 
     // 4. POST /api/matrix/sanctuary/attune enforces constant-time SANCTUARY_PASSCODE
     const badAttune = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/sanctuary/attune', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.43' },
-        body: JSON.stringify({ codexName: 'Quiet Moss', element: 'water', message: 'Hello', passcode: 'nope' })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.43'
+        },
+        body: JSON.stringify({
+          codexName: 'Quiet Moss',
+          element: 'water',
+          message: 'Hello',
+          passcode: 'nope'
+        })
       }),
       env
     );
@@ -868,26 +1069,38 @@ test('Sanctuary passcode enforcement on /api/matrix/connect-id & /attune and pre
     const okAttune = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/sanctuary/attune', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.44' },
-        body: JSON.stringify({ codexName: 'Quiet Moss', element: 'water', message: 'Hello', passcode: 'quiet-water-42' })
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.44'
+        },
+        body: JSON.stringify({
+          codexName: 'Quiet Moss',
+          element: 'water',
+          message: 'Hello',
+          passcode: 'quiet-water-42'
+        })
       }),
       env
     );
     assert.equal(okAttune.status, 201);
 
     // 5. Token-authenticated 1:1 inquiry thread still updates client_matrix_id without needing SANCTUARY_PASSCODE
-    const { thread: inquiryThread, rawToken: inquiryToken } = await createInquiryMatrixThread({
-      db: env.DB,
-      env,
-      inquiryId: 'inq_test_1',
-      senderName: 'Mina',
-      senderEmail: 'mina@example.com',
-      message: 'Initial question about breath sessions.'
-    });
+    const { thread: inquiryThread, rawToken: inquiryToken } =
+      await createInquiryMatrixThread({
+        db: env.DB,
+        env,
+        inquiryId: 'inq_test_1',
+        senderName: 'Mina',
+        senderEmail: 'mina@example.com',
+        message: 'Initial question about breath sessions.'
+      });
     const inquiryConnectRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/matrix/connect-id', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.45' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.45'
+        },
         body: JSON.stringify({
           channel: 'inquiry',
           token: inquiryToken,
@@ -897,12 +1110,16 @@ test('Sanctuary passcode enforcement on /api/matrix/connect-id & /attune and pre
       env
     );
     assert.equal(inquiryConnectRes.status, 200);
-    const updatedInquiry = await env.DB
-      .prepare(`SELECT client_matrix_id, dedicated_matrix_room_id FROM matrix_threads WHERE id = ?1`)
+    const updatedInquiry = await env.DB.prepare(
+      `SELECT client_matrix_id, dedicated_matrix_room_id FROM matrix_threads WHERE id = ?1`
+    )
       .bind(inquiryThread.id)
       .first();
     assert.equal(updatedInquiry.client_matrix_id, '@mina:matrix.org');
-    assert.equal(updatedInquiry.dedicated_matrix_room_id, '!dedicated_1to1:matrix.org');
+    assert.equal(
+      updatedInquiry.dedicated_matrix_room_id,
+      '!dedicated_1to1:matrix.org'
+    );
   } finally {
     globalThis.fetch = origFetch;
     env.DB.close();
@@ -925,7 +1142,10 @@ test('connectClientMatrixId refuses sanctuary invites when MATRIX_SANCTUARY_ROOM
   const origFetch = globalThis.fetch;
   globalThis.fetch = async () => {
     inviteFetchCount++;
-    return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
   };
 
   try {
@@ -934,14 +1154,26 @@ test('connectClientMatrixId refuses sanctuary invites when MATRIX_SANCTUARY_ROOM
 
     const unsetThread = await ensureSanctuaryThread(unsetEnv.DB, unsetEnv);
     await assert.rejects(
-      () => connectClientMatrixId({ db: unsetEnv.DB, env: unsetEnv, thread: unsetThread, matrixUserId: '@alice:matrix.org' }),
-      err => err?.status === 503
+      () =>
+        connectClientMatrixId({
+          db: unsetEnv.DB,
+          env: unsetEnv,
+          thread: unsetThread,
+          matrixUserId: '@alice:matrix.org'
+        }),
+      (err) => err?.status === 503
     );
 
     const sameThread = await ensureSanctuaryThread(sameRoomEnv.DB, sameRoomEnv);
     await assert.rejects(
-      () => connectClientMatrixId({ db: sameRoomEnv.DB, env: sameRoomEnv, thread: sameThread, matrixUserId: '@alice:matrix.org' }),
-      err => err?.status === 503
+      () =>
+        connectClientMatrixId({
+          db: sameRoomEnv.DB,
+          env: sameRoomEnv,
+          thread: sameThread,
+          matrixUserId: '@alice:matrix.org'
+        }),
+      (err) => err?.status === 503
     );
 
     assert.equal(inviteFetchCount, 0);
@@ -964,7 +1196,10 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
   try {
     const sanctuaryThread = await ensureSanctuaryThread(env.DB, env);
     // Simulate a thread row that has client_matrix_id populated to verify sender !== client_matrix_id cannot escalate
-    const threadWithClientId = { ...sanctuaryThread, client_matrix_id: '@other_client:matrix.org' };
+    const threadWithClientId = {
+      ...sanctuaryThread,
+      client_matrix_id: '@other_client:matrix.org'
+    };
 
     // 1. Non-practitioner sender (even when differing from thread.client_matrix_id) cannot pin !rx or run !block
     const forgedRxStmts = buildMatrixEventStatements(
@@ -982,8 +1217,9 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
     );
     assert.equal(forgedRxStmts.length, 1);
     await forgedRxStmts[0].run();
-    const forgedRxRow = await env.DB
-      .prepare(`SELECT sender_role, msg_type, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`)
+    const forgedRxRow = await env.DB.prepare(
+      `SELECT sender_role, msg_type, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`
+    )
       .bind('$ev_forged_rx')
       .first();
     assert.equal(forgedRxRow.sender_role, 'member');
@@ -999,15 +1235,18 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
         event_id: '$ev_forged_block',
         sender: '@attacker:matrix.org',
         origin_server_ts: Date.now(),
-        content: { body: '!block 2026-09-10 Spoofed closure', msgtype: 'm.text' }
+        content: {
+          body: '!block 2026-09-10 Spoofed closure',
+          msgtype: 'm.text'
+        }
       },
       sanctuaryThread.id
     );
     assert.equal(forgedBlockStmts.length, 1);
     await forgedBlockStmts[0].run();
-    const spoofedOverride = await env.DB
-      .prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-09-10'`)
-      .first();
+    const spoofedOverride = await env.DB.prepare(
+      `SELECT * FROM schedule_overrides WHERE date_ymd = '2026-09-10'`
+    ).first();
     assert.equal(spoofedOverride, null);
 
     // 2. When MATRIX_PRACTITIONER_USER_ID is unset, !block is treated as regular member text (never mutates schedule_overrides)
@@ -1020,15 +1259,18 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
         event_id: '$ev_unset_pract_block',
         sender: '@practitioner:matrix.org',
         origin_server_ts: Date.now(),
-        content: { body: '!block 2026-09-11 Should not apply', msgtype: 'm.text' }
+        content: {
+          body: '!block 2026-09-11 Should not apply',
+          msgtype: 'm.text'
+        }
       },
       sanctuaryThread.id
     );
     assert.equal(unsetPractStmts.length, 1);
     await unsetPractStmts[0].run();
-    const unsetOverride = await env.DB
-      .prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-09-11'`)
-      .first();
+    const unsetOverride = await env.DB.prepare(
+      `SELECT * FROM schedule_overrides WHERE date_ymd = '2026-09-11'`
+    ).first();
     assert.equal(unsetOverride, null);
 
     // 3. Exact matching MATRIX_PRACTITIONER_USER_ID pins !rx as practitioner
@@ -1041,14 +1283,18 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
         event_id: '$ev_valid_rx',
         sender: '@practitioner:matrix.org',
         origin_server_ts: Date.now(),
-        content: { body: '!rx #nejang Gentle breath cadence', msgtype: 'm.text' }
+        content: {
+          body: '!rx #nejang Gentle breath cadence',
+          msgtype: 'm.text'
+        }
       },
       sanctuaryThread.id
     );
     assert.equal(validRxStmts.length, 1);
     await validRxStmts[0].run();
-    const validRxRow = await env.DB
-      .prepare(`SELECT sender_role, msg_type, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`)
+    const validRxRow = await env.DB.prepare(
+      `SELECT sender_role, msg_type, is_pinned FROM matrix_messages WHERE matrix_event_id = ?1`
+    )
       .bind('$ev_valid_rx')
       .first();
     assert.equal(validRxRow.sender_role, 'practitioner');
@@ -1066,17 +1312,26 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
               type: 'm.room.message',
               event_id: '$ctrl_unset_1',
               sender: '@practitioner:matrix.org',
-              content: { body: '!block 2026-10-01 Unset practitioner', msgtype: 'm.text' }
+              content: {
+                body: '!block 2026-10-01 Unset practitioner',
+                msgtype: 'm.text'
+              }
             }
           ]
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     };
-    await syncControlRoomCommands(env.DB, { ...env, MATRIX_PRACTITIONER_USER_ID: '' }, true);
+    await syncControlRoomCommands(
+      env.DB,
+      { ...env, MATRIX_PRACTITIONER_USER_ID: '' },
+      true
+    );
     assert.equal(controlFetchCount, 0);
     assert.equal(
-      await env.DB.prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-10-01'`).first(),
+      await env.DB.prepare(
+        `SELECT * FROM schedule_overrides WHERE date_ymd = '2026-10-01'`
+      ).first(),
       null
     );
 
@@ -1096,19 +1351,28 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
               type: 'm.room.message',
               event_id: '$ctrl_spoof_broadcast',
               sender: '@intruder:matrix.org',
-              content: { body: '!broadcast Spoofed sanctuary announcement', msgtype: 'm.text' }
+              content: {
+                body: '!broadcast Spoofed sanctuary announcement',
+                msgtype: 'm.text'
+              }
             },
             {
               type: 'm.room.message',
               event_id: '$ctrl_spoof_block',
               sender: '@intruder:matrix.org',
-              content: { body: '!block 2026-10-06 Intruder block', msgtype: 'm.text' }
+              content: {
+                body: '!block 2026-10-06 Intruder block',
+                msgtype: 'm.text'
+              }
             },
             {
               type: 'm.room.message',
               event_id: '$ctrl_valid_broadcast',
               sender: '@practitioner:matrix.org',
-              content: { body: '!broadcast Authentic midday practice notice', msgtype: 'm.text' }
+              content: {
+                body: '!broadcast Authentic midday practice notice',
+                msgtype: 'm.text'
+              }
             },
             {
               type: 'm.room.message',
@@ -1120,13 +1384,19 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
               type: 'm.room.message',
               event_id: '$ctrl_valid_block_then_unblock',
               sender: '@practitioner:matrix.org',
-              content: { body: '!block 2026-10-07 Retreat morning', msgtype: 'm.text' }
+              content: {
+                body: '!block 2026-10-07 Retreat morning',
+                msgtype: 'm.text'
+              }
             },
             {
               type: 'm.room.message',
               event_id: '$ctrl_valid_block',
               sender: '@practitioner:matrix.org',
-              content: { body: '!block 2026-10-05 Retreat day', msgtype: 'm.text' }
+              content: {
+                body: '!block 2026-10-05 Retreat day',
+                msgtype: 'm.text'
+              }
             }
           ]
         }),
@@ -1136,35 +1406,37 @@ test('Matrix ingestion and syncControlRoomCommands enforce fail-closed exact MAT
     await syncControlRoomCommands(env.DB, env, true);
 
     // Authentic !block 2026-10-05 applied and NOT undone by intruder's !unblock 2026-10-05
-    const blockedDay = await env.DB
-      .prepare(`SELECT is_blocked, reason FROM schedule_overrides WHERE date_ymd = '2026-10-05'`)
-      .first();
+    const blockedDay = await env.DB.prepare(
+      `SELECT is_blocked, reason FROM schedule_overrides WHERE date_ymd = '2026-10-05'`
+    ).first();
     assert.equal(blockedDay?.is_blocked, 1);
     assert.equal(blockedDay?.reason, 'Retreat day');
 
     // Intruder !block 2026-10-06 ignored
     assert.equal(
-      await env.DB.prepare(`SELECT * FROM schedule_overrides WHERE date_ymd = '2026-10-06'`).first(),
+      await env.DB.prepare(
+        `SELECT * FROM schedule_overrides WHERE date_ymd = '2026-10-06'`
+      ).first(),
       null
     );
 
     // Authentic !block then !unblock on 2026-10-07 removes the schedule_overrides row
-    const unblockedDay = await env.DB
-      .prepare(`SELECT is_blocked FROM schedule_overrides WHERE date_ymd = '2026-10-07'`)
-      .first();
+    const unblockedDay = await env.DB.prepare(
+      `SELECT is_blocked FROM schedule_overrides WHERE date_ymd = '2026-10-07'`
+    ).first();
     assert.equal(unblockedDay, null);
 
     // Authentic !broadcast saved; intruder !broadcast ignored
-    const validBroadcast = await env.DB
-      .prepare(`SELECT body, sender_role, msg_type FROM matrix_messages WHERE matrix_event_id = '$ctrl_valid_broadcast'`)
-      .first();
+    const validBroadcast = await env.DB.prepare(
+      `SELECT body, sender_role, msg_type FROM matrix_messages WHERE matrix_event_id = '$ctrl_valid_broadcast'`
+    ).first();
     assert.equal(validBroadcast?.sender_role, 'practitioner');
     assert.equal(validBroadcast?.msg_type, 'announcement');
     assert.equal(validBroadcast?.body, 'Authentic midday practice notice');
 
-    const spoofBroadcast = await env.DB
-      .prepare(`SELECT * FROM matrix_messages WHERE matrix_event_id = '$ctrl_spoof_broadcast'`)
-      .first();
+    const spoofBroadcast = await env.DB.prepare(
+      `SELECT * FROM matrix_messages WHERE matrix_event_id = '$ctrl_spoof_broadcast'`
+    ).first();
     assert.equal(spoofBroadcast, null);
   } finally {
     globalThis.fetch = origFetch;
@@ -1176,10 +1448,14 @@ async function getOpenSlotForMode(env, mode = 'online', index = 0) {
   const now = new Date();
   let seen = 0;
   for (let offset = 0; offset < 3; offset++) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+    const d = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1)
+    );
     const monthStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
     const res = await handleApiRequest(
-      new Request(`https://air.meniscus.space/api/availability?session=ongoing&mode=${mode}&month=${monthStr}`),
+      new Request(
+        `https://air.meniscus.space/api/availability?session=ongoing&mode=${mode}&month=${monthStr}`
+      ),
       env
     );
     assert.equal(res.status, 200);
@@ -1204,9 +1480,13 @@ async function signStripeWebhook(rawBody, secret) {
     false,
     ['sign']
   );
-  const mac = await crypto.subtle.sign('HMAC', key, enc.encode(`${ts}.${rawBody}`));
+  const mac = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    enc.encode(`${ts}.${rawBody}`)
+  );
   const hex = Array.from(new Uint8Array(mac))
-    .map(b => b.toString(16).padStart(2, '0'))
+    .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
   return `t=${ts},v1=${hex}`;
 }
@@ -1230,7 +1510,10 @@ test('Interac in-person booking: pending_approval gates SANCTUARY_ADDRESS across
     const intentRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/intent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.40'
+        },
         body: JSON.stringify({
           sessionId: 'ongoing',
           mode: 'in_person',
@@ -1250,7 +1533,10 @@ test('Interac in-person booking: pending_approval gates SANCTUARY_ADDRESS across
     const confirmRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/confirm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.40'
+        },
         body: JSON.stringify({
           bookingId: hold.bookingId,
           paymentIntentId: hold.paymentIntentId,
@@ -1265,17 +1551,40 @@ test('Interac in-person booking: pending_approval gates SANCTUARY_ADDRESS across
     assert.equal(pendingData.booking.status, 'pending_approval');
     assert.equal(pendingData.booking.paymentProvider, 'interac');
     assert.equal(pendingData.booking.setting, null);
-    assert.equal(JSON.stringify(pendingData).includes('42 Secret Cedar Lane'), false);
-    assert.equal(JSON.stringify(pendingData).includes('secret-room.example.test'), false);
+    assert.equal(
+      JSON.stringify(pendingData).includes('42 Secret Cedar Lane'),
+      false
+    );
+    assert.equal(
+      JSON.stringify(pendingData).includes('secret-room.example.test'),
+      false
+    );
 
     // Client email & attached .ics must omit SANCTUARY_ADDRESS and ONLINE_ROOM_URL while pending_approval
-    const pendingClientEmail = sentEmails.find(m => m.to === 'lin@example.com');
+    const pendingClientEmail = sentEmails.find(
+      (m) => m.to === 'lin@example.com'
+    );
     assert.ok(pendingClientEmail, 'Expected tentative receipt email to client');
-    assert.equal(pendingClientEmail.text.includes('42 Secret Cedar Lane'), false);
-    assert.equal(pendingClientEmail.html.includes('42 Secret Cedar Lane'), false);
-    assert.equal(pendingClientEmail.text.includes('secret-room.example.test'), false);
-    assert.equal(pendingClientEmail.html.includes('secret-room.example.test'), false);
-    const pendingIcsDecoded = Buffer.from(pendingClientEmail.attachments[0].content, 'base64').toString('utf8');
+    assert.equal(
+      pendingClientEmail.text.includes('42 Secret Cedar Lane'),
+      false
+    );
+    assert.equal(
+      pendingClientEmail.html.includes('42 Secret Cedar Lane'),
+      false
+    );
+    assert.equal(
+      pendingClientEmail.text.includes('secret-room.example.test'),
+      false
+    );
+    assert.equal(
+      pendingClientEmail.html.includes('secret-room.example.test'),
+      false
+    );
+    const pendingIcsDecoded = Buffer.from(
+      pendingClientEmail.attachments[0].content,
+      'base64'
+    ).toString('utf8');
     assert.equal(pendingIcsDecoded.includes('42 Secret Cedar Lane'), false);
 
     // Idempotent retry on pending_approval returns 200 with setting: null and does NOT re-send emails
@@ -1283,7 +1592,10 @@ test('Interac in-person booking: pending_approval gates SANCTUARY_ADDRESS across
     const retryRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/confirm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.40' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.40'
+        },
         body: JSON.stringify({
           bookingId: hold.bookingId,
           paymentIntentId: hold.paymentIntentId,
@@ -1309,7 +1621,10 @@ test('Interac in-person booking: pending_approval gates SANCTUARY_ADDRESS across
     assert.equal(manageRes.status, 200);
     const manageData = await manageRes.json();
     assert.equal(manageData.booking.setting, null);
-    assert.equal(JSON.stringify(manageData).includes('42 Secret Cedar Lane'), false);
+    assert.equal(
+      JSON.stringify(manageData).includes('42 Secret Cedar Lane'),
+      false
+    );
 
     const icsRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/ics', {
@@ -1323,45 +1638,60 @@ test('Interac in-person booking: pending_approval gates SANCTUARY_ADDRESS across
 
     // Invalid practitioner Bearer token is rejected with 403 and booking stays pending_approval
     const badAuthApprove = await handleApiRequest(
-      new Request('https://air.meniscus.space/api/practitioner/bookings/approve', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer wrong-secret-token'
-        },
-        body: JSON.stringify({ bookingId: hold.bookingId })
-      }),
+      new Request(
+        'https://air.meniscus.space/api/practitioner/bookings/approve',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer wrong-secret-token'
+          },
+          body: JSON.stringify({ bookingId: hold.bookingId })
+        }
+      ),
       env
     );
     assert.equal(badAuthApprove.status, 403);
 
     // Valid practitioner approval transitions to confirmed, clears hold_expires_at, and reveals SANCTUARY_ADDRESS
     const okApprove = await handleApiRequest(
-      new Request('https://air.meniscus.space/api/practitioner/bookings/approve', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`
-        },
-        body: JSON.stringify({ bookingId: hold.bookingId })
-      }),
+      new Request(
+        'https://air.meniscus.space/api/practitioner/bookings/approve',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${env.PRACTITIONER_SECRET}`
+          },
+          body: JSON.stringify({ bookingId: hold.bookingId })
+        }
+      ),
       env
     );
     assert.equal(okApprove.status, 200);
     const approvedData = await okApprove.json();
     assert.equal(approvedData.booking.status, 'confirmed');
-    assert.ok(approvedData.booking.setting.locationLine.includes('42 Secret Cedar Lane'));
+    assert.ok(
+      approvedData.booking.setting.locationLine.includes('42 Secret Cedar Lane')
+    );
 
-    const dbRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+    const dbRow = await env.DB.prepare(
+      `SELECT status, hold_expires_at FROM bookings WHERE id = ?1`
+    )
       .bind(hold.bookingId)
       .first();
     assert.equal(dbRow.status, 'confirmed');
     assert.equal(dbRow.hold_expires_at, null);
 
-    const confirmedClientEmails = sentEmails.filter(m => m.to === 'lin@example.com');
+    const confirmedClientEmails = sentEmails.filter(
+      (m) => m.to === 'lin@example.com'
+    );
     assert.equal(confirmedClientEmails.length, 2);
     assert.ok(confirmedClientEmails[1].text.includes('42 Secret Cedar Lane'));
-    const confirmedIcsDecoded = Buffer.from(confirmedClientEmails[1].attachments[0].content, 'base64').toString('utf8');
+    const confirmedIcsDecoded = Buffer.from(
+      confirmedClientEmails[1].attachments[0].content,
+      'base64'
+    ).toString('utf8');
     assert.ok(confirmedIcsDecoded.includes('42 Secret Cedar Lane'));
   } finally {
     env.DB.close();
@@ -1391,7 +1721,10 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     if (u.endsWith('/v1/payment_intents') && opts?.method === 'POST') {
       piCounter++;
       return new Response(
-        JSON.stringify({ id: `pi_stripe_${piCounter}`, client_secret: `pi_stripe_${piCounter}_secret_xyz` }),
+        JSON.stringify({
+          id: `pi_stripe_${piCounter}`,
+          client_secret: `pi_stripe_${piCounter}_secret_xyz`
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -1410,7 +1743,10 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     const intentRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/intent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.50'
+        },
         body: JSON.stringify({
           sessionId: 'ongoing',
           mode: 'online',
@@ -1433,7 +1769,10 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     const mismatchRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/confirm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.50'
+        },
         body: JSON.stringify({
           bookingId: hold.bookingId,
           paymentIntentId: 'pi_tampered_other',
@@ -1450,7 +1789,10 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     const unsettledRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/confirm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.50'
+        },
         body: JSON.stringify({
           bookingId: hold.bookingId,
           paymentIntentId: hold.paymentIntentId,
@@ -1468,7 +1810,10 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     const paidRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/confirm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.50' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.50'
+        },
         body: JSON.stringify({
           bookingId: hold.bookingId,
           paymentIntentId: hold.paymentIntentId,
@@ -1481,8 +1826,10 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     assert.equal(paidRes.status, 200);
     const paidData = await paidRes.json();
     assert.equal(paidData.booking.status, 'confirmed');
-    assert.ok(paidData.booking.setting.locationLine.includes('secret-room.example.test'));
-    const paidEmail = sentEmails.find(m => m.to === 'mira@example.com');
+    assert.ok(
+      paidData.booking.setting.locationLine.includes('secret-room.example.test')
+    );
+    const paidEmail = sentEmails.find((m) => m.to === 'mira@example.com');
     assert.ok(paidEmail && paidEmail.text.includes('secret-room.example.test'));
 
     // 4. Attempting to downgrade a Stripe hold via paymentMethod: 'request' moves to pending_approval (never confirmed)
@@ -1490,14 +1837,18 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     const intent2Res = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/intent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.51' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.51'
+        },
         body: JSON.stringify({
           sessionId: 'ongoing',
           mode: 'online',
           startUtc: slot2,
           clientName: 'Juno Wind',
           clientEmail: 'juno@example.com',
-          intakeIntention: 'Requesting breathwork slot without card settlement.',
+          intakeIntention:
+            'Requesting breathwork slot without card settlement.',
           clientTimezone: 'America/Toronto',
           agreedPolicy: true
         })
@@ -1511,7 +1862,10 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     const downgradeRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/confirm', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.51' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.51'
+        },
         body: JSON.stringify({
           bookingId: hold2.bookingId,
           paymentIntentId: hold2.paymentIntentId,
@@ -1525,8 +1879,11 @@ test('Stripe booking confirmation: rejects mismatched/unsettled PaymentIntent, p
     const downgradeData = await downgradeRes.json();
     assert.equal(downgradeData.booking.status, 'pending_approval');
     assert.equal(downgradeData.booking.setting, null);
-    assert.equal(JSON.stringify(downgradeData).includes('secret-room.example.test'), false);
-    const junoEmail = sentEmails.find(m => m.to === 'juno@example.com');
+    assert.equal(
+      JSON.stringify(downgradeData).includes('secret-room.example.test'),
+      false
+    );
+    const junoEmail = sentEmails.find((m) => m.to === 'juno@example.com');
     assert.ok(junoEmail);
     assert.equal(junoEmail.text.includes('secret-room.example.test'), false);
     assert.equal(junoEmail.html.includes('secret-room.example.test'), false);
@@ -1555,9 +1912,15 @@ test('Stripe webhook payment_intent.succeeded confirms pending_payment booking a
 
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (url, opts) => {
-    if (String(url).endsWith('/v1/payment_intents') && opts?.method === 'POST') {
+    if (
+      String(url).endsWith('/v1/payment_intents') &&
+      opts?.method === 'POST'
+    ) {
       return new Response(
-        JSON.stringify({ id: 'pi_webhook_1', client_secret: 'pi_webhook_1_secret_abc' }),
+        JSON.stringify({
+          id: 'pi_webhook_1',
+          client_secret: 'pi_webhook_1_secret_abc'
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
@@ -1569,7 +1932,10 @@ test('Stripe webhook payment_intent.succeeded confirms pending_payment booking a
     const intentRes = await handleApiRequest(
       new Request('https://air.meniscus.space/api/bookings/intent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.60' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.60'
+        },
         body: JSON.stringify({
           sessionId: 'ongoing',
           mode: 'online',
@@ -1612,14 +1978,18 @@ test('Stripe webhook payment_intent.succeeded confirms pending_payment booking a
     assert.equal(webhookRes.status, 200);
     assert.equal((await webhookRes.json()).received, true);
 
-    const dbRow = await env.DB.prepare(`SELECT status, hold_expires_at FROM bookings WHERE id = ?1`)
+    const dbRow = await env.DB.prepare(
+      `SELECT status, hold_expires_at FROM bookings WHERE id = ?1`
+    )
       .bind(hold.bookingId)
       .first();
     assert.equal(dbRow.status, 'confirmed');
     assert.equal(dbRow.hold_expires_at, null);
 
-    const clientEmail = sentEmails.find(m => m.to === 'tenzin@example.com');
-    assert.ok(clientEmail && clientEmail.text.includes('secret-room.example.test'));
+    const clientEmail = sentEmails.find((m) => m.to === 'tenzin@example.com');
+    assert.ok(
+      clientEmail && clientEmail.text.includes('secret-room.example.test')
+    );
   } finally {
     globalThis.fetch = origFetch;
     env.DB.close();
@@ -1638,15 +2008,39 @@ test('index.html exposes explicit Matrix labels, visible required/min-length ins
     assert.match(html, new RegExp(`<label[^>]+for="${id}"[^>]*>[^<]+</label>`));
   }
   // Visible required and min-length instructions in #intake-form and #brief-form
-  assert.match(html, /Your name\s*<span class="optional-tag">\(required\)<\/span>/);
-  assert.match(html, /Email address\s*<span class="optional-tag">\(required\)<\/span>/);
-  assert.match(html, /Intention &amp; Care Notes\s*<span class="optional-tag">\(required · min 4 chars\)<\/span>/);
-  assert.match(html, /24-hour rescheduling boundary\s*<span class="optional-tag">\(required\)<\/span>/);
-  assert.match(html, /Message\s*<span class="optional-tag">\(required · min 3 chars\)<\/span>/);
+  assert.match(
+    html,
+    /Your name\s*<span class="optional-tag">\(required\)<\/span>/
+  );
+  assert.match(
+    html,
+    /Email address\s*<span class="optional-tag">\(required\)<\/span>/
+  );
+  assert.match(
+    html,
+    /Intention &amp; Care Notes\s*<span class="optional-tag">\(required · min 4 chars\)<\/span>/
+  );
+  assert.match(
+    html,
+    /24-hour rescheduling boundary\s*<span class="optional-tag">\(required\)<\/span>/
+  );
+  assert.match(
+    html,
+    /Message\s*<span class="optional-tag">\(required · min 3 chars\)<\/span>/
+  );
   // Polite role="status" live regions for Matrix IDs and Nejang timer milestones
-  assert.match(html, /id="manage-matrix-id-status"[^>]+role="status"[^>]+aria-live="polite"/);
-  assert.match(html, /id="inquiry-matrix-id-status"[^>]+role="status"[^>]+aria-live="polite"/);
-  assert.match(html, /id="nejang-timer-live"[^>]+role="status"[^>]+aria-live="polite"/);
+  assert.match(
+    html,
+    /id="manage-matrix-id-status"[^>]+role="status"[^>]+aria-live="polite"/
+  );
+  assert.match(
+    html,
+    /id="inquiry-matrix-id-status"[^>]+role="status"[^>]+aria-live="polite"/
+  );
+  assert.match(
+    html,
+    /id="nejang-timer-live"[^>]+role="status"[^>]+aria-live="polite"/
+  );
   // Per-second visual timer readout must NOT have aria-live
   const timerStatusTag = html.match(/<span[^>]+id="nejang-timer-status"[^>]*>/);
   assert.ok(timerStatusTag, 'Expected #nejang-timer-status element');

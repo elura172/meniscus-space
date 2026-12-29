@@ -1,5 +1,5 @@
-import { PRACTICE_CONFIG, getSessionPrep } from '../practice.config.js';
-import { sha256Hex, generateSecureToken } from './crypto.js';
+import { getSessionPrep, PRACTICE_CONFIG } from '../practice.config.js';
+import { generateSecureToken, sha256Hex } from './crypto.js';
 
 let schemaEnsured = false;
 
@@ -98,18 +98,28 @@ export function getMatrixConfig(env) {
     .split(',')[0]
     .trim();
   const controlRoomId = String(
-    env?.MATRIX_CONTROL_ROOM_ID || env?.MATRIX_ROOM_ID || '!mUghMyBJNAOyYiPINc:matrix.org'
+    env?.MATRIX_CONTROL_ROOM_ID ||
+      env?.MATRIX_ROOM_ID ||
+      '!mUghMyBJNAOyYiPINc:matrix.org'
   ).trim();
-  const explicitSanctuaryRoomId = String(env?.MATRIX_SANCTUARY_ROOM_ID || '').trim();
+  const explicitSanctuaryRoomId = String(
+    env?.MATRIX_SANCTUARY_ROOM_ID || ''
+  ).trim();
   const sanctuaryRoomId =
     explicitSanctuaryRoomId && explicitSanctuaryRoomId !== controlRoomId
       ? explicitSanctuaryRoomId
       : '';
-  const practitionerUserId = String(env?.MATRIX_PRACTITIONER_USER_ID || '').trim();
+  const practitionerUserId = String(
+    env?.MATRIX_PRACTITIONER_USER_ID || ''
+  ).trim();
   const botUserId = String(env?.MATRIX_USER_ID || '')
     .split(',')[0]
     .trim();
-  const liveCallBaseUrl = String(env?.MATRIX_CALL_BASE_URL || 'https://meet.jit.si').trim().replace(/\/+$/, '');
+  const liveCallBaseUrl = String(
+    env?.MATRIX_CALL_BASE_URL || 'https://meet.jit.si'
+  )
+    .trim()
+    .replace(/\/+$/, '');
   const sanctuaryPasscode = String(env?.SANCTUARY_PASSCODE || '').trim();
 
   return {
@@ -143,17 +153,44 @@ async function callMatrixApi(cfg, method, endpoint, body = null) {
   const res = await fetch(url, init);
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    throw new Error(`Matrix API ${method} ${endpoint} failed (${res.status}): ${errText.slice(0, 220)}`);
+    throw new Error(
+      `Matrix API ${method} ${endpoint} failed (${res.status}): ${errText.slice(0, 220)}`
+    );
   }
   return res.json();
 }
 
 const RX_CATEGORY_META = {
-  ngakso: { key: 'ngakso', label: 'Vocal Resonance Notes (Ngakso)', element: 'space', seed: 'E · YAM · RAM · BAM · LAM' },
-  nejang: { key: 'nejang', label: 'Breath & Joint Clearing (Né-Jang · Bumpachen)', element: 'wind', seed: 'Twenty-Four Movements & Vessel Breath' },
-  horme:  { key: 'horme',  label: 'Warm Herbal Compress Care (Hor-mé)', element: 'fire', seed: 'Warm Spiced Oil & Nervous-System Grounding' },
-  lha:    { key: 'lha',    label: 'Monthly Cycle Focus (La)', element: 'water', seed: '30-Day Rhythm & Restorative Pacing' },
-  diet:   { key: 'diet',   label: 'Seasonal Warmth & Daily Rhythm', element: 'earth', seed: 'Digestive Warmth (Mé-Drod) & Rest' }
+  ngakso: {
+    key: 'ngakso',
+    label: 'Vocal Resonance Notes (Ngakso)',
+    element: 'space',
+    seed: 'E · YAM · RAM · BAM · LAM'
+  },
+  nejang: {
+    key: 'nejang',
+    label: 'Breath & Joint Clearing (Né-Jang · Bumpachen)',
+    element: 'wind',
+    seed: 'Twenty-Four Movements & Vessel Breath'
+  },
+  horme: {
+    key: 'horme',
+    label: 'Warm Herbal Compress Care (Hor-mé)',
+    element: 'fire',
+    seed: 'Warm Spiced Oil & Nervous-System Grounding'
+  },
+  lha: {
+    key: 'lha',
+    label: 'Monthly Cycle Focus (La)',
+    element: 'water',
+    seed: '30-Day Rhythm & Restorative Pacing'
+  },
+  diet: {
+    key: 'diet',
+    label: 'Seasonal Warmth & Daily Rhythm',
+    element: 'earth',
+    seed: 'Digestive Warmth (Mé-Drod) & Rest'
+  }
 };
 
 /**
@@ -165,7 +202,9 @@ export function parsePractitionerElementMessage(rawBody = '') {
   if (!trimmed) return null;
 
   // 1. Calendar control commands: !block YYYY-MM-DD [reason] / !unblock YYYY-MM-DD
-  const blockMatch = /^!block\s+(\d{4}-\d{2}-\d{2})(?:\s+(.+))?$/i.exec(trimmed);
+  const blockMatch = /^!block\s+(\d{4}-\d{2}-\d{2})(?:\s+(.+))?$/i.exec(
+    trimmed
+  );
   if (blockMatch) {
     return {
       command: 'block',
@@ -229,15 +268,17 @@ export function parsePractitionerElementMessage(rawBody = '') {
  */
 export function buildLiveSanctuaryLinks(thread, env) {
   const cfg = getMatrixConfig(env);
-  const slug = thread?.live_room_slug || `meniscus-sanctuary-${thread?.id?.slice(0, 10) || 'circle'}`;
+  const slug =
+    thread?.live_room_slug ||
+    `meniscus-sanctuary-${thread?.id?.slice(0, 10) || 'circle'}`;
   const videoEmbedUrl = `${cfg.liveCallBaseUrl}/${encodeURIComponent(slug)}#config.prejoinPageEnabled=false&config.startWithVideoMuted=false&config.disableDeepLinking=true`;
   const audioMantraEmbedUrl = `${cfg.liveCallBaseUrl}/${encodeURIComponent(slug)}#config.prejoinPageEnabled=false&config.startWithVideoMuted=true&config.startAudioOnly=true&config.disableDeepLinking=true`;
   const directRoomUrl = `${cfg.liveCallBaseUrl}/${encodeURIComponent(slug)}`;
   const elementRoomUrl = thread?.dedicated_matrix_room_id
     ? `https://app.element.io/#/room/${encodeURIComponent(thread.dedicated_matrix_room_id)}`
     : cfg.sanctuaryRoomId
-    ? `https://app.element.io/#/room/${encodeURIComponent(cfg.sanctuaryRoomId)}`
-    : 'https://app.element.io';
+      ? `https://app.element.io/#/room/${encodeURIComponent(cfg.sanctuaryRoomId)}`
+      : 'https://app.element.io';
 
   return {
     slug,
@@ -285,7 +326,9 @@ export async function ensureSanctuaryThread(db, env) {
   await ensureMatrixTables(db);
   const cfg = getMatrixConfig(env);
   let thread = await db
-    .prepare(`SELECT * FROM matrix_threads WHERE channel_type = 'sanctuary' AND context_id = 'nejang-sanctuary'`)
+    .prepare(
+      `SELECT * FROM matrix_threads WHERE channel_type = 'sanctuary' AND context_id = 'nejang-sanctuary'`
+    )
     .first();
 
   if (!thread) {
@@ -350,9 +393,14 @@ export async function ensureSanctuaryThread(db, env) {
       .prepare(`SELECT * FROM matrix_threads WHERE id = ?1`)
       .bind(threadId)
       .first();
-  } else if (cfg.sanctuaryRoomId && thread.matrix_room_id !== cfg.sanctuaryRoomId) {
+  } else if (
+    cfg.sanctuaryRoomId &&
+    thread.matrix_room_id !== cfg.sanctuaryRoomId
+  ) {
     await db
-      .prepare(`UPDATE matrix_threads SET matrix_room_id = ?1, updated_at = ?2 WHERE id = ?3`)
+      .prepare(
+        `UPDATE matrix_threads SET matrix_room_id = ?1, updated_at = ?2 WHERE id = ?3`
+      )
       .bind(cfg.sanctuaryRoomId, new Date().toISOString(), thread.id)
       .run();
     thread.matrix_room_id = cfg.sanctuaryRoomId;
@@ -375,8 +423,10 @@ export async function ensureBookingMatrixThread({
   await ensureMatrixTables(db);
   const cfg = getMatrixConfig(env);
 
-  let thread = await db
-    .prepare(`SELECT * FROM matrix_threads WHERE channel_type = 'booking' AND context_id = ?1`)
+  const thread = await db
+    .prepare(
+      `SELECT * FROM matrix_threads WHERE channel_type = 'booking' AND context_id = ?1`
+    )
     .bind(booking.id)
     .first();
 
@@ -385,7 +435,9 @@ export async function ensureBookingMatrixThread({
   const nowIso = new Date().toISOString();
   const threadId = `thr_bk_${booking.id.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20)}`;
   const liveSlug = `meniscus-${booking.reference_code.toLowerCase()}-${booking.id.slice(0, 8)}`;
-  const tokenHash = booking.manage_token_hash || (rawManageToken ? await sha256Hex(rawManageToken) : '');
+  const tokenHash =
+    booking.manage_token_hash ||
+    (rawManageToken ? await sha256Hex(rawManageToken) : '');
   const diagJson = diagnosisSummary ? JSON.stringify(diagnosisSummary) : '';
 
   let rootEventId = '';
@@ -405,7 +457,9 @@ export async function ensureBookingMatrixThread({
         `Time: ${startFmt} (${PRACTICE_CONFIG.timezone})\n` +
         `Client: ${booking.client_name} <${booking.client_email}>${booking.client_phone ? ` · ${booking.client_phone}` : ''}\n` +
         `Intention: ${booking.intake_intention}` +
-        (booking.intake_care_notes ? `\nCare Notes: ${booking.intake_care_notes}` : '') +
+        (booking.intake_care_notes
+          ? `\nCare Notes: ${booking.intake_care_notes}`
+          : '') +
         diagLine +
         `\n\n↳ Reply in this Matrix thread with messages, voice notes, or "!rx #ngakso ..." to publish directly to ${booking.client_name}’s Meniscus Sanctuary portal.`;
 
@@ -422,7 +476,10 @@ export async function ensureBookingMatrixThread({
         rootEventId = String(sent.event_id);
       }
     } catch (err) {
-      console.warn('Matrix booking root post warning:', err?.message || String(err));
+      console.warn(
+        'Matrix booking root post warning:',
+        err?.message || String(err)
+      );
     }
   }
 
@@ -480,7 +537,10 @@ export async function ensureBookingMatrixThread({
     )
     .run();
 
-  return db.prepare(`SELECT * FROM matrix_threads WHERE id = ?1`).bind(threadId).first();
+  return db
+    .prepare(`SELECT * FROM matrix_threads WHERE id = ?1`)
+    .bind(threadId)
+    .first();
 }
 
 /**
@@ -499,7 +559,8 @@ export async function createInquiryMatrixThread({
   const rawToken = generateSecureToken(24);
   const tokenHash = await sha256Hex(rawToken);
   const nowIso = new Date().toISOString();
-  const displaySender = senderName || (senderEmail ? senderEmail.split('@')[0] : 'Visitor');
+  const displaySender =
+    senderName || (senderEmail ? senderEmail.split('@')[0] : 'Visitor');
   const threadId = `thr_inq_${inquiryId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 20)}`;
   const liveSlug = `meniscus-correspondence-${inquiryId.slice(0, 8)}`;
 
@@ -530,7 +591,10 @@ export async function createInquiryMatrixThread({
         rootEventId = String(sent.event_id);
       }
     } catch (err) {
-      console.warn('Matrix inquiry root post warning:', err?.message || String(err));
+      console.warn(
+        'Matrix inquiry root post warning:',
+        err?.message || String(err)
+      );
     }
   }
 
@@ -574,19 +638,31 @@ export async function createInquiryMatrixThread({
     )
     .run();
 
-  const thread = await db.prepare(`SELECT * FROM matrix_threads WHERE id = ?1`).bind(threadId).first();
+  const thread = await db
+    .prepare(`SELECT * FROM matrix_threads WHERE id = ?1`)
+    .bind(threadId)
+    .first();
   return { thread, rawToken };
 }
 
 /**
  * Build a D1 statement for a practitioner Element command (!block / !unblock / !broadcast).
  */
-function buildPractitionerCommandStatement(db, parsedCmd, sourceEventId = '', sanctuaryThreadId = null) {
+function buildPractitionerCommandStatement(
+  db,
+  parsedCmd,
+  sourceEventId = '',
+  sanctuaryThreadId = null
+) {
   const nowIso = new Date().toISOString();
 
   if (parsedCmd.command === 'block') {
     return {
-      result: { applied: 'block', dateYmd: parsedCmd.dateYmd, reason: parsedCmd.reason },
+      result: {
+        applied: 'block',
+        dateYmd: parsedCmd.dateYmd,
+        reason: parsedCmd.reason
+      },
       stmt: db
         .prepare(
           `INSERT INTO schedule_overrides (date_ymd, is_blocked, reason, source_event_id, updated_at)
@@ -597,7 +673,12 @@ function buildPractitionerCommandStatement(db, parsedCmd, sourceEventId = '', sa
              source_event_id = excluded.source_event_id,
              updated_at = excluded.updated_at`
         )
-        .bind(parsedCmd.dateYmd, parsedCmd.reason || 'Blocked via Element', sourceEventId, nowIso)
+        .bind(
+          parsedCmd.dateYmd,
+          parsedCmd.reason || 'Blocked via Element',
+          sourceEventId,
+          nowIso
+        )
     };
   }
 
@@ -638,11 +719,23 @@ function buildPractitionerCommandStatement(db, parsedCmd, sourceEventId = '', sa
 /**
  * Apply a practitioner Element command (!block / !unblock / !broadcast) to D1.
  */
-export async function applyPractitionerCommand(db, env, parsedCmd, sourceEventId = '') {
+export async function applyPractitionerCommand(
+  db,
+  env,
+  parsedCmd,
+  sourceEventId = ''
+) {
   await ensureMatrixTables(db);
   const sanctuaryThreadId =
-    parsedCmd.command === 'broadcast' ? (await ensureSanctuaryThread(db, env)).id : null;
-  const built = buildPractitionerCommandStatement(db, parsedCmd, sourceEventId, sanctuaryThreadId);
+    parsedCmd.command === 'broadcast'
+      ? (await ensureSanctuaryThread(db, env)).id
+      : null;
+  const built = buildPractitionerCommandStatement(
+    db,
+    parsedCmd,
+    sourceEventId,
+    sanctuaryThreadId
+  );
   if (!built) return null;
   await built.stmt.run();
   return built.result;
@@ -651,28 +744,42 @@ export async function applyPractitionerCommand(db, env, parsedCmd, sourceEventId
 /**
  * Build a D1 statement to ingest a single Matrix room event into a thread (skips pre-insert SELECT via INSERT OR IGNORE).
  */
-export function buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadId = null) {
+export function buildMatrixEventStatements(
+  db,
+  cfg,
+  thread,
+  ev,
+  sanctuaryThreadId = null
+) {
   if (!ev || ev.type !== 'm.room.message' || !ev.event_id) return [];
   const content = ev.content || {};
   const rawBody = String(content.body || '').trim();
   if (!rawBody) return [];
 
   // Skip web-originated messages echoed by the bridge
-  if (rawBody.startsWith('[Meniscus Web]') || rawBody.startsWith('[Meniscus Booking') || rawBody.startsWith('[Meniscus Inquiry')) {
+  if (
+    rawBody.startsWith('[Meniscus Web]') ||
+    rawBody.startsWith('[Meniscus Booking') ||
+    rawBody.startsWith('[Meniscus Inquiry')
+  ) {
     return [];
   }
 
   const senderMatrixId = String(ev.sender || '');
   // Fail-closed practitioner verification: ONLY exact match to MATRIX_PRACTITIONER_USER_ID
   const isPractitioner =
-    Boolean(cfg.practitionerUserId) && senderMatrixId === cfg.practitionerUserId;
+    Boolean(cfg.practitionerUserId) &&
+    senderMatrixId === cfg.practitionerUserId;
 
   const createdIso = ev.origin_server_ts
     ? new Date(Number(ev.origin_server_ts)).toISOString()
     : new Date().toISOString();
 
   // Check if audio / voice message (m.audio or mxc:// audio attachment)
-  if (content.msgtype === 'm.audio' || (content.url && String(content.info?.mimetype || '').startsWith('audio/'))) {
+  if (
+    content.msgtype === 'm.audio' ||
+    (content.url && String(content.info?.mimetype || '').startsWith('audio/'))
+  ) {
     return [
       db
         .prepare(
@@ -686,7 +793,9 @@ export function buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadI
           thread.id,
           ev.event_id,
           isPractitioner ? 'practitioner' : 'client',
-          isPractitioner ? PRACTICE_CONFIG.practitionerName : (thread.participant_name || senderMatrixId),
+          isPractitioner
+            ? PRACTICE_CONFIG.practitionerName
+            : thread.participant_name || senderMatrixId,
           senderMatrixId,
           rawBody,
           String(content.url || ''),
@@ -702,7 +811,12 @@ export function buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadI
     const parsed = parsePractitionerElementMessage(rawBody);
     if (!parsed) return [];
     if (parsed.command) {
-      const built = buildPractitionerCommandStatement(db, parsed, ev.event_id, sanctuaryThreadId);
+      const built = buildPractitionerCommandStatement(
+        db,
+        parsed,
+        ev.event_id,
+        sanctuaryThreadId
+      );
       return built ? [built.stmt] : [];
     }
 
@@ -731,7 +845,8 @@ export function buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadI
   }
 
   // Client or Sanctuary member message from Matrix
-  const senderLabel = senderMatrixId.replace(/^@/, '').split(':')[0] || 'Sanctuary Member';
+  const senderLabel =
+    senderMatrixId.replace(/^@/, '').split(':')[0] || 'Sanctuary Member';
   return [
     db
       .prepare(
@@ -745,7 +860,9 @@ export function buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadI
         thread.id,
         ev.event_id,
         thread.channel_type === 'sanctuary' ? 'member' : 'client',
-        thread.channel_type === 'sanctuary' ? senderLabel : (thread.participant_name || senderLabel),
+        thread.channel_type === 'sanctuary'
+          ? senderLabel
+          : thread.participant_name || senderLabel,
         senderMatrixId,
         rawBody,
         createdIso
@@ -781,7 +898,8 @@ function parseAuthorizedControlCommands(cfg, chunk) {
 export async function syncControlRoomCommands(db, env, force = false) {
   const cfg = getMatrixConfig(env);
   if (!cfg.isLive || !cfg.controlRoomId || !cfg.practitionerUserId) return;
-  if (!force && lastControlSyncMs && Date.now() - lastControlSyncMs < 4000) return;
+  if (!force && lastControlSyncMs && Date.now() - lastControlSyncMs < 4000)
+    return;
   lastControlSyncMs = Date.now();
 
   try {
@@ -795,18 +913,30 @@ export async function syncControlRoomCommands(db, env, force = false) {
     const commands = parseAuthorizedControlCommands(cfg, chunk);
     if (!commands.length) return;
 
-    const needsSanctuary = commands.some(c => c.parsed.command === 'broadcast');
-    const sanctuaryThreadId = needsSanctuary ? (await ensureSanctuaryThread(db, env)).id : null;
+    const needsSanctuary = commands.some(
+      (c) => c.parsed.command === 'broadcast'
+    );
+    const sanctuaryThreadId = needsSanctuary
+      ? (await ensureSanctuaryThread(db, env)).id
+      : null;
     const stmts = [];
     for (const c of commands) {
-      const built = buildPractitionerCommandStatement(db, c.parsed, c.eventId, sanctuaryThreadId);
+      const built = buildPractitionerCommandStatement(
+        db,
+        c.parsed,
+        c.eventId,
+        sanctuaryThreadId
+      );
       if (built) stmts.push(built.stmt);
     }
     if (stmts.length) {
       await db.batch(stmts);
     }
   } catch (err) {
-    console.warn('Control room command sync warning:', err?.message || String(err));
+    console.warn(
+      'Control room command sync warning:',
+      err?.message || String(err)
+    );
   }
 }
 
@@ -818,7 +948,9 @@ export async function syncThreadFromHomeserver(db, env, thread, force = false) {
   const cfg = getMatrixConfig(env);
   if (!cfg.isLive || !thread) return;
 
-  const lastSyncMs = thread.last_synced_at ? Date.parse(thread.last_synced_at) : 0;
+  const lastSyncMs = thread.last_synced_at
+    ? Date.parse(thread.last_synced_at)
+    : 0;
   if (!force && lastSyncMs && Date.now() - lastSyncMs < 3500) {
     return;
   }
@@ -826,7 +958,9 @@ export async function syncThreadFromHomeserver(db, env, thread, force = false) {
   try {
     const targetRoomId =
       thread.dedicated_matrix_room_id ||
-      (thread.channel_type === 'sanctuary' ? thread.matrix_room_id || cfg.sanctuaryRoomId : '');
+      (thread.channel_type === 'sanctuary'
+        ? thread.matrix_room_id || cfg.sanctuaryRoomId
+        : '');
 
     const shouldSyncControl =
       Boolean(cfg.controlRoomId && cfg.practitionerUserId) &&
@@ -836,7 +970,8 @@ export async function syncThreadFromHomeserver(db, env, thread, force = false) {
     }
 
     const fetchControlSeparately =
-      shouldSyncControl && (!targetRoomId || targetRoomId !== cfg.controlRoomId);
+      shouldSyncControl &&
+      (!targetRoomId || targetRoomId !== cfg.controlRoomId);
 
     const [controlData, targetRoomData, relData] = await Promise.all([
       fetchControlSeparately
@@ -862,17 +997,26 @@ export async function syncThreadFromHomeserver(db, env, thread, force = false) {
         : Promise.resolve(null)
     ]);
 
-    const targetChunk = Array.isArray(targetRoomData?.chunk) ? [...targetRoomData.chunk].reverse() : [];
+    const targetChunk = Array.isArray(targetRoomData?.chunk)
+      ? [...targetRoomData.chunk].reverse()
+      : [];
     const controlChunk = fetchControlSeparately
-      ? (Array.isArray(controlData?.chunk) ? [...controlData.chunk].reverse() : [])
-      : (shouldSyncControl && targetRoomId === cfg.controlRoomId ? targetChunk : []);
-    const relChunk = Array.isArray(relData?.chunk) ? [...relData.chunk].reverse() : [];
+      ? Array.isArray(controlData?.chunk)
+        ? [...controlData.chunk].reverse()
+        : []
+      : shouldSyncControl && targetRoomId === cfg.controlRoomId
+        ? targetChunk
+        : [];
+    const relChunk = Array.isArray(relData?.chunk)
+      ? [...relData.chunk].reverse()
+      : [];
 
     const controlCommands = parseAuthorizedControlCommands(cfg, controlChunk);
     const allThreadEvents = [];
     for (const ev of targetChunk) {
       const relType = ev?.content?.['m.relates_to']?.rel_type;
-      if (thread.channel_type === 'sanctuary' && relType === 'm.thread') continue;
+      if (thread.channel_type === 'sanctuary' && relType === 'm.thread')
+        continue;
       allThreadEvents.push(ev);
     }
     for (const ev of relChunk) {
@@ -880,29 +1024,42 @@ export async function syncThreadFromHomeserver(db, env, thread, force = false) {
     }
 
     const needsBroadcastSanctuary =
-      controlCommands.some(c => c.parsed.command === 'broadcast') ||
+      controlCommands.some((c) => c.parsed.command === 'broadcast') ||
       (Boolean(cfg.practitionerUserId) &&
         allThreadEvents.some(
-          ev =>
+          (ev) =>
             String(ev?.sender || '') === cfg.practitionerUserId &&
-            /^!(?:broadcast|announce)\s+/i.test(String(ev?.content?.body || '').trim())
+            /^!(?:broadcast|announce)\s+/i.test(
+              String(ev?.content?.body || '').trim()
+            )
         ));
     const sanctuaryThreadId = needsBroadcastSanctuary
-      ? (thread.channel_type === 'sanctuary' ? thread.id : (await ensureSanctuaryThread(db, env)).id)
+      ? thread.channel_type === 'sanctuary'
+        ? thread.id
+        : (await ensureSanctuaryThread(db, env)).id
       : null;
 
     const stmts = [];
     for (const c of controlCommands) {
-      const built = buildPractitionerCommandStatement(db, c.parsed, c.eventId, sanctuaryThreadId);
+      const built = buildPractitionerCommandStatement(
+        db,
+        c.parsed,
+        c.eventId,
+        sanctuaryThreadId
+      );
       if (built) stmts.push(built.stmt);
     }
     for (const ev of allThreadEvents) {
-      stmts.push(...buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadId));
+      stmts.push(
+        ...buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadId)
+      );
     }
 
     const nowIso = new Date().toISOString();
     stmts.push(
-      db.prepare(`UPDATE matrix_threads SET last_synced_at = ?1 WHERE id = ?2`).bind(nowIso, thread.id)
+      db
+        .prepare(`UPDATE matrix_threads SET last_synced_at = ?1 WHERE id = ?2`)
+        .bind(nowIso, thread.id)
     );
     await db.batch(stmts);
   } catch (err) {
@@ -927,8 +1084,12 @@ export async function postMessageToMatrixThread({
   await ensureMatrixTables(db);
   const cfg = getMatrixConfig(env);
   const nowIso = new Date().toISOString();
-  const cleanName = String(senderName || thread.participant_name || 'Guest').trim().slice(0, 100);
-  const cleanBody = String(body || '').trim().slice(0, 4000);
+  const cleanName = String(senderName || thread.participant_name || 'Guest')
+    .trim()
+    .slice(0, 100);
+  const cleanBody = String(body || '')
+    .trim()
+    .slice(0, 4000);
 
   let msgType = mediaUrl ? 'audio' : 'text';
   let rxCategory = mediaUrl ? 'ngakso' : '';
@@ -939,7 +1100,12 @@ export async function postMessageToMatrixThread({
   if (senderRole === 'practitioner' && !mediaUrl) {
     const parsed = parsePractitionerElementMessage(cleanBody);
     if (parsed?.command) {
-      const cmdResult = await applyPractitionerCommand(db, env, parsed, `local_cmd_${Date.now()}`);
+      const cmdResult = await applyPractitionerCommand(
+        db,
+        env,
+        parsed,
+        `local_cmd_${Date.now()}`
+      );
       return { commandResult: cmdResult };
     }
     if (parsed) {
@@ -957,7 +1123,9 @@ export async function postMessageToMatrixThread({
       const targetRoomId =
         thread.dedicated_matrix_room_id ||
         thread.matrix_room_id ||
-        (thread.channel_type === 'sanctuary' ? cfg.sanctuaryRoomId : cfg.controlRoomId);
+        (thread.channel_type === 'sanctuary'
+          ? cfg.sanctuaryRoomId
+          : cfg.controlRoomId);
 
       const payload = {
         msgtype: 'm.text',
@@ -968,7 +1136,11 @@ export async function postMessageToMatrixThread({
       };
 
       // Attach as m.thread relation if this is a booking/inquiry thread inside the control room
-      if (!thread.dedicated_matrix_room_id && thread.matrix_root_event_id && thread.channel_type !== 'sanctuary') {
+      if (
+        !thread.dedicated_matrix_room_id &&
+        thread.matrix_root_event_id &&
+        thread.channel_type !== 'sanctuary'
+      ) {
         payload['m.relates_to'] = {
           rel_type: 'm.thread',
           event_id: thread.matrix_root_event_id,
@@ -1007,7 +1179,9 @@ export async function postMessageToMatrixThread({
       matrixEventId || `local_${msgId}`,
       senderRole,
       cleanName,
-      senderRole === 'practitioner' ? (cfg.practitionerUserId || '@meniscus:matrix.org') : (thread.client_matrix_id || ''),
+      senderRole === 'practitioner'
+        ? cfg.practitionerUserId || '@meniscus:matrix.org'
+        : thread.client_matrix_id || '',
       msgType,
       rxCategory,
       rxTitle,
@@ -1025,7 +1199,10 @@ export async function postMessageToMatrixThread({
     .bind(nowIso, thread.id)
     .run();
 
-  const row = await db.prepare(`SELECT * FROM matrix_messages WHERE id = ?1`).bind(msgId).first();
+  const row = await db
+    .prepare(`SELECT * FROM matrix_messages WHERE id = ?1`)
+    .bind(msgId)
+    .first();
   return { message: row };
 }
 
@@ -1038,7 +1215,9 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
   await ensureMatrixTables(db);
   const cleanId = String(matrixUserId || '').trim();
   if (!/^@[a-zA-Z0-9._=\-/]+:[a-zA-Z0-9.-]+(?::\d+)?$/.test(cleanId)) {
-    const err = new Error('Please enter a valid Matrix ID such as @yourname:matrix.org');
+    const err = new Error(
+      'Please enter a valid Matrix ID such as @yourname:matrix.org'
+    );
     err.status = 400;
     throw err;
   }
@@ -1048,9 +1227,16 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
   let dedicatedRoomId = thread.dedicated_matrix_room_id || '';
   let inviteMode = 'sandbox';
 
-  if (thread.channel_type === 'sanctuary' && (!cfg.sanctuaryRoomId || cfg.sanctuaryRoomId === cfg.controlRoomId)) {
-    console.warn('Matrix sanctuary invite refused: MATRIX_SANCTUARY_ROOM_ID is unset or matches MATRIX_CONTROL_ROOM_ID');
-    const err = new Error('Sanctuary Matrix room is not separately configured for member invites.');
+  if (
+    thread.channel_type === 'sanctuary' &&
+    (!cfg.sanctuaryRoomId || cfg.sanctuaryRoomId === cfg.controlRoomId)
+  ) {
+    console.warn(
+      'Matrix sanctuary invite refused: MATRIX_SANCTUARY_ROOM_ID is unset or matches MATRIX_CONTROL_ROOM_ID'
+    );
+    const err = new Error(
+      'Sanctuary Matrix room is not separately configured for member invites.'
+    );
     err.status = 503;
     throw err;
   }
@@ -1071,13 +1257,19 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
         if (cfg.practitionerUserId && cfg.practitionerUserId !== cleanId) {
           inviteList.push(cfg.practitionerUserId);
         }
-        const created = await callMatrixApi(cfg, 'POST', `/_matrix/client/v3/createRoom`, {
-          name: `Meniscus Sanctuary · ${thread.title}`,
-          topic: 'Sowa Rigpa 1:1 Sanctuary · Ngakso Mantra, Né-Jang & Prescriptions',
-          preset: 'trusted_private_chat',
-          is_direct: true,
-          invite: inviteList
-        });
+        const created = await callMatrixApi(
+          cfg,
+          'POST',
+          `/_matrix/client/v3/createRoom`,
+          {
+            name: `Meniscus Sanctuary · ${thread.title}`,
+            topic:
+              'Sowa Rigpa 1:1 Sanctuary · Ngakso Mantra, Né-Jang & Prescriptions',
+            preset: 'trusted_private_chat',
+            is_direct: true,
+            invite: inviteList
+          }
+        );
         if (created?.room_id) {
           dedicatedRoomId = String(created.room_id);
           inviteMode = 'live_room_created';
@@ -1088,9 +1280,10 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
       inviteMode = 'linked_on_portal';
     }
   } else {
-    dedicatedRoomId = thread.channel_type === 'sanctuary'
-      ? cfg.sanctuaryRoomId
-      : `!meniscus_${thread.id.slice(0, 10)}:matrix.org`;
+    dedicatedRoomId =
+      thread.channel_type === 'sanctuary'
+        ? cfg.sanctuaryRoomId
+        : `!meniscus_${thread.id.slice(0, 10)}:matrix.org`;
   }
 
   // Keep client_matrix_id scoped strictly to 1:1 booking/inquiry threads; never overwrite shared sanctuary state
@@ -1129,7 +1322,10 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
     )
     .run();
 
-  const updated = await db.prepare(`SELECT * FROM matrix_threads WHERE id = ?1`).bind(thread.id).first();
+  const updated = await db
+    .prepare(`SELECT * FROM matrix_threads WHERE id = ?1`)
+    .bind(thread.id)
+    .first();
   return {
     thread: updated,
     matrixUserId: cleanId,
@@ -1161,7 +1357,12 @@ const ALLOWED_PROXY_AUDIO_MIMES = new Set([
 /**
  * Load bounded serialized thread state (thread metadata, live call links, pinned prescriptions, recent stream)
  */
-export async function loadSerializedThreadState(db, env, thread, _rawToken = '') {
+export async function loadSerializedThreadState(
+  db,
+  env,
+  thread,
+  _rawToken = ''
+) {
   await ensureMatrixTables(db);
   await syncThreadFromHomeserver(db, env, thread);
 
@@ -1190,8 +1391,8 @@ export async function loadSerializedThreadState(db, env, thread, _rawToken = '')
 
   const streamRows = [...(streamRes?.results || [])].reverse();
   const pinnedRows = [...(pinnedRes?.results || [])].reverse();
-  const messages = streamRows.map(r => serializeMatrixMessage(r));
-  const pinnedPrescriptions = pinnedRows.map(r => serializeMatrixMessage(r));
+  const messages = streamRows.map((r) => serializeMatrixMessage(r));
+  const pinnedPrescriptions = pinnedRows.map((r) => serializeMatrixMessage(r));
   const cfg = getMatrixConfig(env);
 
   let diagnosis = null;
@@ -1209,11 +1410,15 @@ export async function loadSerializedThreadState(db, env, thread, _rawToken = '')
       title: thread.title,
       participantName: thread.participant_name,
       clientMatrixId: thread.client_matrix_id || null,
-      matrixRoomId: thread.dedicated_matrix_room_id || thread.matrix_room_id || cfg.controlRoomId,
+      matrixRoomId:
+        thread.dedicated_matrix_room_id ||
+        thread.matrix_room_id ||
+        cfg.controlRoomId,
       hasDedicatedRoom: Boolean(thread.dedicated_matrix_room_id),
       bridgeMode: cfg.isLive ? 'matrix_live' : 'edge_sandbox',
       homeserver: cfg.homeserver,
-      requiresPasscode: thread.channel_type === 'sanctuary' && Boolean(cfg.sanctuaryPasscode),
+      requiresPasscode:
+        thread.channel_type === 'sanctuary' && Boolean(cfg.sanctuaryPasscode),
       liveSanctuary: buildLiveSanctuaryLinks(thread, env),
       diagnosis
     },
@@ -1232,7 +1437,10 @@ export async function proxyMatrixMedia(db, env, mxcUri, rawToken = '') {
   if (!match) {
     return new Response('Invalid mxc:// media URI', {
       status: 400,
-      headers: { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store'
+      }
     });
   }
 
@@ -1249,12 +1457,16 @@ export async function proxyMatrixMedia(db, env, mxcUri, rawToken = '') {
       .first();
     if (!authorizedThread) {
       const booking = await db
-        .prepare(`SELECT id FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+        .prepare(
+          `SELECT id FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`
+        )
         .bind(tokenHash)
         .first();
       if (booking) {
         authorizedThread = await db
-          .prepare(`SELECT id FROM matrix_threads WHERE channel_type = 'booking' AND context_id = ?1`)
+          .prepare(
+            `SELECT id FROM matrix_threads WHERE channel_type = 'booking' AND context_id = ?1`
+          )
           .bind(booking.id)
           .first();
       }
@@ -1262,31 +1474,44 @@ export async function proxyMatrixMedia(db, env, mxcUri, rawToken = '') {
     if (!authorizedThread) {
       return new Response('Unauthorized media access', {
         status: 403,
-        headers: { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+        headers: {
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'no-store'
+        }
       });
     }
   } else {
     authorizedThread = await db
-      .prepare(`SELECT id FROM matrix_threads WHERE channel_type = 'sanctuary' AND context_id = 'nejang-sanctuary'`)
+      .prepare(
+        `SELECT id FROM matrix_threads WHERE channel_type = 'sanctuary' AND context_id = 'nejang-sanctuary'`
+      )
       .first();
   }
 
   if (!authorizedThread) {
     return new Response('Media not found', {
       status: 404,
-      headers: { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store'
+      }
     });
   }
 
   const membership = await db
-    .prepare(`SELECT id FROM matrix_messages WHERE thread_id = ?1 AND media_url = ?2 LIMIT 1`)
+    .prepare(
+      `SELECT id FROM matrix_messages WHERE thread_id = ?1 AND media_url = ?2 LIMIT 1`
+    )
     .bind(authorizedThread.id, cleanMxc)
     .first();
 
   if (!membership) {
     return new Response('Media not found in authorized thread', {
       status: 404,
-      headers: { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store'
+      }
     });
   }
 
@@ -1295,7 +1520,10 @@ export async function proxyMatrixMedia(db, env, mxcUri, rawToken = '') {
   if (!cfg.accessToken) {
     return new Response('Matrix media proxy unavailable', {
       status: 503,
-      headers: { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store'
+      }
     });
   }
 
@@ -1308,7 +1536,10 @@ export async function proxyMatrixMedia(db, env, mxcUri, rawToken = '') {
   if (!res.ok) {
     return new Response('Matrix media not found', {
       status: 404,
-      headers: { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store'
+      }
     });
   }
 
@@ -1320,7 +1551,10 @@ export async function proxyMatrixMedia(db, env, mxcUri, rawToken = '') {
     } catch {}
     return new Response('Unsupported media type', {
       status: 415,
-      headers: { 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' }
+      headers: {
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': 'no-store'
+      }
     });
   }
 
@@ -1329,7 +1563,8 @@ export async function proxyMatrixMedia(db, env, mxcUri, rawToken = '') {
     headers: {
       'Content-Type': baseMime,
       'Content-Disposition': 'attachment',
-      'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+      'Content-Security-Policy':
+        "default-src 'none'; frame-ancestors 'none'; sandbox",
       'X-Frame-Options': 'DENY',
       'Cache-Control': 'private, max-age=3600',
       'X-Content-Type-Options': 'nosniff'
@@ -1361,11 +1596,11 @@ export function generateNgaksoDemoWav() {
   writeAscii(8, 'WAVE');
   writeAscii(12, 'fmt ');
   view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true);  // PCM format
-  view.setUint16(22, 1, true);  // Mono
+  view.setUint16(20, 1, true); // PCM format
+  view.setUint16(22, 1, true); // Mono
   view.setUint32(24, sampleRate, true);
   view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);  // Block align
+  view.setUint16(32, 2, true); // Block align
   view.setUint16(34, 16, true); // 16-bit
   writeAscii(36, 'data');
   view.setUint32(40, dataBytes, true);
@@ -1382,8 +1617,11 @@ export function generateNgaksoDemoWav() {
     const f1 = Math.sin(twoPi * 107.0 * t) * 0.44 * decay1;
     const f2 = Math.sin(twoPi * 160.5 * t) * 0.28 * decay1;
     const f3 = Math.sin(twoPi * 214.0 * t) * 0.22 * decay2;
-    const f4 = Math.sin(twoPi * 321.0 * t) * 0.10 * decay3;
-    const sample = Math.max(-1, Math.min(1, attack * beat * (f1 + f2 + f3 + f4)));
+    const f4 = Math.sin(twoPi * 321.0 * t) * 0.1 * decay3;
+    const sample = Math.max(
+      -1,
+      Math.min(1, attack * beat * (f1 + f2 + f3 + f4))
+    );
     view.setInt16(44 + i * 2, Math.round(sample * 26000), true);
   }
 

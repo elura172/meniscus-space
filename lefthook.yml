@@ -1,0 +1,19 @@
+pre-commit:
+  parallel: true
+  commands:
+    biome:
+      glob: '*.{js,mjs,ts,css,json}'
+      exclude:
+        - 'meniscus-landing/archive/**'
+        - '**/package-lock.json'
+        - 'package-lock.json'
+      run: npx biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+    typecheck-home:
+      glob: '{meniscus-home/**,tsconfig.base.json}'
+      run: npx tsc --noEmit -p meniscus-home/tsconfig.json
+    typecheck-landing:
+      glob: '{meniscus-landing/**,tsconfig.base.json}'
+      run: npx tsc --noEmit -p meniscus-landing/tsconfig.json
+    typecheck-dev:
+      glob: '{meniscus-dev/**,tsconfig.base.json}'
+      run: npx tsc --noEmit -p meniscus-dev/tsconfig.json
