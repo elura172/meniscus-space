@@ -2281,6 +2281,50 @@ body.is-tension-hold .water-hold-cue::before {
   color: var(--muted);
 }
 
+.tz-picker-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-wrap: wrap;
+}
+
+.tz-picker-label {
+  white-space: nowrap;
+}
+
+.tz-select {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--ink);
+  background: oklch(0.995 0.004 226 / 0.45);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 2px;
+  padding: 4px 8px;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 180px;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.tz-select:hover {
+  border-color: var(--cerulean);
+}
+
+.tz-select:focus-visible {
+  outline: 2px solid var(--cerulean);
+  outline-offset: 2px;
+  border-color: var(--cerulean);
+}
+
+.calendar-links-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
 /* Step III & IV: Selection Ribbon, Policy Check, Sandbox Notice & Receipt */
 .selection-ribbon {
   font-family: var(--mono);

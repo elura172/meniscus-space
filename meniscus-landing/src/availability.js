@@ -1,5 +1,5 @@
 import { PRACTICE_CONFIG, getSessionById, getModeById } from '../practice.config.js';
-import { zonedDateTimeToUtcMs, getZonedParts, formatYmd, parseHhMm } from './time.js';
+import { isValidTimeZone, zonedDateTimeToUtcMs, getZonedParts, formatYmd, parseHhMm } from './time.js';
 import { mergeIntervals } from './ics.js';
 
 /**
@@ -96,12 +96,14 @@ function overlapsAny(slotStartMs, slotEndMs, mergedBlocked) {
 }
 
 /**
- * Compute all open booking slots for a given month ('YYYY-MM') in the practice timezone.
+ * Compute all open booking slots for a given month ('YYYY-MM') bucketed in clientTimezone
+ * (defaulting to the practice timezone) while always evaluating weekly windows in the practice timezone.
  */
 export function computeMonthSlots({
   sessionId,
   mode,
   monthStr,
+  clientTimezone = null,
   nowMs = Date.now(),
   protonBusy = [],
   dbBusy = [],
@@ -124,7 +126,12 @@ export function computeMonthSlots({
     throw new Error('Month out of range.');
   }
 
-  const tz = config.timezone;
+  const practiceTz = config.timezone;
+  if (clientTimezone !== null && clientTimezone !== undefined && !isValidTimeZone(clientTimezone)) {
+    throw new Error('Invalid timezone.');
+  }
+  const targetTz = clientTimezone || practiceTz;
+
   const {
     bufferMinutes,
     minNoticeHours,
@@ -148,56 +155,61 @@ export function computeMonthSlots({
   const days = {};
   let totalSlots = 0;
 
-  for (let day = 1; day <= daysInMonth; day++) {
-    const noonUtc = zonedDateTimeToUtcMs(year, month, day, 12, 0, 0, tz);
-    const weekday = getZonedParts(noonUtc, tz).weekday;
+  // Iterate one extra practice day before and after the requested month to capture cross-midnight
+  // slots at month/year boundaries (e.g. Dec 31 America/Toronto -> Jan 1 Asia/Tokyo).
+  for (let dayOffset = 0; dayOffset <= daysInMonth + 1; dayOffset++) {
+    const probe = new Date(Date.UTC(year, month - 1, dayOffset));
+    const pYear = probe.getUTCFullYear();
+    const pMonth = probe.getUTCMonth() + 1;
+    const pDay = probe.getUTCDate();
+
+    const noonUtc = zonedDateTimeToUtcMs(pYear, pMonth, pDay, 12, 0, 0, practiceTz);
+    const weekday = getZonedParts(noonUtc, practiceTz).weekday;
     const windows = modeWindows[weekday];
     if (!windows || !windows.length) continue;
-
-    const ymd = formatYmd(year, month, day);
-    const daySlots = [];
 
     for (const win of windows) {
       const startHm = parseHhMm(win.start);
       const endHm = parseHhMm(win.end);
-      const winStartMs = zonedDateTimeToUtcMs(year, month, day, startHm.hour, startHm.minute, 0, tz);
-      const winEndMs = zonedDateTimeToUtcMs(year, month, day, endHm.hour, endHm.minute, 0, tz);
+      const winStartMs = zonedDateTimeToUtcMs(pYear, pMonth, pDay, startHm.hour, startHm.minute, 0, practiceTz);
+      const winEndMs = zonedDateTimeToUtcMs(pYear, pMonth, pDay, endHm.hour, endHm.minute, 0, practiceTz);
 
       for (let slotStart = winStartMs; slotStart + durationMs <= winEndMs; slotStart += stepMs) {
         if (slotStart < earliestAllowedMs) continue;
         if (slotStart > latestAllowedMs) continue;
         const slotEnd = slotStart + durationMs;
         if (!overlapsAny(slotStart, slotEnd, blocked)) {
-          daySlots.push({
+          const clientParts = getZonedParts(slotStart, targetTz);
+          if (clientParts.year !== year || clientParts.month !== month) continue;
+          const ymd = formatYmd(clientParts.year, clientParts.month, clientParts.day);
+          if (!days[ymd]) days[ymd] = [];
+          days[ymd].push({
             startUtc: new Date(slotStart).toISOString(),
             endUtc: new Date(slotEnd).toISOString()
           });
+          totalSlots += 1;
         }
       }
-    }
-
-    if (daySlots.length > 0) {
-      days[ymd] = daySlots;
-      totalSlots += daySlots.length;
     }
   }
 
   return {
     month: monthStr,
-    practiceTimezone: tz,
+    practiceTimezone: practiceTz,
+    clientTimezone: targetTz,
     sessionId: session.id,
     durationMinutes: session.durationMinutes,
     bufferMinutes,
     minNoticeHours,
     horizonDays,
-    maxBookableMonth: getMaxBookableMonth(nowMs, horizonDays, tz),
+    maxBookableMonth: getMaxBookableMonth(nowMs, horizonDays, targetTz),
     totalSlots,
     days
   };
 }
 
 /**
- * Compute the final 'YYYY-MM' month allowed within horizonDays in the practice timezone.
+ * Compute the final 'YYYY-MM' month allowed within horizonDays in the given timezone.
  */
 export function getMaxBookableMonth(nowMs = Date.now(), horizonDays = PRACTICE_CONFIG.schedule.horizonDays, tz = PRACTICE_CONFIG.timezone) {
   const maxMs = nowMs + Math.max(1, Number(horizonDays || 60)) * 86_400_000;
@@ -212,14 +224,15 @@ export function getMaxBookableMonth(nowMs = Date.now(), horizonDays = PRACTICE_C
 export function findEarliestAvailableDate({
   sessionId,
   mode,
+  clientTimezone = null,
   nowMs = Date.now(),
   protonBusy = [],
   dbBusy = [],
   config = PRACTICE_CONFIG
 }) {
-  const tz = config.timezone;
-  const startParts = getZonedParts(nowMs, tz);
-  const maxMonth = getMaxBookableMonth(nowMs, config.schedule.horizonDays, tz);
+  const targetTz = clientTimezone && isValidTimeZone(clientTimezone) ? clientTimezone : config.timezone;
+  const startParts = getZonedParts(nowMs, targetTz);
+  const maxMonth = getMaxBookableMonth(nowMs, config.schedule.horizonDays, targetTz);
   let year = startParts.year;
   let month = startParts.month;
 
@@ -230,6 +243,7 @@ export function findEarliestAvailableDate({
       sessionId,
       mode,
       monthStr,
+      clientTimezone: targetTz,
       nowMs,
       protonBusy,
       dbBusy,
