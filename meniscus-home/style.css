@@ -97,7 +97,6 @@ html {
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   letter-spacing: -0.008em;
-  transition: color 240ms var(--ease-water);
 }
 
 body {
@@ -119,7 +118,7 @@ button {
   border: 0;
   padding: 0;
   text-align: left;
-  transition: color 180ms ease, opacity 180ms ease, transform 150ms ease-out;
+  transition: opacity 180ms ease, transform 150ms ease-out;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -210,7 +209,7 @@ html[data-polarity="dev"] .surface-frame {
   width: 100%;
   height: 100%;
   object-fit: contain;
-  transition: filter 260ms var(--ease-water), transform 520ms var(--ease-water);
+  transition: transform 520ms var(--ease-water);
 }
 html[data-polarity="dev"] .masthead-mark img {
   filter: invert(1) brightness(1.06);
@@ -246,7 +245,6 @@ html[data-polarity="dev"] .masthead-mark img {
   border-radius: 26px;
   background: var(--reading-scrim);
   filter: blur(18px);
-  transition: background 260ms var(--ease-water);
 }
 .masthead .practice {
   font-size: var(--text-base);
@@ -277,7 +275,6 @@ html[data-polarity="dev"] .masthead-mark img {
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   background: var(--glass-fill-solid);
-  transition: background-color 220ms var(--ease-water), border-color 220ms var(--ease-water);
 }
 @supports (backdrop-filter: blur(1px)) {
   .polarity-toggle {
@@ -299,7 +296,7 @@ html[data-polarity="dev"] .masthead-mark img {
   line-height: 1.2;
   letter-spacing: 0.02em;
   color: var(--muted);
-  transition: color 180ms ease, background-color 200ms var(--ease-water), border-color 180ms ease, transform 140ms ease-out;
+  transition: transform 140ms ease-out;
 }
 .polarity-pill.is-selected {
   color: var(--ink);
@@ -332,7 +329,6 @@ html[data-polarity="dev"] .masthead-mark img {
   height: 1px;
   background: var(--hairline-strong);
   overflow: hidden;
-  transition: background-color 220ms ease;
 }
 .datum-rule::after {
   content: '';
@@ -349,7 +345,6 @@ body.is-tension-hold .datum-rule::after {
   transform: scaleX(1);
   opacity: 1;
 }
-.datum-label { transition: color 220ms ease; }
 .horizon-datum.is-pulsed .datum-label,
 body.is-tension-holding .datum-label,
 body.is-tension-hold .datum-label { color: var(--cerulean); }
@@ -378,7 +373,6 @@ body.is-tension-hold .datum-rule { background: var(--cerulean); }
   border-radius: 28px;
   background: var(--reading-scrim);
   filter: blur(20px);
-  transition: background 260ms var(--ease-water);
 }
 
 .index-links {
@@ -395,7 +389,7 @@ body.is-tension-hold .datum-rule { background: var(--cerulean); }
   font-size: var(--text-base);
   line-height: 1.382;
   color: var(--ink-mid);
-  transition: color 180ms ease, transform 220ms var(--ease-water);
+  transition: transform 220ms var(--ease-water);
 }
 .nav-idx {
   font-family: var(--mono);
@@ -406,7 +400,7 @@ body.is-tension-hold .datum-rule { background: var(--cerulean); }
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted);
-  transition: transform 200ms var(--ease-water), color 180ms ease;
+  transition: transform 200ms var(--ease-water);
 }
 
 .rail-status {
@@ -424,7 +418,6 @@ body.is-tension-hold .datum-rule { background: var(--cerulean); }
   color: var(--muted);
   letter-spacing: 0.015em;
   font-variant-numeric: tabular-nums;
-  transition: color 240ms var(--ease-water);
 }
 
 /* Hushed Staggered Water-Surface Entrance */
@@ -470,7 +463,6 @@ body.is-tension-hold .datum-rule { background: var(--cerulean); }
   border-top-color: var(--glass-rim-top);
   border-left-color: var(--glass-rim-top);
   box-shadow: var(--glass-shadow);
-  transition: background-color 260ms var(--ease-water), border-color 260ms var(--ease-water), box-shadow 260ms var(--ease-water);
 }
 @supports (backdrop-filter: blur(1px)) {
   .portal-stage::before {
@@ -530,7 +522,7 @@ body.is-tension-hold .portal-stage { opacity: 0.42; }
   gap: var(--space-md);
   padding: var(--space-md) 0;
   border-bottom: 1px solid var(--hairline);
-  transition: transform 220ms var(--ease-water), opacity 260ms var(--ease-water), border-color 240ms var(--ease-water);
+  transition: transform 220ms var(--ease-water), opacity 260ms var(--ease-water);
 }
 .doorway-row::after {
   content: '';
@@ -562,7 +554,6 @@ body.is-tension-hold .doorway-row::after {
   font-family: var(--mono);
   font-size: var(--text-xs);
   color: var(--muted);
-  transition: color 200ms ease;
 }
 .doorway-title {
   font-size: var(--text-md);
@@ -572,7 +563,6 @@ body.is-tension-hold .doorway-row::after {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  transition: color 240ms var(--ease-water);
 }
 .doorway-name {
   display: inline-flex;
@@ -584,7 +574,7 @@ body.is-tension-hold .doorway-row::after {
   height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
-  transition: transform 280ms var(--ease-water), box-shadow 280ms var(--ease-water);
+  transition: transform 280ms var(--ease-water);
 }
 .polarity-air {
   background: radial-gradient(circle at 35% 32%, oklch(0.99 0.01 215), oklch(0.84 0.065 225) 68%, oklch(0.78 0.08 295));
@@ -613,7 +603,7 @@ body.is-tension-hold .doorway-row::after {
   font-size: var(--text-xs);
   color: var(--ink);
   white-space: nowrap;
-  transition: transform 200ms var(--ease-water), color 180ms ease;
+  transition: transform 200ms var(--ease-water);
 }
 
 .portal-footline {
@@ -634,7 +624,6 @@ body.is-tension-hold .doorway-row::after {
   text-decoration: underline;
   text-underline-offset: 3.5px;
   text-decoration-thickness: 1px;
-  transition: color 160ms ease;
 }
 .note-action {
   display: inline-flex;
@@ -671,7 +660,6 @@ body.is-tension-hold .doorway-row::after {
   border-radius: 24px;
   background: var(--reading-scrim);
   filter: blur(16px);
-  transition: background 260ms var(--ease-water);
 }
 .colophon > .copyright {
   grid-column: 1;
@@ -691,7 +679,6 @@ body.is-tension-hold .doorway-row::after {
   font-size: var(--text-2xs);
   letter-spacing: 0.05em;
   color: var(--muted);
-  transition: color 200ms ease;
 }
 .shortcut-hint span.is-pressed { color: var(--cerulean); }
 
@@ -703,7 +690,6 @@ body.is-tension-hold .doorway-row::after {
   font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   color: var(--muted);
-  transition: color 200ms ease;
 }
 .water-hold-cue::before {
   content: '';
@@ -711,7 +697,7 @@ body.is-tension-hold .doorway-row::after {
   height: 6px;
   border-radius: 50%;
   border: 1px solid var(--cerulean);
-  transition: background-color 180ms ease, transform 180ms var(--ease-water);
+  transition: transform 180ms var(--ease-water);
 }
 body.is-tension-holding .water-hold-cue,
 body.is-tension-hold .water-hold-cue {
