@@ -30,6 +30,9 @@ let resScale = 1.0;
 let slowFrames = 0;
 let fastFrames = 0;
 let benchManualOverride = false;
+let activeBenchPreset = 'obsidian';
+let benchReturnFocus = null;
+const BENCH_STORAGE_KEY = 'meniscus.dev.bench';
 const datumLabelEl = document.querySelector('#horizon-datum .datum-label');
 let pendingWavelengthNm = null;
 let lastFlushedWavelengthNm = null;
@@ -745,26 +748,111 @@ document.querySelector('#work-lightbox')?.addEventListener('click', event => {
   if (event.target === event.currentTarget) closeWorkLightbox();
 });
 
+function clampDispersion(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return 1.0;
+  return Math.max(0.35, Math.min(1.8, num));
+}
+
+function clampSwell(val) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return CALM_SWELL;
+  return Math.max(0.6, Math.min(1.8, num));
+}
+
+function syncBenchPresetButtons(presetKey) {
+  document.querySelectorAll('[data-shader-preset]').forEach(b => {
+    const active = Boolean(presetKey && b.dataset.shaderPreset === presetKey);
+    b.classList.toggle('is-selected', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+function saveBenchState() {
+  const dock = document.querySelector('#surface-bench-dock');
+  const payload = {
+    open: Boolean(dock && !dock.hidden),
+    preset: activeBenchPreset || null,
+    dispersion: Number(clampDispersion(targetDispersion).toFixed(2)),
+    swell: Number(clampSwell(targetSwell).toFixed(2)),
+    manualOverride: Boolean(benchManualOverride)
+  };
+  try {
+    sessionStorage.setItem(BENCH_STORAGE_KEY, JSON.stringify(payload));
+  } catch {}
+}
+
+function restoreBenchState() {
+  let parsed = null;
+  try {
+    const raw = sessionStorage.getItem(BENCH_STORAGE_KEY);
+    if (!raw) return;
+    parsed = JSON.parse(raw);
+  } catch {
+    return;
+  }
+  if (!parsed || typeof parsed !== 'object') return;
+
+  const presetKey = typeof parsed.preset === 'string' && SHADER_PRESETS[parsed.preset] ? parsed.preset : null;
+  const manual = Boolean(parsed.manualOverride);
+  benchManualOverride = manual;
+
+  if (manual) {
+    if (presetKey) {
+      activeBenchPreset = presetKey;
+      targetOptics = [...SHADER_PRESETS[presetKey].optics];
+    } else {
+      activeBenchPreset = null;
+    }
+    targetDispersion = clampDispersion(parsed.dispersion);
+    targetSwell = clampSwell(parsed.swell);
+    currentDispersion = targetDispersion;
+    currentSwell = targetSwell;
+    currentOptics = [...targetOptics];
+    syncBenchPresetButtons(activeBenchPreset);
+  } else {
+    activeBenchPreset = 'obsidian';
+    targetDispersion = 1.0;
+    syncBenchPresetButtons('obsidian');
+  }
+
+  syncBenchSliders();
+  setBenchDockOpen(Boolean(parsed.open), { persist: false });
+  if (reduced.matches) paintStaticIfReduced();
+}
+
 function syncBenchSliders() {
   const dispSlider = document.querySelector('#dispersion-slider');
   const dispReadout = document.querySelector('#dispersion-readout');
   const swellSlider = document.querySelector('#swell-slider');
   const swellReadout = document.querySelector('#swell-readout');
-  if (dispSlider) dispSlider.value = targetDispersion.toFixed(2);
-  if (dispReadout) dispReadout.textContent = `${targetDispersion.toFixed(2)}×`;
-  if (swellSlider) swellSlider.value = Math.max(0.6, Math.min(1.8, targetSwell)).toFixed(2);
+  if (dispSlider) dispSlider.value = clampDispersion(targetDispersion).toFixed(2);
+  if (dispReadout) dispReadout.textContent = `${clampDispersion(targetDispersion).toFixed(2)}×`;
+  if (swellSlider) swellSlider.value = clampSwell(targetSwell).toFixed(2);
   if (swellReadout) swellReadout.textContent = `${targetSwell.toFixed(2)}×`;
 }
 
-function setBenchDockOpen(open, { focusToggle = false } = {}) {
+function setBenchDockOpen(open, { focusToggle = false, focusReturn = false, persist = true } = {}) {
   const dock = document.querySelector('#surface-bench-dock');
   const toggleBtn = document.querySelector('#surface-bench-toggle');
+  const rail = document.querySelector('.directory-label');
   if (!dock || !toggleBtn) return;
   const next = Boolean(open);
   dock.hidden = !next;
   toggleBtn.setAttribute('aria-expanded', next ? 'true' : 'false');
+  rail?.classList.toggle('is-bench-open', next);
   if (next) syncBenchSliders();
-  if (!next && focusToggle) toggleBtn.focus({ preventScroll: true });
+  if (persist) saveBenchState();
+  if (!next) {
+    if (focusReturn && benchReturnFocus && document.contains(benchReturnFocus)) {
+      const returnEl = benchReturnFocus;
+      benchReturnFocus = null;
+      returnEl.focus({ preventScroll: true });
+    } else if (focusToggle || focusReturn) {
+      benchReturnFocus = null;
+      toggleBtn.focus({ preventScroll: true });
+    }
+  }
 }
 
 function syncStageTide() {
@@ -1068,14 +1156,25 @@ document.addEventListener('click', async event => {
   if (benchToggle) {
     event.preventDefault();
     const dock = document.querySelector('#surface-bench-dock');
-    setBenchDockOpen(dock?.hidden);
+    const willOpen = Boolean(dock?.hidden);
+    if (willOpen) benchReturnFocus = benchToggle;
+    setBenchDockOpen(willOpen);
     dropFromElement(benchToggle, 0.42);
+    return;
+  }
+
+  const benchCloseBtn = event.target.closest('#bench-close-btn');
+  if (benchCloseBtn) {
+    event.preventDefault();
+    setBenchDockOpen(false, { focusReturn: true });
+    dropFromElement(benchCloseBtn, 0.32);
     return;
   }
 
   const openBenchFromWork = event.target.closest('#open-bench-from-work');
   if (openBenchFromWork) {
     event.preventDefault();
+    benchReturnFocus = openBenchFromWork;
     setBenchDockOpen(true);
     document.querySelector('#surface-bench-dock [data-shader-preset]')?.focus({ preventScroll: true });
     dropFromElement(openBenchFromWork, 0.46);
@@ -1098,13 +1197,11 @@ document.addEventListener('click', async event => {
   if (benchResetBtn) {
     event.preventDefault();
     benchManualOverride = false;
+    activeBenchPreset = 'obsidian';
     targetDispersion = 1.0;
-    document.querySelectorAll('[data-shader-preset]').forEach(b => {
-      const active = b.dataset.shaderPreset === 'obsidian';
-      b.classList.toggle('is-selected', active);
-      b.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
+    syncBenchPresetButtons('obsidian');
     syncStageTide();
+    saveBenchState();
     if (reduced.matches) {
       currentDispersion = targetDispersion;
       paintStaticIfReduced();
@@ -1323,15 +1420,13 @@ document.addEventListener('click', async event => {
     const preset = SHADER_PRESETS[key];
     if (preset) {
       benchManualOverride = true;
+      activeBenchPreset = key;
       targetDispersion = preset.dispersion;
       targetOptics = [...preset.optics];
       targetSwell = preset.swell;
       syncBenchSliders();
-      document.querySelectorAll('[data-shader-preset]').forEach(b => {
-        const active = b === presetBtn;
-        b.classList.toggle('is-selected', active);
-        b.setAttribute('aria-pressed', active ? 'true' : 'false');
-      });
+      syncBenchPresetButtons(key);
+      saveBenchState();
       if (reduced.matches) {
         currentDispersion = targetDispersion;
         currentOptics = [...targetOptics];
@@ -1605,7 +1700,7 @@ window.addEventListener('keydown', event => {
     const dock = document.querySelector('#surface-bench-dock');
     if (dock && !dock.hidden) {
       event.preventDefault();
-      setBenchDockOpen(false, { focusToggle: true });
+      setBenchDockOpen(false, { focusReturn: true });
       return;
     }
     if (currentView !== 'index') {
@@ -1642,13 +1737,12 @@ const swellReadout = document.querySelector('#swell-readout');
 
 dispersionSlider?.addEventListener('input', () => {
   benchManualOverride = true;
-  const val = Math.max(0.35, Math.min(1.8, parseFloat(dispersionSlider.value) || 1.0));
+  activeBenchPreset = null;
+  const val = clampDispersion(parseFloat(dispersionSlider.value));
   targetDispersion = val;
   if (dispersionReadout) dispersionReadout.textContent = `${val.toFixed(2)}×`;
-  document.querySelectorAll('[data-shader-preset]').forEach(b => {
-    b.classList.remove('is-selected');
-    b.setAttribute('aria-pressed', 'false');
-  });
+  syncBenchPresetButtons(null);
+  saveBenchState();
   if (reduced.matches) {
     currentDispersion = val;
     paintStaticIfReduced();
@@ -1657,13 +1751,12 @@ dispersionSlider?.addEventListener('input', () => {
 
 swellSlider?.addEventListener('input', () => {
   benchManualOverride = true;
-  const val = Math.max(0.6, Math.min(1.8, parseFloat(swellSlider.value) || CALM_SWELL));
+  activeBenchPreset = null;
+  const val = clampSwell(parseFloat(swellSlider.value));
   targetSwell = val;
   if (swellReadout) swellReadout.textContent = `${val.toFixed(2)}×`;
-  document.querySelectorAll('[data-shader-preset]').forEach(b => {
-    b.classList.remove('is-selected');
-    b.setAttribute('aria-pressed', 'false');
-  });
+  syncBenchPresetButtons(null);
+  saveBenchState();
   if (reduced.matches) {
     currentSwell = val;
     paintStaticIfReduced();
@@ -1695,5 +1788,6 @@ try {
   if (canvas) canvas.hidden = true;
 }
 
+restoreBenchState();
 syncHash();
 hasBooted = true;
