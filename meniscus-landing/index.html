@@ -388,6 +388,10 @@
               <div class="booking-flow" id="manage-flow-body">
                 <p class="ledger-desc" id="manage-loading-msg">Loading reservation details...</p>
                 <div id="manage-details-wrap" hidden>
+                  <div class="manage-status-banner" id="manage-status-banner" data-status="confirmed">
+                    <span class="manage-status-kicker" id="manage-status-kicker">Status · Confirmed</span>
+                    <p class="manage-status-copy" id="manage-status-copy"></p>
+                  </div>
                   <div class="receipt-ledger" id="manage-summary-grid"></div>
                   <div class="session-prep-card" id="manage-prep-card" hidden></div>
                   <div class="ledger-footer-bar receipt-actions">
@@ -395,10 +399,23 @@
                       <button type="button" class="note-action note-release" id="manage-ics-link">Download calendar invite</button>
                       <span class="action-sep" id="manage-resched-sep" aria-hidden="true">·</span>
                       <button type="button" class="note-action" id="manage-open-resched-btn">Choose a new time</button>
+                      <span class="action-sep" id="manage-cancel-sep" aria-hidden="true" hidden>·</span>
+                      <button type="button" class="note-action note-danger" id="manage-open-cancel-btn" aria-expanded="false" aria-controls="manage-cancel-bench" hidden>Cancel reservation</button>
                       <span class="action-sep" id="manage-print-sep" aria-hidden="true" hidden>·</span>
                       <button type="button" class="note-action" id="manage-print-rx-btn" hidden>Print notes</button>
                     </div>
                     <span class="form-status" id="manage-status" role="status" aria-live="polite"></span>
+                  </div>
+                  <p class="manage-resched-note" id="manage-resched-note" hidden></p>
+
+                  <div class="cancel-bench" id="manage-cancel-bench" hidden>
+                    <p class="cancel-bench-kicker" id="manage-cancel-kicker">Cancel reservation</p>
+                    <p class="cancel-bench-copy" id="manage-cancel-copy"></p>
+                    <div class="brief-actions">
+                      <button type="button" class="note-action note-danger" id="manage-confirm-cancel-btn">Confirm cancellation</button>
+                      <span class="action-sep" aria-hidden="true">·</span>
+                      <button type="button" class="note-action" id="manage-keep-booking-btn">Keep reservation</button>
+                    </div>
                   </div>
 
                   <div class="reschedule-bench" id="manage-reschedule-bench" hidden>

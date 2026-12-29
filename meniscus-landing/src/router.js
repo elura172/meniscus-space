@@ -197,14 +197,29 @@ function scheduleBackground(ctx, promise) {
 
 function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = null) {
   const isConfirmed = booking.status === 'confirmed';
+  const isPendingApproval = booking.status === 'pending_approval';
+  const isCancelled = booking.status === 'cancelled';
   const setting = isConfirmed ? resolvePrivateSettingDetails(env, booking.mode) : null;
   const manageUrl = rawManageToken
     ? `${siteOrigin}/#manage?token=${encodeURIComponent(rawManageToken)}`
     : null;
   const icsDownloadPath = rawManageToken ? '/api/bookings/ics' : null;
 
+  const nowMs = Date.now();
   const rescheduleCutoffMs =
     Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+  const outsideCutoff = nowMs <= rescheduleCutoffMs;
+  const canReschedule = isConfirmed && outsideCutoff;
+  const canCancel = isPendingApproval || (isConfirmed && outsideCutoff);
+  const rescheduleUnavailableReason = canReschedule
+    ? null
+    : isPendingApproval
+      ? 'pending_approval'
+      : isCancelled
+        ? 'cancelled'
+        : isConfirmed
+          ? 'within_cutoff'
+          : null;
 
   return {
     id: booking.id,
@@ -227,7 +242,9 @@ function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = nu
     clientEmail: booking.client_email,
     setting,
     prep: getSessionPrep(booking.session_id),
-    canReschedule: isConfirmed && Date.now() <= rescheduleCutoffMs,
+    canReschedule,
+    canCancel,
+    rescheduleUnavailableReason,
     rescheduleWindowHours: PRACTICE_CONFIG.schedule.rescheduleWindowHours,
     manageUrl,
     icsDownloadPath
@@ -1240,6 +1257,86 @@ export async function handleApiRequest(request, env, ctx = null) {
         siteOrigin,
         rawManageToken: rawToken,
         eventKind: 'rescheduled'
+      }).then(async outcome => {
+        await db
+          .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
+          .bind(outcome.status, new Date().toISOString(), updatedBooking.id)
+          .run();
+      });
+
+      const awaited = scheduleBackground(ctx, emailTask);
+      if (awaited) await awaited;
+
+      return jsonResponse({
+        booking: serializeConfirmedBooking(updatedBooking, env, siteOrigin, rawToken)
+      });
+    }
+
+    // 8b. POST /api/bookings/cancel (self-serve cancellation / withdrawal)
+    if (pathname === '/api/bookings/cancel' && method === 'POST') {
+      const limited = await enforceRateLimit(db, request, env, 'bookings_cancel', 12, 10 * 60_000);
+      if (limited) return limited;
+
+      const body = await readJsonBody(request);
+      const rawToken = String(body.token || extractBearerToken(request) || '').trim();
+      if (!rawToken) {
+        return jsonResponse({ error: 'Missing cancellation token.' }, 400);
+      }
+
+      const tokenHash = await sha256Hex(rawToken);
+      const booking = await db
+        .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1`)
+        .bind(tokenHash)
+        .first();
+      if (!booking || booking.status === 'pending_payment') {
+        return jsonResponse({ error: 'Reservation link not recognized or no longer active.' }, 404);
+      }
+      if (booking.status === 'cancelled') {
+        return jsonResponse({ error: 'This reservation has already been cancelled.' }, 409);
+      }
+
+      const nowMs = Date.now();
+      if (booking.status === 'confirmed') {
+        const cutoffMs =
+          Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+        if (nowMs > cutoffMs) {
+          return jsonResponse(
+            {
+              error: `Self-serve cancellation closes ${PRACTICE_CONFIG.schedule.rescheduleWindowHours} hours before a session begins. Please email ${PRACTICE_CONFIG.defaultPractitionerEmail} directly.`
+            },
+            409
+          );
+        }
+      }
+
+      const nowIso = new Date(nowMs).toISOString();
+      const nextSeq = Number(booking.ics_sequence || 0) + 1;
+      const updateRes = await db
+        .prepare(
+          `UPDATE bookings
+           SET status = 'cancelled',
+               ics_sequence = ?1,
+               hold_expires_at = NULL,
+               updated_at = ?2
+           WHERE id = ?3 AND status IN ('pending_approval', 'confirmed')`
+        )
+        .bind(nextSeq, nowIso, booking.id)
+        .run();
+
+      const wonTransition = Number(updateRes?.meta?.changes ?? updateRes?.changes ?? 0) === 1;
+      if (!wonTransition) {
+        return jsonResponse({ error: 'This reservation has already been cancelled.' }, 409);
+      }
+
+      const updatedBooking = await db.prepare(`SELECT * FROM bookings WHERE id = ?1`).bind(booking.id).first();
+      const siteOrigin = getSiteOrigin(request, env);
+
+      const emailTask = sendBookingNotifications({
+        env,
+        booking: updatedBooking,
+        siteOrigin,
+        rawManageToken: rawToken,
+        eventKind: 'cancelled'
       }).then(async outcome => {
         await db
           .prepare(`UPDATE bookings SET email_delivery_status = ?1, updated_at = ?2 WHERE id = ?3`)
