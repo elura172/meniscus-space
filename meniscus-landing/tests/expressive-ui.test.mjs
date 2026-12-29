@@ -106,3 +106,27 @@ test('session optical regimes, pitch-coupled vocal tone cymatics, silent preview
   assert.match(appJs, /space:[\s\S]*datum:\s*'E 216 Hz'[\s\S]*waveFreq:\s*38\.0/);
 });
 
+test('Wave 4 opaline glass surfaces, cotton password input, focus restoration, and practitioner tablist keyboard navigation', () => {
+  // Base cotton field selector includes input[type="password"]
+  assert.match(css, /input\[type="number"\],\s*input\[type="password"\],\s*textarea\s*\{/);
+
+  // Wave 4 containers share opaline glass tokens, stageReveal animation, and @supports backdrop-filter
+  assert.match(css, /\.waitlist-1to1-panel,\s*\.screening-fieldset,\s*\.session-prep-card,\s*\.prac-card\s*\{[\s\S]*border:\s*1px solid var\(--glass-rim-side\);[\s\S]*border-top-color:\s*var\(--glass-rim-top\);[\s\S]*background:\s*var\(--glass-fill-solid\);[\s\S]*box-shadow:\s*var\(--glass-shadow\);[\s\S]*animation:\s*stageReveal/);
+  assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\)\s*\{\s*\.waitlist-1to1-panel,\s*\.screening-fieldset,\s*\.session-prep-card,\s*\.prac-card\s*\{[\s\S]*background:\s*var\(--glass-fill\);[\s\S]*backdrop-filter:\s*blur\(12px\) saturate\(116%\);/);
+
+  // Accessibility media fallbacks: reduced-motion, reduced-transparency, prefers-contrast, forced-colors
+  assert.match(css, /@media \(prefers-reduced-transparency: reduce\)[\s\S]*\.waitlist-1to1-panel,[\s\S]*\.screening-fieldset,[\s\S]*\.session-prep-card,[\s\S]*\.prac-card/);
+  assert.match(css, /@media \(prefers-contrast: more\)[\s\S]*\.waitlist-1to1-panel,[\s\S]*\.screening-fieldset,[\s\S]*\.session-prep-card,[\s\S]*\.prac-card/);
+  assert.match(css, /@media \(forced-colors: active\)\s*\{\s*\.waitlist-1to1-panel,\s*\.screening-fieldset,\s*\.session-prep-card,\s*\.prac-card\s*\{[\s\S]*background:\s*Canvas;[\s\S]*color:\s*CanvasText;[\s\S]*border:\s*1px solid ButtonBorder;/);
+
+  // Waitlist close restores focus to #open-waitlist-1to1-btn
+  assert.match(appJs, /waitlistCloseBtn\?\.addEventListener\('click',\s*\(\)\s*=>\s*\{[\s\S]*waitlistPanel\.hidden = true;[\s\S]*openWaitlistBtn\?\.focus\(\);/);
+
+  // Practitioner status tabs expose roving tabindex and ArrowLeft/ArrowRight/Home/End navigation
+  assert.match(html, /role="tab" aria-selected="true" tabindex="0" data-prac-tab="pending_approval"/);
+  assert.match(html, /role="tab" aria-selected="false" tabindex="-1" data-prac-tab="confirmed"/);
+  assert.match(appJs, /const pracTabsEl = document\.querySelector\('#prac-status-tabs'\)/);
+  assert.match(appJs, /t\.tabIndex = active \? 0 : -1;/);
+  assert.match(appJs, /event\.key === 'ArrowRight'[\s\S]*event\.key === 'ArrowLeft'[\s\S]*event\.key === 'Home'[\s\S]*event\.key === 'End'/);
+});
+
