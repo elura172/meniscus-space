@@ -765,6 +765,14 @@
                       <button type="button" class="note-action" id="intake-clear-draft-btn">Clear draft</button>
                     </div>
 
+                    <div class="hold-countdown-bar is-expired intake-conflict-banner" id="intake-conflict-banner" role="alert" hidden>
+                      <div class="hold-expired-copy">
+                        <span class="hold-expired-kicker">Time no longer available</span>
+                        <p class="hold-expired-desc" id="intake-conflict-message">That time was just taken — please choose another open time.</p>
+                      </div>
+                      <button type="button" class="note-action note-release" id="intake-conflict-reselect-btn">Pick another time <span aria-hidden="true">→</span></button>
+                    </div>
+
                     <div class="ledger-footer-bar">
                       <div class="brief-actions">
                         <button type="button" class="note-action" data-goto-step="2">← Date &amp; time</button>
@@ -782,7 +790,10 @@
                     <p class="selection-ribbon" id="payment-selection-ribbon"></p>
                     <div class="hold-countdown-bar" id="hold-countdown-bar" hidden>
                       <span class="hold-countdown-copy" id="hold-countdown-active">Time held for <strong class="hold-countdown-time" id="hold-countdown-timer">15:00</strong></span>
-                      <span class="hold-countdown-copy" id="hold-countdown-expired" role="status" aria-live="polite" hidden>This temporary hold expired — please choose a fresh time.</span>
+                      <div class="hold-expired-copy" id="hold-countdown-expired" role="status" aria-live="polite" hidden>
+                        <span class="hold-expired-kicker">Hold expired · 00:00</span>
+                        <p class="hold-expired-desc">This temporary hold expired. Your payment details were cleared so the slot is no longer locked.</p>
+                      </div>
                       <button type="button" class="hold-countdown-action" id="hold-release-reselect-btn">Release &amp; pick another time</button>
                       <button type="button" class="note-action note-release" id="hold-expired-reselect-btn" hidden>Select a new time <span aria-hidden="true">→</span></button>
                     </div>
@@ -853,11 +864,13 @@
                   <label class="cotton-field">
                     <span class="field-label">Reply email <span class="optional-tag">(optional)</span></span>
                     <input type="email" id="brief-email" autocomplete="email" placeholder="Where to write back">
+                    <span class="field-error" id="brief-email-error" hidden></span>
                   </label>
                 </div>
                 <label class="cotton-field brief-field">
                   <span class="field-label">Message <span class="optional-tag">(required · min 3 chars)</span></span>
                   <textarea id="brief-note" rows="2" minlength="3" required placeholder="Ask a question about sessions, accessibility, or timing..."></textarea>
+                  <span class="field-error" id="brief-note-error" hidden></span>
                 </label>
                 <div class="ledger-footer-bar">
                   <div class="brief-actions">
