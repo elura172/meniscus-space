@@ -8,6 +8,7 @@
   --space-lg: 34px;
   --space-xl: 55px;
   --space-2xl: 89px;
+  --touch-target-min: 44px;
 
   /* Golden Modular Typography Scale (1rem = 14px via html 87.5%) */
   --text-2xs: 0.786rem;
@@ -1139,6 +1140,7 @@ input[type="text"],
 input[type="email"],
 input[type="tel"],
 input[type="number"],
+input[type="password"],
 textarea {
   font: inherit;
   color: var(--ink);
@@ -2611,13 +2613,39 @@ body.is-tension-hold .water-hold-cue::before {
   .horizon-datum,
   .breath-chip,
   .lha-step-btn,
+  .el-seed.is-playable,
+  .nejang-pill,
   .stage-footer .text-link {
-    min-height: 44px;
+    min-height: var(--touch-target-min);
     display: inline-flex;
     align-items: center;
   }
-  .specimen-plate {
-    min-height: 44px;
+  .lha-step-btn,
+  .el-seed.is-playable,
+  .nejang-pill {
+    min-width: var(--touch-target-min);
+    justify-content: center;
+  }
+  .specimen-plate,
+  input[type="password"] {
+    min-height: var(--touch-target-min);
+  }
+  .lha-scrubber-row {
+    flex-wrap: wrap;
+  }
+  .lha-day-slider {
+    height: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    min-width: 120px;
+  }
+  .lha-day-slider::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    margin-top: -11px;
+  }
+  .lha-day-slider::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
   }
 }
 
