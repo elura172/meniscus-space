@@ -109,8 +109,12 @@ function syncPolarityDom(isObsidian) {
   } else if (document.documentElement.dataset.polarity) {
     delete document.documentElement.dataset.polarity;
   }
+}
+
+function syncPolarityToggle() {
+  const selected = lockedPolarity || 'auto';
   document.querySelectorAll('[data-polarity-set]').forEach(btn => {
-    const active = (btn.dataset.polaritySet === 'dev') === isObsidian;
+    const active = btn.dataset.polaritySet === selected;
     btn.classList.toggle('is-selected', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
@@ -321,11 +325,15 @@ function sync() {
   rippleAmp = 0;
   releaseTensionHold(false);
   pointerActive = false;
-  if (lockedPolarity === 'dev') {
+  const focusedWingEl = !lockedPolarity
+    ? document.activeElement?.closest?.('[data-wing], [data-wing-nav]')
+    : null;
+  const effectiveWing = lockedPolarity || focusedWingEl?.dataset.wing || focusedWingEl?.dataset.wingNav || null;
+  if (effectiveWing === 'dev') {
     targetEclipse = 1;
     targetOptics = [...WING_OPTICS.dev];
     syncPolarityDom(true);
-  } else if (lockedPolarity === 'air') {
+  } else if (effectiveWing === 'air') {
     targetEclipse = 0;
     targetOptics = [...WING_OPTICS.air];
     syncPolarityDom(false);
@@ -334,6 +342,7 @@ function sync() {
     targetOptics = [...WING_OPTICS.default];
     syncPolarityDom(false);
   }
+  syncPolarityToggle();
   currentOptics = [...targetOptics];
   currentEclipse = targetEclipse;
   if (draw && !lost) draw();
@@ -495,7 +504,12 @@ ledger?.addEventListener('pointercancel', endLedgerScrub, { passive: true });
 
 function applyExplicitPolarity(wing, sourceEl) {
   clearTimeout(polarityLeaveTimer);
-  lockedPolarity = wing === 'dev' ? 'dev' : 'air';
+  polarityLeaveTimer = 0;
+  if (wing === 'auto' || wing === lockedPolarity) {
+    lockedPolarity = null;
+  } else {
+    lockedPolarity = wing === 'dev' ? 'dev' : 'air';
+  }
   targetOptics = [...(WING_OPTICS[lockedPolarity] || WING_OPTICS.default)];
   if (sourceEl) {
     const r = sourceEl.getBoundingClientRect();
@@ -506,23 +520,22 @@ function applyExplicitPolarity(wing, sourceEl) {
   targetEclipse = lockedPolarity === 'dev' ? 1 : 0;
   const statusEl = document.querySelector('#polarity-status');
   if (statusEl) {
-    statusEl.textContent = lockedPolarity === 'dev' ? 'Obsidian surface active.' : 'Daylight surface active.';
+    statusEl.textContent =
+      lockedPolarity === 'dev'
+        ? 'Obsidian surface locked.'
+        : lockedPolarity === 'air'
+          ? 'Daylight surface locked.'
+          : 'Auto surface polarity active.';
   }
-  if (reduced.matches) {
+  syncPolarityToggle();
+  if (reduced.matches || !draw || lost) {
     currentOptics = [...targetOptics];
     currentEclipse = targetEclipse;
     syncPolarityDom(lockedPolarity === 'dev');
     paintStaticIfReduced();
-  } else {
-    document.querySelectorAll('[data-polarity-set]').forEach(btn => {
-      const active = btn.dataset.polaritySet === lockedPolarity;
-      btn.classList.toggle('is-selected', active);
-      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
-    if (sourceEl) {
-      const r = sourceEl.getBoundingClientRect();
-      triggerCapillaryDrop(r.left + r.width * 0.5, r.top + r.height * 0.5, 0.54);
-    }
+  } else if (sourceEl) {
+    const r = sourceEl.getBoundingClientRect();
+    triggerCapillaryDrop(r.left + r.width * 0.5, r.top + r.height * 0.5, 0.54);
   }
 }
 
@@ -541,7 +554,7 @@ function setWingPreview(wing, sourceEl) {
   } else {
     targetEclipse = 0;
   }
-  if (reduced.matches) {
+  if (reduced.matches || !draw || lost) {
     currentOptics = [...targetOptics];
     currentEclipse = targetEclipse;
     syncPolarityDom(wing === 'dev');
@@ -555,7 +568,7 @@ function clearWingPreview() {
   polarityLeaveTimer = setTimeout(() => {
     targetOptics = [...WING_OPTICS.default];
     targetEclipse = 0;
-    if (reduced.matches) {
+    if (reduced.matches || !draw || lost) {
       currentOptics = [...targetOptics];
       currentEclipse = 0;
       syncPolarityDom(false);

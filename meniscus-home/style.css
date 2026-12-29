@@ -586,6 +586,15 @@ body.is-tension-hold .doorway-row::after {
   flex-shrink: 0;
   transition: transform 280ms var(--ease-water), box-shadow 280ms var(--ease-water);
 }
+.polarity-auto {
+  background: linear-gradient(135deg, oklch(0.98 0.01 225) 0% 50%, oklch(0.14 0.028 248) 50% 100%);
+  border: 1px solid oklch(0.42 0.06 238 / 0.55);
+  box-shadow: 0 0 0 1px oklch(0.99 0.005 230 / 0.45);
+}
+html[data-polarity="dev"] .polarity-auto {
+  border-color: oklch(0.76 0.08 232 / 0.65);
+  box-shadow: 0 0 0 1px oklch(0.12 0.02 248 / 0.65);
+}
 .polarity-air {
   background: radial-gradient(circle at 35% 32%, oklch(0.99 0.01 215), oklch(0.84 0.065 225) 68%, oklch(0.78 0.08 295));
   border: 1px solid oklch(0.42 0.08 232 / 0.45);
@@ -812,6 +821,15 @@ body.is-tension-hold .water-hold-cue::before {
   }
   .masthead .practice-sub {
     font-size: var(--text-xs);
+  }
+  .polarity-toggle {
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .polarity-pill {
+    padding: 3px 8px;
+    gap: 5px;
   }
   .datum-rule,
   .horizon-datum,

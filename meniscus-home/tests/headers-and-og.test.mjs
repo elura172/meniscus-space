@@ -45,7 +45,8 @@ test('expressive UI contracts: 60fps WebGL, wavefront polarity toggle, glass tok
 
   // Wavefront polarity toggle + water hold cue in markup
   assert.match(html, /id="polarity-toggle"[^>]*role="group"/);
-  assert.match(html, /data-polarity-set="air"[^>]*aria-pressed="true"/);
+  assert.match(html, /data-polarity-set="auto"[^>]*aria-pressed="true"/);
+  assert.match(html, /data-polarity-set="air"[^>]*aria-pressed="false"/);
   assert.match(html, /data-polarity-set="dev"[^>]*aria-pressed="false"/);
   assert.match(html, /class="water-hold-cue"/);
 
