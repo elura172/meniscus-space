@@ -95,8 +95,11 @@
 
         <section class="surface-bench-dock" id="surface-bench-dock" aria-label="Live WebGL optical surface bench" hidden>
           <div class="shader-bench-head">
-            <span class="shader-bench-kicker">Optical Bench</span>
-            <span class="shader-bench-telemetry" id="shader-telemetry">WebGL · 15–60fps</span>
+            <div class="shader-bench-title-group">
+              <span class="shader-bench-kicker">Optical Bench</span>
+              <span class="shader-bench-telemetry" id="shader-telemetry">WebGL · 15–60fps</span>
+            </div>
+            <button type="button" class="bench-close-btn" id="bench-close-btn" aria-label="Close Surface Bench">×</button>
           </div>
           <div class="shader-presets" role="group" aria-label="Optical surface presets">
             <button type="button" class="bench-pill is-selected" data-shader-preset="obsidian" aria-pressed="true">Obsidian Oil</button>

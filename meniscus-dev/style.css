@@ -1121,10 +1121,34 @@ body.is-instant .surface-epigraph {
 }
 .shader-bench-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: var(--space-xs);
+}
+.shader-bench-title-group {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px var(--space-xs);
+  min-width: 0;
+}
+.bench-close-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  margin: -4px -6px -4px 0;
+  border-radius: 999px;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: color 160ms ease, background-color 160ms ease, transform 140ms ease-out;
+}
+.bench-close-btn:active {
+  transform: scale(0.95);
 }
 .shader-bench-kicker {
   font-family: var(--mono);
@@ -1881,6 +1905,10 @@ body.is-tension-hold .water-hold-cue::before {
     transition: transform 140ms ease-out;
   }
   .note-action:hover { color: var(--cerulean); }
+  .bench-close-btn:hover {
+    color: var(--ink);
+    background: oklch(0.96 0.008 242 / 0.08);
+  }
   .text-link:hover { color: var(--cerulean); }
   .colophon:hover .shortcut-hint { color: var(--ink); }
 }
@@ -1895,10 +1923,19 @@ body.is-tension-hold .water-hold-cue::before {
   .work-filter-chip,
   .spec-tag-btn,
   .bench-slider,
+  .specimen-cta .text-link,
   .stage-footer .text-link {
     min-height: 44px;
     display: inline-flex;
     align-items: center;
+  }
+  #bench-reset-btn,
+  #bench-close-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
   .specimen-plate {
     min-height: 44px;
@@ -1982,6 +2019,36 @@ body.is-tension-hold .water-hold-cue::before {
     position: relative;
     top: auto;
     width: 100%;
+  }
+  .directory-label.is-bench-open,
+  .has-stage .directory-label.is-bench-open {
+    z-index: 40;
+  }
+  .surface-bench-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    width: 100%;
+    margin: 0;
+    max-height: 72vh;
+    max-height: 72dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 16px 16px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-top: 1px solid var(--glass-rim-top);
+    padding: var(--space-sm) var(--space-md) max(var(--space-md), env(safe-area-inset-bottom));
+    box-shadow: 0 -16px 40px oklch(0.04 0.012 250 / 0.72);
+  }
+  .surface-bench-dock .shader-bench-head {
+    padding-bottom: var(--space-3xs);
+  }
+  .surface-bench-dock .bench-close-btn {
+    margin-right: -8px;
   }
   .rail-status {
     margin-top: var(--space-xs);
@@ -2076,6 +2143,7 @@ body.is-tension-hold .water-hold-cue::before {
   .signal-pill,
   .bench-pill,
   .bench-dock-toggle,
+  .bench-close-btn,
   .specimen-body,
   .drawer-stack,
   .brief-form,
@@ -2094,6 +2162,7 @@ body.is-tension-hold .water-hold-cue::before {
   .signal-pill,
   .bench-pill,
   .bench-dock-toggle,
+  .bench-close-btn,
   .surface-bench-dock,
   .specimen-body,
   .drawer-stack,
