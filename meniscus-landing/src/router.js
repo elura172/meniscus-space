@@ -405,7 +405,18 @@ export async function handleApiRequest(request, env, ctx = null) {
   const db = env?.DB;
 
   try {
-    // 0. GET /api/og (Dynamic Satori Swiss Monograph OpenGraph SVG Card)
+    // 0. GET/HEAD /api/health
+    if (pathname === '/api/health' && (method === 'GET' || method === 'HEAD')) {
+      return jsonResponse({
+        ok: true,
+        service: 'meniscus-practice',
+        domain: 'air.meniscus.space',
+        databaseBinding: Boolean(db && typeof db.prepare === 'function'),
+        emailBinding: Boolean(env?.EMAIL && typeof env.EMAIL.send === 'function')
+      });
+    }
+
+    // 0b. GET /api/og (Dynamic Satori Swiss Monograph OpenGraph SVG Card)
     if ((pathname === '/api/og' || pathname === '/api/og.svg') && method === 'GET') {
       return await handleOgImageRequest(request, env);
     }

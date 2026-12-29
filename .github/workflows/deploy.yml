@@ -1,0 +1,447 @@
+name: Deploy Production
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      site:
+        description: Site package to deploy
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - meniscus-home
+          - meniscus-landing
+          - meniscus-dev
+
+permissions:
+  contents: read
+
+jobs:
+  detect-changes:
+    name: Detect changed packages
+    runs-on: ubuntu-latest
+    outputs:
+      meniscus-home: ${{ steps.filter.outputs.meniscus-home }}
+      meniscus-landing: ${{ steps.filter.outputs.meniscus-landing }}
+      meniscus-dev: ${{ steps.filter.outputs.meniscus-dev }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect modified site directories
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          CURRENT_SHA: ${{ github.sha }}
+          DISPATCH_SITE: ${{ inputs.site }}
+        run: |
+          set -euo pipefail
+
+          home_changed="false"
+          landing_changed="false"
+          dev_changed="false"
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            case "$DISPATCH_SITE" in
+              all)
+                home_changed="true"
+                landing_changed="true"
+                dev_changed="true"
+                ;;
+              meniscus-home)
+                home_changed="true"
+                ;;
+              meniscus-landing)
+                landing_changed="true"
+                ;;
+              meniscus-dev)
+                dev_changed="true"
+                ;;
+              *)
+                echo "Unsupported site selection: $DISPATCH_SITE" >&2
+                exit 1
+                ;;
+            esac
+          else
+            zero_sha="0000000000000000000000000000000000000000"
+            if [[ -n "$BEFORE_SHA" && "$BEFORE_SHA" != "$zero_sha" ]] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              changed_files="$(git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA")"
+            elif git rev-parse --verify "${CURRENT_SHA}~1" >/dev/null 2>&1; then
+              changed_files="$(git diff --name-only "${CURRENT_SHA}~1" "$CURRENT_SHA")"
+            else
+              changed_files="$(git diff-tree --no-commit-id --name-only -r "$CURRENT_SHA")"
+            fi
+
+            echo "Changed files:"
+            printf '%s\n' "$changed_files"
+
+            if printf '%s\n' "$changed_files" | grep -q '^meniscus-home/'; then
+              home_changed="true"
+            fi
+            if printf '%s\n' "$changed_files" | grep -q '^meniscus-landing/'; then
+              landing_changed="true"
+            fi
+            if printf '%s\n' "$changed_files" | grep -q '^meniscus-dev/'; then
+              dev_changed="true"
+            fi
+          fi
+
+          {
+            echo "meniscus-home=${home_changed}"
+            echo "meniscus-landing=${landing_changed}"
+            echo "meniscus-dev=${dev_changed}"
+          } >> "$GITHUB_OUTPUT"
+
+  deploy-meniscus-home:
+    name: Deploy meniscus-home (meniscus.space)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.meniscus-home == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    concurrency:
+      group: deploy-production-meniscus-home
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://meniscus.space
+    defaults:
+      run:
+        working-directory: meniscus-home
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: meniscus-home/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run syntax checks
+        run: npm run check
+
+      - name: Run unit tests
+        run: npm test --if-present
+
+      - name: Build Cloudflare Worker
+        run: npm run build
+
+      - name: Compute build artifact checksum
+        id: checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="${RUNNER_TEMP}/meniscus-home-checksums.sha256"
+          find .cloudflare/output -type f | LC_ALL=C sort | xargs sha256sum > "$manifest"
+          artifact_sha256="$(sha256sum "$manifest" | awk '{print $1}')"
+          file_count="$(wc -l < "$manifest" | tr -d ' ')"
+          {
+            echo "sha256=${artifact_sha256}"
+            echo "file_count=${file_count}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload meniscus-home build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meniscus-home-dist
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            meniscus-home/.cloudflare/output
+            ${{ runner.temp }}/meniscus-home-checksums.sha256
+
+      - name: Deploy meniscus-home Worker
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node ../scripts/deploy-worker.mjs
+
+      - name: Post-deploy smoke check (meniscus.space)
+        id: smoke
+        run: >-
+          node ../scripts/smoke-check.mjs
+          --url https://meniscus.space/api/health
+          --expect-service meniscus-home
+          --retries 6
+          --delay-ms 5000
+
+      - name: Write deployment summary
+        if: always()
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          ARTIFACT_SHA256: ${{ steps.checksum.outputs.sha256 }}
+          ARTIFACT_FILES: ${{ steps.checksum.outputs.file_count }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Deployment Summary — \`meniscus-home\`"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Worker | \`meniscus-home\` |"
+            echo "| Domains | \`meniscus.space\`, \`www.meniscus.space\` |"
+            echo "| Commit | \`${COMMIT_SHA}\` |"
+            echo "| Artifact | \`meniscus-home-dist\` (${ARTIFACT_FILES:-0} files) |"
+            echo "| Artifact SHA-256 | \`${ARTIFACT_SHA256:-unavailable}\` |"
+            echo "| Worker Deploy | \`${DEPLOY_OUTCOME:-skipped}\` |"
+            echo "| Smoke Check (\`https://meniscus.space/api/health\`) | \`${SMOKE_OUTCOME:-skipped}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-meniscus-landing:
+    name: Deploy meniscus-landing (air.meniscus.space)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.meniscus-landing == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    concurrency:
+      group: deploy-production-meniscus-landing
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://air.meniscus.space
+    defaults:
+      run:
+        working-directory: meniscus-landing
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: meniscus-landing/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run syntax checks
+        run: npm run check
+
+      - name: Run unit tests
+        run: npm test --if-present
+
+      - name: Build Cloudflare Worker
+        run: npm run build
+
+      - name: Compute build artifact checksum
+        id: checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="${RUNNER_TEMP}/meniscus-landing-checksums.sha256"
+          find .cloudflare/output -type f | LC_ALL=C sort | xargs sha256sum > "$manifest"
+          artifact_sha256="$(sha256sum "$manifest" | awk '{print $1}')"
+          file_count="$(wc -l < "$manifest" | tr -d ' ')"
+          {
+            echo "sha256=${artifact_sha256}"
+            echo "file_count=${file_count}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload meniscus-landing build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meniscus-landing-dist
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            meniscus-landing/.cloudflare/output
+            ${{ runner.temp }}/meniscus-landing-checksums.sha256
+
+      - name: Apply D1 migrations to meniscus-bookings
+        id: migrate
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_D1_DATABASE_ID: ${{ secrets.CLOUDFLARE_D1_DATABASE_ID }}
+        run: npm run migrate:d1
+
+      - name: Deploy meniscus-practice Worker
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STRIPE_PUBLISHABLE_KEY: ${{ secrets.STRIPE_PUBLISHABLE_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          PROTON_ICS_URL: ${{ secrets.PROTON_ICS_URL }}
+          ONLINE_ROOM_URL: ${{ secrets.ONLINE_ROOM_URL }}
+          SANCTUARY_ADDRESS: ${{ secrets.SANCTUARY_ADDRESS }}
+          PRACTITIONER_EMAIL: ${{ secrets.PRACTITIONER_EMAIL }}
+          PRACTITIONER_NAME: ${{ secrets.PRACTITIONER_NAME }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          PRACTITIONER_SECRET: ${{ secrets.PRACTITIONER_SECRET }}
+          MATRIX_HOMESERVER: ${{ secrets.MATRIX_HOMESERVER }}
+          MATRIX_ACCESS_TOKEN: ${{ secrets.MATRIX_ACCESS_TOKEN }}
+          MATRIX_CONTROL_ROOM_ID: ${{ secrets.MATRIX_CONTROL_ROOM_ID }}
+          MATRIX_SANCTUARY_ROOM_ID: ${{ secrets.MATRIX_SANCTUARY_ROOM_ID }}
+          MATRIX_PRACTITIONER_USER_ID: ${{ secrets.MATRIX_PRACTITIONER_USER_ID }}
+          MATRIX_CALL_BASE_URL: ${{ secrets.MATRIX_CALL_BASE_URL }}
+          SANCTUARY_PASSCODE: ${{ secrets.SANCTUARY_PASSCODE }}
+          ENABLE_ELEMENT_SIMULATOR: ${{ secrets.ENABLE_ELEMENT_SIMULATOR }}
+        run: >-
+          node ../scripts/deploy-worker.mjs
+          --secrets STRIPE_PUBLISHABLE_KEY,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET,PROTON_ICS_URL,ONLINE_ROOM_URL,SANCTUARY_ADDRESS,PRACTITIONER_EMAIL,PRACTITIONER_NAME,RESEND_API_KEY,PRACTITIONER_SECRET,MATRIX_HOMESERVER,MATRIX_ACCESS_TOKEN,MATRIX_CONTROL_ROOM_ID,MATRIX_SANCTUARY_ROOM_ID,MATRIX_PRACTITIONER_USER_ID,MATRIX_CALL_BASE_URL,SANCTUARY_PASSCODE,ENABLE_ELEMENT_SIMULATOR
+
+      - name: Post-deploy smoke check (air.meniscus.space)
+        id: smoke
+        run: >-
+          node ../scripts/smoke-check.mjs
+          --url https://air.meniscus.space/api/health
+          --expect-service meniscus-practice
+          --retries 6
+          --delay-ms 5000
+
+      - name: Write deployment summary
+        if: always()
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          ARTIFACT_SHA256: ${{ steps.checksum.outputs.sha256 }}
+          ARTIFACT_FILES: ${{ steps.checksum.outputs.file_count }}
+          MIGRATE_OUTCOME: ${{ steps.migrate.outcome }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Deployment Summary — \`meniscus-landing\`"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Worker | \`meniscus-practice\` |"
+            echo "| Domain | \`air.meniscus.space\` |"
+            echo "| Commit | \`${COMMIT_SHA}\` |"
+            echo "| Artifact | \`meniscus-landing-dist\` (${ARTIFACT_FILES:-0} files) |"
+            echo "| Artifact SHA-256 | \`${ARTIFACT_SHA256:-unavailable}\` |"
+            echo "| D1 Migrations (\`meniscus-bookings\`) | \`${MIGRATE_OUTCOME:-skipped}\` |"
+            echo "| Worker Deploy | \`${DEPLOY_OUTCOME:-skipped}\` |"
+            echo "| Smoke Check (\`https://air.meniscus.space/api/health\`) | \`${SMOKE_OUTCOME:-skipped}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-meniscus-dev:
+    name: Deploy meniscus-dev (dev.meniscus.space)
+    needs: detect-changes
+    if: needs.detect-changes.outputs.meniscus-dev == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    concurrency:
+      group: deploy-production-meniscus-dev
+      cancel-in-progress: false
+    environment:
+      name: production
+      url: https://dev.meniscus.space
+    defaults:
+      run:
+        working-directory: meniscus-dev
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: meniscus-dev/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run syntax checks
+        run: npm run check
+
+      - name: Run unit tests
+        run: npm test --if-present
+
+      - name: Build Cloudflare Worker
+        run: npm run build
+
+      - name: Compute build artifact checksum
+        id: checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest="${RUNNER_TEMP}/meniscus-dev-checksums.sha256"
+          find .cloudflare/output -type f | LC_ALL=C sort | xargs sha256sum > "$manifest"
+          artifact_sha256="$(sha256sum "$manifest" | awk '{print $1}')"
+          file_count="$(wc -l < "$manifest" | tr -d ' ')"
+          {
+            echo "sha256=${artifact_sha256}"
+            echo "file_count=${file_count}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload meniscus-dev build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meniscus-dev-dist
+          include-hidden-files: true
+          retention-days: 30
+          path: |
+            meniscus-dev/.cloudflare/output
+            ${{ runner.temp }}/meniscus-dev-checksums.sha256
+
+      - name: Deploy meniscus-dev Worker
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: node ../scripts/deploy-worker.mjs --secrets RESEND_API_KEY
+
+      - name: Post-deploy smoke check (dev.meniscus.space)
+        id: smoke
+        run: >-
+          node ../scripts/smoke-check.mjs
+          --url https://dev.meniscus.space/api/health
+          --expect-service meniscus-dev
+          --retries 6
+          --delay-ms 5000
+
+      - name: Write deployment summary
+        if: always()
+        shell: bash
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          ARTIFACT_SHA256: ${{ steps.checksum.outputs.sha256 }}
+          ARTIFACT_FILES: ${{ steps.checksum.outputs.file_count }}
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Deployment Summary — \`meniscus-dev\`"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Worker | \`meniscus-dev\` |"
+            echo "| Domain | \`dev.meniscus.space\` |"
+            echo "| Commit | \`${COMMIT_SHA}\` |"
+            echo "| Artifact | \`meniscus-dev-dist\` (${ARTIFACT_FILES:-0} files) |"
+            echo "| Artifact SHA-256 | \`${ARTIFACT_SHA256:-unavailable}\` |"
+            echo "| Worker Deploy | \`${DEPLOY_OUTCOME:-skipped}\` |"
+            echo "| Smoke Check (\`https://dev.meniscus.space/api/health\`) | \`${SMOKE_OUTCOME:-skipped}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
