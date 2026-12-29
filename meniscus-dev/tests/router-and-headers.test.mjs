@@ -208,3 +208,26 @@ test('7977cb45: parseWorkHash, project preview assets, capability filters, copy-
   assert.match(appJs, /navigator\.clipboard/);
 });
 
+test('lightbox Escape guard, opaline glass shell, specimen stepping, and a11y guardrails', () => {
+  const html = readFileSync(path.join(pkgRoot, 'index.html'), 'utf8');
+  const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
+  const css = readFileSync(path.join(pkgRoot, 'style.css'), 'utf8');
+
+  assert.match(html, /id="work-lightbox-prev"[^>]*aria-label=/);
+  assert.match(html, /id="work-lightbox-next"[^>]*aria-label=/);
+
+  // Global Escape handler must guard #work-lightbox before #surface-bench-dock
+  const keydownBlock = appJs.slice(appJs.indexOf("window.addEventListener('keydown'"));
+  const lightboxEscapeIdx = keydownBlock.indexOf('workLightbox?.open');
+  const dockEscapeIdx = keydownBlock.indexOf("const dock = document.querySelector('#surface-bench-dock');");
+  assert.ok(lightboxEscapeIdx !== -1 && dockEscapeIdx !== -1 && lightboxEscapeIdx < dockEscapeIdx);
+  assert.match(appJs, /function stepWorkLightbox\(/);
+  assert.match(appJs, /function getVisibleWorkSlugs\(/);
+
+  // Opaline glass @supports, reduced-motion, reduced-transparency, and coarse-pointer guardrails
+  assert.match(css, /@supports \(backdrop-filter: blur\(1px\)\)\s*\{\s*\.work-lightbox-shell\s*\{/);
+  assert.match(css, /\.work-preview-card,\s*\.work-filter-chip,\s*\.work-lightbox-shell\s*\{\s*transform:\s*none !important;/);
+  assert.match(css, /\.work-filter-chip,\s*\.work-lightbox-shell,/);
+  assert.match(css, /\.work-lightbox-head \.note-action,\s*\.work-lightbox-foot \.note-action,\s*\.work-lightbox-foot \.text-link/);
+});
+

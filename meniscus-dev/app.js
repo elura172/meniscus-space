@@ -600,6 +600,7 @@ let committedView = 'index';
 let activeWorkSlug = '';
 let activeWorkScope = '';
 let lightboxReturnFocus = null;
+let activeLightboxSlug = '';
 let hoveredNavLink = null;
 let keyboardInstant = false;
 let hasBooted = false;
@@ -687,11 +688,40 @@ function expandWorkSlug(slug, { scroll = false } = {}) {
   }
 }
 
-function openWorkLightbox(slug, triggerEl = null) {
+function getVisibleWorkSlugs() {
+  const ledger = document.querySelector('#work-projects-ledger');
+  if (!ledger) return [];
+  return [...ledger.querySelectorAll('.ledger-item')]
+    .filter(item => !item.hidden && item.dataset.slug && PROJECTS_BY_SLUG.has(item.dataset.slug))
+    .map(item => item.dataset.slug);
+}
+
+function syncWorkLightboxNav() {
+  const visibleSlugs = getVisibleWorkSlugs();
+  const canStep = visibleSlugs.length > 1;
+  const prevBtn = document.querySelector('#work-lightbox-prev');
+  const nextBtn = document.querySelector('#work-lightbox-next');
+  const navSep = document.querySelector('#work-lightbox-nav-sep');
+  if (prevBtn) {
+    prevBtn.hidden = !canStep;
+    prevBtn.disabled = !canStep;
+  }
+  if (nextBtn) {
+    nextBtn.hidden = !canStep;
+    nextBtn.disabled = !canStep;
+  }
+  if (navSep) navSep.hidden = !canStep;
+}
+
+function openWorkLightbox(slug, triggerEl = null, { preserveFocus = false } = {}) {
   const dialog = document.querySelector('#work-lightbox');
   const project = PROJECTS_BY_SLUG.get(slug);
   if (!dialog || !project) return;
-  lightboxReturnFocus = triggerEl || document.activeElement;
+  const wasOpen = dialog.open;
+  if (!wasOpen) {
+    lightboxReturnFocus = triggerEl || document.activeElement;
+  }
+  activeLightboxSlug = project.slug;
   const img = document.querySelector('#work-lightbox-img');
   const titleEl = document.querySelector('#work-lightbox-title');
   const badgeEl = document.querySelector('#work-lightbox-badge');
@@ -725,13 +755,28 @@ function openWorkLightbox(slug, triggerEl = null) {
   if (inquireLink) {
     inquireLink.dataset.inquireScope = project.inquireScope || 'fullstack';
   }
-  if (!dialog.open) dialog.showModal();
-  document.querySelector('#work-lightbox-close')?.focus({ preventScroll: true });
+  syncWorkLightboxNav();
+  if (!wasOpen) dialog.showModal();
+  if (!wasOpen && !preserveFocus) {
+    document.querySelector('#work-lightbox-close')?.focus({ preventScroll: true });
+  }
+}
+
+function stepWorkLightbox(delta) {
+  const dialog = document.querySelector('#work-lightbox');
+  if (!dialog?.open) return;
+  const visibleSlugs = getVisibleWorkSlugs();
+  if (visibleSlugs.length <= 1) return;
+  const currentIdx = visibleSlugs.indexOf(activeLightboxSlug);
+  const startIdx = currentIdx === -1 ? 0 : currentIdx;
+  const nextSlug = visibleSlugs[(startIdx + delta + visibleSlugs.length) % visibleSlugs.length];
+  if (nextSlug) openWorkLightbox(nextSlug, null, { preserveFocus: true });
 }
 
 function closeWorkLightbox() {
   const dialog = document.querySelector('#work-lightbox');
   if (dialog?.open) dialog.close();
+  activeLightboxSlug = '';
   const returnEl = lightboxReturnFocus && document.contains(lightboxReturnFocus) ? lightboxReturnFocus : null;
   lightboxReturnFocus = null;
   returnEl?.focus?.({ preventScroll: true });
@@ -1171,6 +1216,20 @@ document.addEventListener('click', async event => {
     return;
   }
 
+  const lightboxPrev = event.target.closest('#work-lightbox-prev');
+  if (lightboxPrev) {
+    event.preventDefault();
+    stepWorkLightbox(-1);
+    return;
+  }
+
+  const lightboxNext = event.target.closest('#work-lightbox-next');
+  if (lightboxNext) {
+    event.preventDefault();
+    stepWorkLightbox(1);
+    return;
+  }
+
   const lightboxClose = event.target.closest('#work-lightbox-close');
   if (lightboxClose) {
     event.preventDefault();
@@ -1600,6 +1659,25 @@ window.addEventListener('keydown', event => {
 
   // Guard editable form controls BEFORE Escape so Escape inside inputs never closes the inquiry view
   if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+
+  const workLightbox = document.querySelector('#work-lightbox');
+  if (noMod && workLightbox?.open) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeWorkLightbox();
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      stepWorkLightbox(-1);
+      return;
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      stepWorkLightbox(1);
+      return;
+    }
+  }
 
   if (noMod && event.key === 'Escape') {
     const dock = document.querySelector('#surface-bench-dock');
