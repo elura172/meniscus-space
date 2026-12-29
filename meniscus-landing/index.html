@@ -392,7 +392,13 @@
                   <div class="session-prep-card" id="manage-prep-card" hidden></div>
                   <div class="ledger-footer-bar receipt-actions">
                     <div class="brief-actions">
-                      <button type="button" class="note-action note-release" id="manage-ics-link">Download calendar invite</button>
+                      <div class="calendar-links-group" id="manage-calendar-actions" role="group" aria-label="Add session to calendar">
+                        <a class="note-action note-release" id="manage-gcal-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Google Calendar ↗</a>
+                        <span class="action-sep" id="manage-gcal-sep" aria-hidden="true" hidden>·</span>
+                        <a class="note-action" id="manage-outlook-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Outlook Web ↗</a>
+                        <span class="action-sep" id="manage-outlook-sep" aria-hidden="true" hidden>·</span>
+                        <button type="button" class="note-action" id="manage-ics-link">Apple Calendar (.ics)</button>
+                      </div>
                       <span class="action-sep" id="manage-resched-sep" aria-hidden="true">·</span>
                       <button type="button" class="note-action" id="manage-open-resched-btn">Choose a new time</button>
                       <span class="action-sep" id="manage-print-sep" aria-hidden="true" hidden>·</span>
@@ -419,7 +425,10 @@
                         <p class="slot-date-heading" id="manage-slot-heading">Select a highlighted date</p>
                         <div class="slot-list" id="manage-slot-list" role="listbox" aria-label="Available reschedule times"></div>
                         <div class="slot-recovery" id="manage-slot-recovery" hidden></div>
-                        <p class="tz-caption" id="manage-tz-caption"></p>
+                        <div class="tz-picker-row">
+                          <label class="tz-caption tz-picker-label" for="manage-tz-select">Timezone</label>
+                          <select class="tz-select" id="manage-tz-select" aria-label="Reschedule display timezone"></select>
+                        </div>
                       </div>
                     </div>
                     <div class="ledger-footer-bar">
@@ -577,7 +586,10 @@
                       <p class="slot-date-heading" id="slot-date-heading">Select an open date</p>
                       <div class="slot-list" id="slot-list" role="listbox" aria-label="Available start times"></div>
                       <div class="slot-recovery" id="slot-recovery" hidden></div>
-                      <p class="tz-caption" id="tz-caption"></p>
+                      <div class="tz-picker-row">
+                        <label class="tz-caption tz-picker-label" for="booking-tz-select">Timezone</label>
+                        <select class="tz-select" id="booking-tz-select" aria-label="Display timezone"></select>
+                      </div>
                       <div class="horizon-waitlist-bar">
                         <span class="tz-caption booking-horizon-note" id="booking-horizon-note">Bookings open up to 60 days ahead.</span>
                         <button type="button" class="note-action waitlist-inline-trigger" id="open-waitlist-1to1-btn">Join 1:1 waitlist</button>
@@ -820,8 +832,14 @@
                     <div class="ledger-footer-bar receipt-actions">
                       <div class="brief-actions">
                         <a class="note-action note-release" id="confirmed-manage-link" href="#booking">View or reschedule reservation →</a>
-                        <span class="action-sep" id="confirmed-ics-sep" aria-hidden="true">·</span>
-                        <button type="button" class="note-action" id="confirmed-ics-link">Download calendar invite</button>
+                        <span class="action-sep" id="confirmed-cal-sep" aria-hidden="true">·</span>
+                        <div class="calendar-links-group" id="confirmed-calendar-actions" role="group" aria-label="Add session to calendar">
+                          <a class="note-action" id="confirmed-gcal-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Google Calendar ↗</a>
+                          <span class="action-sep" id="confirmed-gcal-sep" aria-hidden="true" hidden>·</span>
+                          <a class="note-action" id="confirmed-outlook-link" href="#" target="_blank" rel="noopener noreferrer" hidden>Outlook Web ↗</a>
+                          <span class="action-sep" id="confirmed-ics-sep" aria-hidden="true" hidden>·</span>
+                          <button type="button" class="note-action" id="confirmed-ics-link">Apple Calendar (.ics)</button>
+                        </div>
                         <span class="action-sep" aria-hidden="true">·</span>
                         <button type="button" class="note-action" id="book-another-btn">New request</button>
                       </div>

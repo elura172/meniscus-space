@@ -24,6 +24,7 @@ import {
 import {
   resolvePrivateSettingDetails,
   buildBookingCalendarArtifact,
+  buildBookingCalendarLinks,
   sendBookingNotifications,
   sendInquiryNotification,
   sendWaitlistNotifications
@@ -205,6 +206,10 @@ function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = nu
 
   const rescheduleCutoffMs =
     Date.parse(booking.start_utc) - PRACTICE_CONFIG.schedule.rescheduleWindowHours * 3_600_000;
+  const calendarLinks =
+    booking.status === 'cancelled'
+      ? null
+      : buildBookingCalendarLinks({ booking, env, siteOrigin, rawManageToken });
 
   return {
     id: booking.id,
@@ -230,7 +235,8 @@ function serializeConfirmedBooking(booking, env, siteOrigin, rawManageToken = nu
     canReschedule: isConfirmed && Date.now() <= rescheduleCutoffMs,
     rescheduleWindowHours: PRACTICE_CONFIG.schedule.rescheduleWindowHours,
     manageUrl,
-    icsDownloadPath
+    icsDownloadPath,
+    calendarLinks
   };
 }
 
@@ -481,14 +487,24 @@ export async function handleApiRequest(request, env, ctx = null) {
       return proxyMatrixMedia(db, env, mxcUri, rawToken);
     }
 
-    // 2. GET /api/availability?session=initial&mode=online&month=YYYY-MM
+    // 2. GET /api/availability?session=initial&mode=online&month=YYYY-MM&tz=IANA
     if (pathname === '/api/availability' && method === 'GET') {
       const sessionId = url.searchParams.get('session') || 'initial';
       const mode = url.searchParams.get('mode') || 'online';
+      const rawTz = url.searchParams.get('tz');
+      let clientTz = PRACTICE_CONFIG.timezone;
+      if (rawTz !== null) {
+        const trimmedTz = rawTz.trim();
+        if (!isValidTimeZone(trimmedTz)) {
+          return jsonResponse({ error: 'Invalid timezone parameter.' }, 400);
+        }
+        clientTz = trimmedTz;
+      }
+
       const nowMs = Date.now();
 
       const defaultMonth = new Intl.DateTimeFormat('en-CA', {
-        timeZone: PRACTICE_CONFIG.timezone,
+        timeZone: clientTz,
         year: 'numeric',
         month: '2-digit'
       }).format(new Date(nowMs));
@@ -516,10 +532,10 @@ export async function handleApiRequest(request, env, ctx = null) {
       const year = Number(mMatch[1]);
       const month = Number(mMatch[2]);
       const horizonEndMs = nowMs + PRACTICE_CONFIG.schedule.horizonDays * 86_400_000;
-      const rangeStartMs = zonedDateTimeToUtcMs(year, month, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) - 86_400_000;
-      const rangeEndMs = zonedDateTimeToUtcMs(year, month + 1, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) + 86_400_000;
+      const rangeStartMs = zonedDateTimeToUtcMs(year, month, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) - 2 * 86_400_000;
+      const rangeEndMs = zonedDateTimeToUtcMs(year, month + 1, 1, 0, 0, 0, PRACTICE_CONFIG.timezone) + 2 * 86_400_000;
       const fetchStartMs = Math.min(rangeStartMs, nowMs - 86_400_000);
-      const fetchEndMs = Math.max(rangeEndMs, horizonEndMs + 86_400_000);
+      const fetchEndMs = Math.max(rangeEndMs, horizonEndMs + 2 * 86_400_000);
 
       // Single-pass Proton ICS + D1 query spanning requested month and bookable horizon
       const [protonResult] = await Promise.all([
@@ -532,6 +548,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         sessionId,
         mode,
         monthStr,
+        clientTimezone: clientTz,
         nowMs,
         protonBusy: protonResult.busy,
         dbBusy
@@ -544,6 +561,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         nextAvailableDate = findEarliestAvailableDate({
           sessionId,
           mode,
+          clientTimezone: clientTz,
           nowMs,
           protonBusy: protonResult.busy,
           dbBusy
@@ -551,6 +569,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         alternateModeNextDate = findEarliestAvailableDate({
           sessionId,
           mode: alternateMode,
+          clientTimezone: clientTz,
           nowMs,
           protonBusy: protonResult.busy,
           dbBusy

@@ -161,6 +161,166 @@ function renderSessionPrepCard(el, sessionId, prepOverride = null) {
   `;
 }
 
+const CURATED_TIMEZONES = [
+  'Pacific/Honolulu',
+  'America/Anchorage',
+  'America/Los_Angeles',
+  'America/Vancouver',
+  'America/Denver',
+  'America/Chicago',
+  'America/Mexico_City',
+  'America/Toronto',
+  'America/New_York',
+  'America/Halifax',
+  'America/St_Johns',
+  'America/Sao_Paulo',
+  'America/Argentina/Buenos_Aires',
+  'Atlantic/Reykjavik',
+  'Europe/London',
+  'Europe/Dublin',
+  'Europe/Lisbon',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'Europe/Amsterdam',
+  'Europe/Zurich',
+  'Europe/Madrid',
+  'Europe/Rome',
+  'Europe/Stockholm',
+  'Europe/Athens',
+  'Europe/Helsinki',
+  'Africa/Cairo',
+  'Africa/Johannesburg',
+  'Asia/Jerusalem',
+  'Asia/Dubai',
+  'Asia/Kolkata',
+  'Asia/Kathmandu',
+  'Asia/Dhaka',
+  'Asia/Bangkok',
+  'Asia/Singapore',
+  'Asia/Hong_Kong',
+  'Asia/Shanghai',
+  'Asia/Taipei',
+  'Asia/Seoul',
+  'Asia/Tokyo',
+  'Australia/Perth',
+  'Australia/Sydney',
+  'Australia/Melbourne',
+  'Pacific/Auckland',
+  'UTC'
+];
+
+function isValidClientTimeZone(tz) {
+  if (!tz || typeof tz !== 'string' || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function detectClientTimezone() {
+  try {
+    const detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (isValidClientTimeZone(detected)) return detected;
+  } catch {}
+  return 'America/Toronto';
+}
+
+function getSupportedTimezones(extraZones = []) {
+  let zones = [];
+  if (typeof Intl.supportedValuesOf === 'function') {
+    try {
+      zones = Intl.supportedValuesOf('timeZone');
+    } catch {
+      zones = [];
+    }
+  }
+  if (!Array.isArray(zones) || zones.length === 0) {
+    zones = [...CURATED_TIMEZONES];
+  }
+  const set = new Set(zones);
+  for (const extra of ['America/Toronto', ...extraZones]) {
+    if (isValidClientTimeZone(extra)) set.add(extra);
+  }
+  return [...set];
+}
+
+function formatTimezoneOptionLabel(tz, now = new Date()) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      timeZoneName: 'shortOffset'
+    }).formatToParts(now);
+    const offset = parts.find(p => p.type === 'timeZoneName')?.value || '';
+    const display = tz.replace(/_/g, ' ');
+    return offset ? `${display} (${offset})` : display;
+  } catch {
+    return tz.replace(/_/g, ' ');
+  }
+}
+
+function populateTimezoneSelect(selectEl, selectedTz) {
+  if (!selectEl) return;
+  const active = isValidClientTimeZone(selectedTz) ? selectedTz : detectClientTimezone();
+  const zones = getSupportedTimezones([active]);
+  const now = new Date();
+  selectEl.textContent = '';
+  for (const tz of zones) {
+    const opt = document.createElement('option');
+    opt.value = tz;
+    opt.textContent = formatTimezoneOptionLabel(tz, now);
+    if (tz === active) opt.selected = true;
+    selectEl.appendChild(opt);
+  }
+  selectEl.value = active;
+}
+
+function formatDateTimeInTz(isoUtc, timeZone, options = {}) {
+  const dt = new Date(isoUtc);
+  const safeTz = isValidClientTimeZone(timeZone) ? timeZone : detectClientTimezone();
+  return dt.toLocaleString('en-US', {
+    timeZone: safeTz,
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    ...options
+  });
+}
+
+function applyCalendarLinkActions({
+  groupEl,
+  gcalEl,
+  gcalSepEl,
+  outlookEl,
+  outlookSepEl,
+  icsEl,
+  icsSepEl,
+  outerSepEl,
+  calendarLinks,
+  showIcs = true
+}) {
+  const hasGoogle = Boolean(calendarLinks?.googleUrl);
+  const hasOutlook = Boolean(calendarLinks?.outlookUrl);
+  if (gcalEl) {
+    gcalEl.hidden = !hasGoogle;
+    if (hasGoogle) gcalEl.href = calendarLinks.googleUrl;
+  }
+  if (gcalSepEl) gcalSepEl.hidden = !(hasGoogle && (hasOutlook || showIcs));
+  if (outlookEl) {
+    outlookEl.hidden = !hasOutlook;
+    if (hasOutlook) outlookEl.href = calendarLinks.outlookUrl;
+  }
+  if (outlookSepEl) outlookSepEl.hidden = !(hasOutlook && showIcs);
+  if (icsEl) icsEl.hidden = !showIcs;
+  if (icsSepEl) icsSepEl.hidden = !((hasGoogle || hasOutlook) && showIcs);
+  const anyVisible = hasGoogle || hasOutlook || showIcs;
+  if (groupEl) groupEl.hidden = !anyVisible;
+  if (outerSepEl) outerSepEl.hidden = !anyVisible;
+}
+
 function getCalendarMonthStr(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
 }
@@ -172,8 +332,8 @@ function formatCalendarMonthLabel(date) {
 function formatShortYmdLabel(ymd) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || ''));
   if (!m) return String(ymd || '');
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0));
+  return d.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
 }
 
 function getDefaultMaxBookableMonth(horizonDays = 60, now = new Date()) {
@@ -209,6 +369,8 @@ function createAvailabilityCalendarController({
   recoveryEl,
   statusEl,
   tzCaptionEl,
+  tzSelectEl,
+  initialTimezone = null,
   dateDatasetKey = 'calYmd',
   dateAttrName = 'data-cal-ymd',
   slotDatasetKey = 'slotUtc',
@@ -219,12 +381,16 @@ function createAvailabilityCalendarController({
   loadingStatusText = 'Checking openings...',
   getRequestParams,
   onSelectionChange,
+  onTimezoneChange,
   onSwitchMode,
   onOpenWaitlist,
   onDrop
 }) {
-  const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
-  if (tzCaptionEl) tzCaptionEl.textContent = `Times shown in ${clientTz}`;
+  let activeTz = isValidClientTimeZone(initialTimezone) ? initialTimezone : detectClientTimezone();
+  if (tzCaptionEl) tzCaptionEl.textContent = `Times shown in ${activeTz}`;
+  if (tzSelectEl) {
+    populateTimezoneSelect(tzSelectEl, activeTz);
+  }
 
   let state = 'idle';
   let monthDate = new Date();
@@ -438,8 +604,9 @@ function createAvailabilityCalendarController({
     }
 
     const [y, m, d] = selectedDateYmd.split('-').map(Number);
-    const dateObj = new Date(y, m - 1, d);
+    const dateObj = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
     slotHeadingEl.textContent = dateObj.toLocaleDateString('en-US', {
+      timeZone: 'UTC',
       weekday: 'long',
       month: 'short',
       day: 'numeric'
@@ -450,6 +617,7 @@ function createAvailabilityCalendarController({
     slotListEl.innerHTML = slots
       .map((s, idx) => {
         const label = new Date(s.startUtc).toLocaleTimeString('en-US', {
+          timeZone: activeTz,
           hour: 'numeric',
           minute: '2-digit'
         });
@@ -625,7 +793,7 @@ function createAvailabilityCalendarController({
     const monthLabel = formatCalendarMonthLabel(monthDate);
     if (monthLabelEl) monthLabelEl.textContent = monthLabel;
 
-    const cacheKey = `${reqParams.session}|${reqParams.mode}|${monthStr}`;
+    const cacheKey = `${reqParams.session}|${reqParams.mode}|${monthStr}|${activeTz}`;
     if (useCache && !forceRefresh) {
       const cached = availabilityCache.get(cacheKey);
       if (cached && Date.now() - cached.at < AVAILABILITY_CACHE_TTL_MS) {
@@ -650,7 +818,7 @@ function createAvailabilityCalendarController({
 
     try {
       const res = await fetch(
-        `/api/availability?session=${encodeURIComponent(reqParams.session)}&mode=${encodeURIComponent(reqParams.mode)}&month=${encodeURIComponent(monthStr)}`,
+        `/api/availability?session=${encodeURIComponent(reqParams.session)}&mode=${encodeURIComponent(reqParams.mode)}&month=${encodeURIComponent(monthStr)}&tz=${encodeURIComponent(activeTz)}`,
         {
           headers: reqParams.headers || undefined,
           signal: abortCtrl.signal
@@ -730,6 +898,39 @@ function createAvailabilityCalendarController({
     daysGridEl?.removeAttribute('aria-busy');
   }
 
+  function setTimezone(nextTz, { reload = false } = {}) {
+    if (!isValidClientTimeZone(nextTz)) return;
+    activeTz = nextTz;
+    if (tzCaptionEl) tzCaptionEl.textContent = `Times shown in ${activeTz}`;
+    if (tzSelectEl) {
+      if (![...tzSelectEl.options].some(opt => opt.value === activeTz)) {
+        populateTimezoneSelect(tzSelectEl, activeTz);
+      } else {
+        tzSelectEl.value = activeTz;
+      }
+    }
+    onTimezoneChange?.(activeTz);
+    if (reload) {
+      selectedDateYmd = null;
+      selectedSlotUtc = null;
+      emitSelection();
+      loadMonth();
+    }
+  }
+
+  tzSelectEl?.addEventListener('change', () => {
+    const chosen = tzSelectEl.value;
+    if (!isValidClientTimeZone(chosen)) return;
+    activeTz = chosen;
+    if (tzCaptionEl) tzCaptionEl.textContent = `Times shown in ${activeTz}`;
+    selectedDateYmd = null;
+    selectedSlotUtc = null;
+    emitSelection();
+    onTimezoneChange?.(activeTz);
+    loadMonth();
+    onDrop?.(tzSelectEl, 0.28);
+  });
+
   prevBtn?.addEventListener('click', () => {
     goToPrevMonth();
     onDrop?.(prevBtn, 0.25);
@@ -749,11 +950,14 @@ function createAvailabilityCalendarController({
     jumpToDate,
     resetSelection,
     abort,
+    getTimezone: () => activeTz,
+    setTimezone,
     getState: () => ({
       state,
       selectedDateYmd,
       selectedSlotUtc,
       maxBookableMonth,
+      timezone: activeTz,
       monthDate: new Date(monthDate.getTime())
     })
   };
@@ -2930,7 +3134,7 @@ function initBookingFlow(){
   const slotDateHeading = document.querySelector('#slot-date-heading');
   const slotListEl = document.querySelector('#slot-list');
   const slotRecoveryEl = document.querySelector('#slot-recovery');
-  const tzCaption = document.querySelector('#tz-caption');
+  const tzSelectEl = document.querySelector('#booking-tz-select');
   const step2Status = document.querySelector('#step2-status');
   const intakeRibbon = document.querySelector('#intake-selection-ribbon');
   const paymentRibbon = document.querySelector('#payment-selection-ribbon');
@@ -2987,6 +3191,11 @@ function initBookingFlow(){
   const checkoutWrap = document.querySelector('#payment-checkout-wrap');
   const confirmedWrap = document.querySelector('#booking-confirmed-wrap');
   const receiptGrid = document.querySelector('#confirmed-receipt-grid');
+  const confirmedCalGroup = document.querySelector('#confirmed-calendar-actions');
+  const confirmedCalSep = document.querySelector('#confirmed-cal-sep');
+  const confirmedGcalLink = document.querySelector('#confirmed-gcal-link');
+  const confirmedGcalSep = document.querySelector('#confirmed-gcal-sep');
+  const confirmedOutlookLink = document.querySelector('#confirmed-outlook-link');
   const icsLink = document.querySelector('#confirmed-ics-link');
   const icsSep = document.querySelector('#confirmed-ics-sep');
   const manageLinkEl = document.querySelector('#confirmed-manage-link');
@@ -3086,8 +3295,7 @@ function initBookingFlow(){
     syncPayMethodView(false);
   }
 
-  const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
-  if(tzCaption) tzCaption.textContent = `Times shown in ${clientTz}`;
+  let selectedTimezone = detectClientTimezone();
 
   function syncIntentionPrompt(){
     const needsCompressHint = selectedSession === 'immersion' || selectedMode === 'in_person';
@@ -3341,8 +3549,18 @@ function initBookingFlow(){
     const m = MODE_META[selectedMode] || MODE_META.online;
     if(!selectedSlotUtc) return `${s.title} · ${m.label} · ${s.price}`;
     const dt = new Date(selectedSlotUtc);
-    const dateFmt = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-    const timeFmt = dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    const dateFmt = dt.toLocaleDateString('en-US', {
+      timeZone: selectedTimezone,
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric'
+    });
+    const timeFmt = dt.toLocaleTimeString('en-US', {
+      timeZone: selectedTimezone,
+      hour: 'numeric',
+      minute: '2-digit',
+      timeZoneName: 'short'
+    });
     return `${s.title} (${m.label}) · ${dateFmt} at ${timeFmt} · ${s.price}`;
   }
 
@@ -3444,7 +3662,8 @@ function initBookingFlow(){
     slotListEl,
     recoveryEl: slotRecoveryEl,
     statusEl: step2Status,
-    tzCaptionEl: tzCaption,
+    tzSelectEl,
+    initialTimezone: selectedTimezone,
     dateDatasetKey: 'calYmd',
     dateAttrName: 'data-cal-ymd',
     slotDatasetKey: 'slotUtc',
@@ -3461,6 +3680,11 @@ function initBookingFlow(){
       selectedDateYmd = dateYmd;
       selectedSlotUtc = slotUtc;
       syncBookingStepState();
+    },
+    onTimezoneChange: tz => {
+      selectedTimezone = tz;
+      if (intakeRibbon && selectedSlotUtc) intakeRibbon.textContent = formatRibbonText();
+      if (paymentRibbon && selectedSlotUtc) paymentRibbon.textContent = formatRibbonText();
     },
     onSwitchMode: (nextMode, targetYmd) => {
       if(!MODE_META[nextMode]) return;
@@ -3779,7 +4003,7 @@ function initBookingFlow(){
           clientPhone,
           intakeIntention,
           intakeCareNotes,
-          clientTimezone: clientTz,
+          clientTimezone: selectedTimezone,
           agreedPolicy
         })
       });
@@ -3871,8 +4095,18 @@ function initBookingFlow(){
       }
     }
 
-    if(icsLink) icsLink.hidden = rotated || !confirmedManageToken;
-    if(icsSep) icsSep.hidden = rotated || !confirmedManageToken;
+    const canShowIcs = !rotated && Boolean(confirmedManageToken);
+    applyCalendarLinkActions({
+      groupEl: confirmedCalGroup,
+      gcalEl: confirmedGcalLink,
+      gcalSepEl: confirmedGcalSep,
+      outlookEl: confirmedOutlookLink,
+      icsEl: icsLink,
+      icsSepEl: icsSep,
+      outerSepEl: confirmedCalSep,
+      calendarLinks: b.calendarLinks || null,
+      showIcs: canShowIcs
+    });
     if(manageLinkEl){
       if(rotated || !confirmedManageToken){
         manageLinkEl.hidden = true;
@@ -3885,13 +4119,14 @@ function initBookingFlow(){
       if(confirmedManageToken) localStorage.setItem('meniscus.manage_token', confirmedManageToken);
     } catch {}
     if(receiptGrid){
-      const dt = new Date(b.startUtc);
+      const displayTz = b.clientTimezone || selectedTimezone;
+      const formattedTime = formatDateTimeInTz(b.startUtc, displayTz, { timeZoneName: 'short' });
       const settingLine = b.setting?.locationLine || b.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.';
       receiptGrid.innerHTML = `
-        <div class="receipt-cell"><span class="receipt-label">Reference</span><span class="receipt-val">${b.referenceCode}</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${b.sessionTitle} (${b.priceFormatted})</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Time</span><span class="receipt-val">${dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Setting &amp; Next Step</span><span class="receipt-val">${settingLine}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Reference</span><span class="receipt-val">${escapeHtmlText(b.referenceCode)}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escapeHtmlText(b.sessionTitle)} (${escapeHtmlText(b.priceFormatted)})</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Time (${escapeHtmlText(displayTz)})</span><span class="receipt-val">${escapeHtmlText(formattedTime)}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Setting &amp; Next Step</span><span class="receipt-val">${escapeHtmlText(settingLine)}</span></div>
       `;
     }
     renderSessionPrepCard(confirmedPrepCard, b.sessionId || selectedSession, b.prep || null);
@@ -4595,6 +4830,11 @@ function initMatrixUiWrapper(){
   const manageLoadingMsg = document.querySelector('#manage-loading-msg');
   const manageDetailsWrap = document.querySelector('#manage-details-wrap');
   const manageSummaryGrid = document.querySelector('#manage-summary-grid');
+  const manageCalGroup = document.querySelector('#manage-calendar-actions');
+  const manageGcalLink = document.querySelector('#manage-gcal-link');
+  const manageGcalSep = document.querySelector('#manage-gcal-sep');
+  const manageOutlookLink = document.querySelector('#manage-outlook-link');
+  const manageOutlookSep = document.querySelector('#manage-outlook-sep');
   const manageIcsLink = document.querySelector('#manage-ics-link');
   const manageOpenReschedBtn = document.querySelector('#manage-open-resched-btn');
   const manageReschedSep = document.querySelector('#manage-resched-sep');
@@ -4624,13 +4864,30 @@ function initMatrixUiWrapper(){
     if(manageOpenReschedBtn) manageOpenReschedBtn.hidden = !booking.canReschedule;
     if(manageReschedSep) manageReschedSep.hidden = !booking.canReschedule;
 
+    const isCancelled = booking.status === 'cancelled';
+    applyCalendarLinkActions({
+      groupEl: manageCalGroup,
+      gcalEl: manageGcalLink,
+      gcalSepEl: manageGcalSep,
+      outlookEl: manageOutlookLink,
+      outlookSepEl: manageOutlookSep,
+      icsEl: manageIcsLink,
+      calendarLinks: isCancelled ? null : (booking.calendarLinks || null),
+      showIcs: !isCancelled
+    });
+
+    if (booking.clientTimezone) {
+      reschedCalendar.setTimezone(booking.clientTimezone);
+    }
+
     if(manageSummaryGrid){
-      const dt = new Date(booking.startUtc);
+      const displayTz = booking.clientTimezone || reschedCalendar.getTimezone();
+      const formattedTime = formatDateTimeInTz(booking.startUtc, displayTz, { timeZoneName: 'short' });
       const settingLine = booking.setting?.locationLine || booking.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.';
       manageSummaryGrid.innerHTML = `
         <div class="receipt-cell"><span class="receipt-label">Client &amp; Reference</span><span class="receipt-val">${escHtml(booking.clientName)} · ${escHtml(booking.referenceCode)}</span></div>
         <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escHtml(booking.sessionTitle)} (${escHtml(booking.priceFormatted)})</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Scheduled Time</span><span class="receipt-val">${escHtml(dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Scheduled Time (${escHtml(displayTz)})</span><span class="receipt-val">${escHtml(formattedTime)}</span></div>
         <div class="receipt-cell"><span class="receipt-label">Setting &amp; Coordinates</span><span class="receipt-val">${escHtml(settingLine)}</span></div>
       `;
     }
@@ -4818,7 +5075,7 @@ function initMatrixUiWrapper(){
   const manageSlotHeading = document.querySelector('#manage-slot-heading');
   const manageSlotList = document.querySelector('#manage-slot-list');
   const manageSlotRecovery = document.querySelector('#manage-slot-recovery');
-  const manageTzCaption = document.querySelector('#manage-tz-caption');
+  const manageTzSelect = document.querySelector('#manage-tz-select');
   const manageConfirmReschedBtn = document.querySelector('#manage-confirm-resched-btn');
 
   const reschedCalendar = createAvailabilityCalendarController({
@@ -4831,7 +5088,7 @@ function initMatrixUiWrapper(){
     slotListEl: manageSlotList,
     recoveryEl: manageSlotRecovery,
     statusEl: manageStatus,
-    tzCaptionEl: manageTzCaption,
+    tzSelectEl: manageTzSelect,
     dateDatasetKey: 'reschedYmd',
     dateAttrName: 'data-resched-ymd',
     slotDatasetKey: 'reschedUtc',
@@ -4884,7 +5141,8 @@ function initMatrixUiWrapper(){
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           token: activeManageToken,
-          newStartUtc: reschedSelectedUtc
+          newStartUtc: reschedSelectedUtc,
+          clientTimezone: reschedCalendar.getTimezone()
         })
       });
       const data = await res.json();

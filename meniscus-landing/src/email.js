@@ -1,5 +1,6 @@
 import { PRACTICE_CONFIG, getSessionPrep } from '../practice.config.js';
 import { buildBookingIcs, utf8ToBase64 } from './ics.js';
+import { buildCalendarLinks } from './calendar-links.js';
 import { formatReadableDateTime } from './time.js';
 import { signPractitionerActionToken } from './crypto.js';
 
@@ -54,7 +55,7 @@ export function resolvePrivateSettingDetails(env, mode) {
   };
 }
 
-export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawManageToken = null, method = 'REQUEST' }) {
+function buildBookingCalendarDetails({ booking, env, siteOrigin, rawManageToken = null, method = 'REQUEST' }) {
   const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
   const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
   const isConfirmed = booking?.status === 'confirmed';
@@ -82,22 +83,75 @@ export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawMana
     descriptionLines.push('', `Reschedule (24h+ notice): ${manageLink}`);
   }
 
+  const title = `${booking.session_title} · ${organizerName}`;
+  const descriptionText = descriptionLines.join('\n');
+
+  return {
+    organizerEmail,
+    organizerName,
+    setting,
+    manageLink,
+    title,
+    locationText: setting.locationLine,
+    descriptionText
+  };
+}
+
+export function buildBookingCalendarLinks({ booking, env, siteOrigin, rawManageToken = null }) {
+  if (!booking || booking.status === 'cancelled') return null;
+  const details = buildBookingCalendarDetails({
+    booking,
+    env,
+    siteOrigin,
+    rawManageToken,
+    method: 'REQUEST'
+  });
+  return buildCalendarLinks({
+    title: details.title,
+    startUtc: booking.start_utc,
+    endUtc: booking.end_utc,
+    description: details.descriptionText,
+    location: details.locationText
+  });
+}
+
+export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawManageToken = null, method = 'REQUEST' }) {
+  const details = buildBookingCalendarDetails({
+    booking,
+    env,
+    siteOrigin,
+    rawManageToken,
+    method
+  });
+
   const icsContent = buildBookingIcs({
     booking,
     method,
-    organizerName,
-    organizerEmail,
-    locationText: setting.locationLine,
-    descriptionText: descriptionLines.join('\n')
+    organizerName: details.organizerName,
+    organizerEmail: details.organizerEmail,
+    locationText: details.locationText,
+    descriptionText: details.descriptionText
   });
+
+  const calendarLinks =
+    method === 'CANCEL' || booking?.status === 'cancelled'
+      ? null
+      : buildCalendarLinks({
+          title: details.title,
+          startUtc: booking.start_utc,
+          endUtc: booking.end_utc,
+          description: details.descriptionText,
+          location: details.locationText
+        });
 
   return {
     icsContent,
     icsBase64: utf8ToBase64(icsContent),
-    setting,
-    manageLink,
-    organizerEmail,
-    organizerName
+    calendarLinks,
+    setting: details.setting,
+    manageLink: details.manageLink,
+    organizerEmail: details.organizerEmail,
+    organizerName: details.organizerName
   };
 }
 
@@ -221,6 +275,17 @@ export async function sendBookingNotifications({
       ? `\n${prep.title}\n${prep.body}\n${(prep.checklist || []).map(item => `- ${item}`).join('\n')}`
       : '';
 
+  const calendarLinksText =
+    eventKind !== 'cancelled' && artifact.calendarLinks
+      ? [
+          '',
+          'Add to calendar:',
+          `Google Calendar: ${artifact.calendarLinks.googleUrl}`,
+          `Outlook Web: ${artifact.calendarLinks.outlookUrl}`,
+          'Apple Calendar (.ics): open the attached calendar invite file.'
+        ].join('\n')
+      : '';
+
   const clientSubject = sanitizeHeaderText(`${actionHeading} · ${booking.session_title} (${booking.reference_code})`);
   const clientTextLines = [
     `${PRACTICE_CONFIG.practiceName} · ${actionHeading}`,
@@ -237,12 +302,31 @@ export async function sendBookingNotifications({
       ? (cleanDeclineReason ? `Note from practitioner: ${cleanDeclineReason}\n\nThis session has been cancelled and removed from the schedule.` : 'This session has been cancelled and removed from the schedule.')
       : artifact.setting.arrivalNote,
     prepChecklistText,
+    calendarLinksText,
     rawManageToken && eventKind !== 'cancelled'
       ? `\nNeed to adjust your time (24h+ notice)?\n${artifact.manageLink}`
       : '',
     '',
-    'A calendar file (.ics) is attached to add or update this time in your calendar.'
+    eventKind === 'cancelled'
+      ? 'A cancellation calendar file (.ics) is attached to remove this time from your calendar.'
+      : 'An Apple Calendar / universal calendar file (.ics) is attached to add or update this time in your calendar.'
   ].filter(Boolean);
+
+  const calendarLinksHtmlBlock =
+    eventKind !== 'cancelled' && artifact.calendarLinks
+      ? `<div style="border-top: 1px solid #d9e1e8; margin: 16px 0; padding-top: 14px;">
+          <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: #546370; margin: 0 0 8px 0;">
+            Add to calendar
+          </p>
+          <p style="margin: 0 0 6px 0; font-size: 13px;">
+            <a href="${escapeHtml(artifact.calendarLinks.googleUrl)}" style="display: inline-block; padding: 6px 12px; border: 1px solid #216e9c; color: #216e9c; text-decoration: none; border-radius: 3px; margin-right: 8px; margin-bottom: 6px;">Google Calendar</a>
+            <a href="${escapeHtml(artifact.calendarLinks.outlookUrl)}" style="display: inline-block; padding: 6px 12px; border: 1px solid #216e9c; color: #216e9c; text-decoration: none; border-radius: 3px; margin-bottom: 6px;">Outlook Web</a>
+          </p>
+          <p style="font-size: 12px; color: #546370; margin: 0;">
+            Apple Calendar (.ics): open the attached <strong>${escapeHtml(icsFilename)}</strong> file.
+          </p>
+        </div>`
+      : '';
 
   const prepHtmlBlock =
     eventKind !== 'cancelled'
@@ -304,6 +388,7 @@ export async function sendBookingNotifications({
         ${escapeHtml(eventKind === 'cancelled' ? 'This session has been cancelled.' : artifact.setting.arrivalNote)}
       </p>
       ${prepHtmlBlock}
+      ${calendarLinksHtmlBlock}
       ${
         rawManageToken && eventKind !== 'cancelled'
           ? `<p style="font-size: 13px; color: #2f3e4b; margin: 0 0 16px 0;">
@@ -313,7 +398,7 @@ export async function sendBookingNotifications({
           : ''
       }
       <p style="font-size: 12px; color: #546370; margin: 20px 0 0 0;">
-        An updated calendar invite (.ics) is attached to this note.
+        ${eventKind === 'cancelled' ? 'A cancellation calendar invite (.ics) is attached to this note.' : 'An Apple Calendar / universal invite (.ics) is also attached to this note.'}
       </p>
     </div>
   `.trim();
