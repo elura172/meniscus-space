@@ -12,7 +12,7 @@
     "build": "cf build",
     "deploy": "npm run build && cf deploy --prebuilt --mode production",
     "deploy:prebuilt": "cf deploy --prebuilt --mode production",
-    "deploy:secrets": "npm run build && cf deploy --prebuilt --mode production --secrets-file .dev.vars",
+    "migrate:d1": "node scripts/migrate-d1.mjs",
     "matrix:bootstrap": "node scripts/matrix-bootstrap.mjs",
     "check": "node ../scripts/check-syntax.mjs",
     "test": "node --test tests/*.test.mjs"

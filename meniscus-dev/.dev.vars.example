@@ -1,5 +1,6 @@
-# Copy to .dev.vars for local overrides (never committed) or upload with:
-# npm run deploy:secrets
+# Copy to .dev.vars for local development overrides only (never committed).
+# Production secrets are managed in the GitHub Actions `production` environment
+# and uploaded automatically by `.github/workflows/deploy.yml`.
 
 # Email delivery (Cloudflare Email Sending binding is used automatically in production)
 # EMAIL_PROVIDER: auto | cloudflare | resend

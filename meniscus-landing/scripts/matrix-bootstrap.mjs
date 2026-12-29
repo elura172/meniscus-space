@@ -5,7 +5,7 @@
  * Usage:
  *   1. Paste MATRIX_ACCESS_TOKEN (or pass --token syt_... or --user @you:matrix.org --password ...)
  *   2. Run: npm run matrix:bootstrap
- *   3. Then push secrets to Cloudflare: npm run deploy:secrets
+ *   3. Sync the generated values into the GitHub Actions `production` environment secrets
  *
  * What it does:
  *   - Verifies your Matrix credentials via /_matrix/client/v3/account/whoami
@@ -245,8 +245,8 @@ async function main() {
     console.log(`  MATRIX_PRACTITIONER_USER_ID=${practitionerId}`);
     console.log(`  MATRIX_CONTROL_ROOM_ID=${controlRoomId}`);
     console.log(`  MATRIX_SANCTUARY_ROOM_ID=${sanctuaryRoomId}`);
-    console.log('\nNext step to push these secrets live to meniscus.space:');
-    console.log('  npm run deploy:secrets');
+    console.log('\nNext step to sync these secrets to air.meniscus.space:');
+    console.log('  Update the matching secrets in the GitHub Actions `production` environment and push/dispatch deploy.yml.');
     console.log('──────────────────────────────────────────────────────────\n');
   } finally {
     rl.close();

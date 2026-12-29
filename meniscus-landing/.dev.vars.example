@@ -1,5 +1,6 @@
-# Copy to .dev.vars for local secrets (never committed) or upload with:
-# cf deploy --secrets-file .dev.vars
+# Copy to .dev.vars for local development only (never committed).
+# Production secrets are managed in the GitHub Actions `production` environment
+# and uploaded automatically by `.github/workflows/deploy.yml`.
 
 # Stripe (leave blank locally to run in automatic Meniscus sandbox mode)
 STRIPE_PUBLISHABLE_KEY=
