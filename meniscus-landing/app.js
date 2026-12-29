@@ -3879,6 +3879,9 @@ function initBookingFlow(){
       } else {
         manageLinkEl.hidden = false;
         manageLinkEl.href = `#manage?token=${encodeURIComponent(confirmedManageToken)}`;
+        manageLinkEl.textContent = b.status === 'confirmed'
+          ? 'View or reschedule reservation →'
+          : 'View or withdraw request →';
       }
     }
     try {
@@ -4595,9 +4598,20 @@ function initMatrixUiWrapper(){
   const manageLoadingMsg = document.querySelector('#manage-loading-msg');
   const manageDetailsWrap = document.querySelector('#manage-details-wrap');
   const manageSummaryGrid = document.querySelector('#manage-summary-grid');
+  const manageStatusBanner = document.querySelector('#manage-status-banner');
+  const manageStatusKicker = document.querySelector('#manage-status-kicker');
+  const manageStatusCopy = document.querySelector('#manage-status-copy');
   const manageIcsLink = document.querySelector('#manage-ics-link');
   const manageOpenReschedBtn = document.querySelector('#manage-open-resched-btn');
   const manageReschedSep = document.querySelector('#manage-resched-sep');
+  const manageOpenCancelBtn = document.querySelector('#manage-open-cancel-btn');
+  const manageCancelSep = document.querySelector('#manage-cancel-sep');
+  const manageReschedNote = document.querySelector('#manage-resched-note');
+  const manageCancelBench = document.querySelector('#manage-cancel-bench');
+  const manageCancelKicker = document.querySelector('#manage-cancel-kicker');
+  const manageCancelCopy = document.querySelector('#manage-cancel-copy');
+  const manageConfirmCancelBtn = document.querySelector('#manage-confirm-cancel-btn');
+  const manageKeepBookingBtn = document.querySelector('#manage-keep-booking-btn');
   const manageReschedBench = document.querySelector('#manage-reschedule-bench');
   const manageStatus = document.querySelector('#manage-status');
   const manageRxSection = document.querySelector('#manage-rx-section');
@@ -4617,16 +4631,104 @@ function initMatrixUiWrapper(){
   function applyManagePortalData(booking, matrixState){
     activeManagedBooking = booking;
     activeManageMatrixState = matrixState;
+    const status = booking.status || 'confirmed';
+    const windowHours = Number(booking.rescheduleWindowHours || 24);
+    const dt = new Date(booking.startUtc);
+    const shortDate = Number.isNaN(dt.getTime())
+      ? 'scheduled'
+      : dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+
     if(manageLoadingMsg) manageLoadingMsg.hidden = true;
     if(manageDetailsWrap) manageDetailsWrap.hidden = false;
     if(manageRowDomain) manageRowDomain.textContent = `${booking.sessionTitle} (${booking.mode === 'online' ? 'Online' : 'In-Person'})`;
     if(manageRowRef) manageRowRef.textContent = booking.referenceCode;
+
+    if(manageStatusBanner){
+      manageStatusBanner.dataset.status = status;
+      if(status === 'confirmed'){
+        if(manageStatusKicker) manageStatusKicker.textContent = 'Status · Confirmed';
+        if(manageStatusCopy){
+          manageStatusCopy.textContent = booking.canReschedule
+            ? `Your session is confirmed. You can reschedule or cancel online up to ${windowHours} hours before start.`
+            : `Your session is confirmed. Online changes are closed within ${windowHours} hours of start.`;
+        }
+      } else if(status === 'pending_approval'){
+        if(manageStatusKicker) manageStatusKicker.textContent = 'Status · Pending Approval';
+        if(manageStatusCopy){
+          manageStatusCopy.textContent = 'Your requested time is held pending personal confirmation from hello@meniscus.space. You can withdraw this request at any time.';
+        }
+      } else if(status === 'cancelled'){
+        if(manageStatusKicker) manageStatusKicker.textContent = 'Status · Cancelled';
+        if(manageStatusCopy){
+          manageStatusCopy.textContent = 'This reservation has been cancelled and removed from the schedule.';
+        }
+      }
+    }
+
+    if(manageIcsLink){
+      manageIcsLink.textContent = status === 'cancelled'
+        ? 'Download calendar cancellation'
+        : status === 'pending_approval'
+          ? 'Download tentative invite'
+          : 'Download calendar invite';
+    }
+
     if(manageOpenReschedBtn) manageOpenReschedBtn.hidden = !booking.canReschedule;
     if(manageReschedSep) manageReschedSep.hidden = !booking.canReschedule;
+    if(manageReschedBench) manageReschedBench.hidden = true;
+
+    const canCancel = Boolean(booking.canCancel);
+    const isWithdraw = status === 'pending_approval';
+    if(manageOpenCancelBtn){
+      manageOpenCancelBtn.hidden = !canCancel;
+      manageOpenCancelBtn.textContent = isWithdraw ? 'Withdraw request' : 'Cancel reservation';
+      manageOpenCancelBtn.setAttribute('aria-expanded', 'false');
+    }
+    if(manageCancelSep) manageCancelSep.hidden = !canCancel;
+    if(manageCancelBench) manageCancelBench.hidden = true;
+
+    if(manageCancelKicker){
+      manageCancelKicker.textContent = isWithdraw ? 'Withdraw request' : 'Cancel reservation';
+    }
+    if(manageCancelCopy){
+      manageCancelCopy.innerHTML = isWithdraw
+        ? `Withdrawing releases your ${escHtml(shortDate)} time slot immediately and sends a cancellation email. If you already sent payment, follow up via <a href="mailto:hello@meniscus.space">hello@meniscus.space</a>.`
+        : `Cancelling releases your ${escHtml(shortDate)} time slot immediately and sends a calendar cancellation email. Paid card bookings receive refund follow-up via <a href="mailto:hello@meniscus.space">hello@meniscus.space</a>.`;
+    }
+    if(manageConfirmCancelBtn){
+      manageConfirmCancelBtn.disabled = false;
+      manageConfirmCancelBtn.textContent = isWithdraw ? 'Confirm withdrawal' : 'Confirm cancellation';
+    }
+    if(manageKeepBookingBtn){
+      manageKeepBookingBtn.textContent = isWithdraw ? 'Keep request' : 'Keep reservation';
+    }
+
+    if(manageReschedNote){
+      if(booking.canReschedule){
+        manageReschedNote.hidden = true;
+        manageReschedNote.innerHTML = '';
+      } else {
+        const reason = booking.rescheduleUnavailableReason || (status === 'cancelled' ? 'cancelled' : status === 'pending_approval' ? 'pending_approval' : 'within_cutoff');
+        manageReschedNote.hidden = false;
+        if(reason === 'pending_approval'){
+          manageReschedNote.textContent = 'Rescheduling unlocks once your request is confirmed by hello@meniscus.space.';
+        } else if(reason === 'within_cutoff'){
+          manageReschedNote.innerHTML = `Self-serve rescheduling and cancellation close ${windowHours} hours before start. For short-notice changes, email <a href="mailto:hello@meniscus.space">hello@meniscus.space</a>.`;
+        } else if(reason === 'cancelled'){
+          manageReschedNote.textContent = 'Rescheduling is unavailable for cancelled reservations.';
+        } else {
+          manageReschedNote.hidden = true;
+          manageReschedNote.innerHTML = '';
+        }
+      }
+    }
 
     if(manageSummaryGrid){
-      const dt = new Date(booking.startUtc);
-      const settingLine = booking.setting?.locationLine || booking.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.';
+      const settingLine = status === 'cancelled'
+        ? 'Session cancelled — no longer active.'
+        : status === 'pending_approval'
+          ? 'Shared personally via hello@meniscus.space once your request is confirmed.'
+          : (booking.setting?.locationLine || booking.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.');
       manageSummaryGrid.innerHTML = `
         <div class="receipt-cell"><span class="receipt-label">Client &amp; Reference</span><span class="receipt-val">${escHtml(booking.clientName)} · ${escHtml(booking.referenceCode)}</span></div>
         <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escHtml(booking.sessionTitle)} (${escHtml(booking.priceFormatted)})</span></div>
@@ -4634,7 +4736,15 @@ function initMatrixUiWrapper(){
         <div class="receipt-cell"><span class="receipt-label">Setting &amp; Coordinates</span><span class="receipt-val">${escHtml(settingLine)}</span></div>
       `;
     }
-    renderSessionPrepCard(document.querySelector('#manage-prep-card'), booking.sessionId, booking.prep || null);
+    const managePrepCard = document.querySelector('#manage-prep-card');
+    if(status === 'cancelled'){
+      if(managePrepCard){
+        managePrepCard.hidden = true;
+        managePrepCard.innerHTML = '';
+      }
+    } else {
+      renderSessionPrepCard(managePrepCard, booking.sessionId, booking.prep || null);
+    }
 
     const manageMatrixWrapper = document.querySelector('#manage-matrix-wrapper');
     const managePrintBtn = document.querySelector('#manage-print-rx-btn');
@@ -4674,6 +4784,10 @@ function initMatrixUiWrapper(){
     if(manageLoadingMsg){
       manageLoadingMsg.hidden = false;
       manageLoadingMsg.textContent = 'Opening reservation details...';
+    }
+    if(manageStatus){
+      manageStatus.textContent = '';
+      manageStatus.classList.remove('is-error');
     }
     try {
       const res = await fetch('/api/bookings/manage', {
@@ -4855,6 +4969,10 @@ function initMatrixUiWrapper(){
 
   manageOpenReschedBtn?.addEventListener('click', () => {
     if(!manageReschedBench) return;
+    if(manageCancelBench){
+      manageCancelBench.hidden = true;
+      manageOpenCancelBtn?.setAttribute('aria-expanded', 'false');
+    }
     manageReschedBench.hidden = !manageReschedBench.hidden;
     if(!manageReschedBench.hidden){
       reschedCalendar.resetSelection({ resetMonth: true });
@@ -4862,6 +4980,63 @@ function initMatrixUiWrapper(){
     } else {
       reschedCalendar.abort();
       reschedCalendar.resetSelection();
+    }
+  });
+
+  manageOpenCancelBtn?.addEventListener('click', () => {
+    if(!manageCancelBench) return;
+    if(manageReschedBench && !manageReschedBench.hidden){
+      reschedCalendar.abort();
+      reschedCalendar.resetSelection();
+      manageReschedBench.hidden = true;
+    }
+    const willOpen = manageCancelBench.hidden;
+    manageCancelBench.hidden = !willOpen;
+    manageOpenCancelBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  });
+
+  manageKeepBookingBtn?.addEventListener('click', () => {
+    if(manageCancelBench) manageCancelBench.hidden = true;
+    manageOpenCancelBtn?.setAttribute('aria-expanded', 'false');
+  });
+
+  manageConfirmCancelBtn?.addEventListener('click', async () => {
+    if(!activeManageToken || !activeManagedBooking) return;
+    const wasPending = activeManagedBooking.status === 'pending_approval';
+    manageConfirmCancelBtn.disabled = true;
+    if(manageStatus){
+      manageStatus.classList.remove('is-error');
+      manageStatus.textContent = wasPending ? 'Withdrawing request...' : 'Cancelling reservation...';
+    }
+    try {
+      const res = await fetch('/api/bookings/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: activeManageToken })
+      });
+      const data = await res.json();
+      if(!res.ok){
+        if(manageStatus){
+          manageStatus.classList.add('is-error');
+          manageStatus.textContent = data.error || 'Could not cancel reservation.';
+        }
+        manageConfirmCancelBtn.disabled = false;
+        return;
+      }
+      clearAvailabilityCache();
+      if(manageCancelBench) manageCancelBench.hidden = true;
+      manageOpenCancelBtn?.setAttribute('aria-expanded', 'false');
+      applyManagePortalData(data.booking, activeManageMatrixState);
+      if(manageStatus){
+        manageStatus.classList.remove('is-error');
+        manageStatus.textContent = wasPending ? 'Request withdrawn.' : 'Reservation cancelled.';
+      }
+    } catch {
+      if(manageStatus){
+        manageStatus.classList.add('is-error');
+        manageStatus.textContent = 'Could not reach booking service.';
+      }
+      manageConfirmCancelBtn.disabled = false;
     }
   });
 
