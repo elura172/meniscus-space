@@ -26,6 +26,91 @@ function clearFieldError(fieldEl) {
   fieldEl.removeAttribute('aria-describedby');
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function isValidEmailAddress(value) {
+  return EMAIL_PATTERN.test(String(value || '').trim());
+}
+
+function createFormValidator({ fields = [], statusEl = null, fallbackStatusId = '' } = {}) {
+  const errorEls = new Map();
+  const registeredFields = [];
+
+  fields.forEach(({ el, errorEl }) => {
+    if (!el) return;
+    registeredFields.push(el);
+    if (errorEl) errorEls.set(el, errorEl);
+  });
+
+  function setError(el, msg) {
+    if (!el) return;
+    const errEl = errorEls.get(el);
+    setFieldError(el, errEl?.id || fallbackStatusId || undefined);
+    if (errEl) {
+      errEl.textContent = msg;
+      errEl.hidden = false;
+    }
+  }
+
+  function clearError(el) {
+    if (!el) return;
+    clearFieldError(el);
+    const errEl = errorEls.get(el);
+    if (errEl) {
+      errEl.textContent = '';
+      errEl.hidden = true;
+    }
+  }
+
+  function clearAll() {
+    registeredFields.forEach(clearError);
+  }
+
+  function clearStatus() {
+    if (!statusEl) return;
+    statusEl.textContent = '';
+    statusEl.classList.remove('is-error');
+  }
+
+  function bindClearOnInput({ extraFields = [], onInput } = {}) {
+    const all = [...new Set([...registeredFields, ...extraFields.filter(Boolean)])];
+    all.forEach(el => {
+      const evtName = el.type === 'checkbox' ? 'change' : 'input';
+      el.addEventListener(evtName, () => {
+        clearError(el);
+        clearStatus();
+        onInput?.(el);
+      });
+    });
+  }
+
+  function validate(rules) {
+    clearAll();
+    const invalid = [];
+    for (const rule of rules) {
+      if (!rule?.el) continue;
+      const msg = typeof rule.validate === 'function' ? rule.validate(rule.el) : rule.error;
+      if (msg) invalid.push({ el: rule.el, message: msg });
+    }
+    if (invalid.length > 0) {
+      invalid.forEach(({ el, message }) => setError(el, message));
+      clearStatus();
+      invalid[0].el?.focus();
+      return { valid: false, errors: invalid };
+    }
+    return { valid: true, errors: [] };
+  }
+
+  return {
+    setError,
+    clearError,
+    clearAll,
+    clearStatus,
+    bindClearOnInput,
+    validate
+  };
+}
+
 function syncRadioGroup(groupEl, activeEl) {
   if (!groupEl) return;
   const radios = [...groupEl.querySelectorAll('[role="radio"]')];
@@ -1950,14 +2035,25 @@ try {
   }
 } catch {}
 
-noteField?.addEventListener('input', () => {
-  syncNoteControls();
-  clearFieldError(noteField);
-  if(briefStatus && briefStatus.textContent){
-    briefStatus.textContent = '';
-    briefStatus.classList.remove('is-error');
+const briefEmailEl = document.querySelector('#brief-email');
+const briefEmailErrorEl = document.querySelector('#brief-email-error');
+const briefNoteErrorEl = document.querySelector('#brief-note-error');
+const briefValidator = createFormValidator({
+  fields: [
+    { el: briefEmailEl, errorEl: briefEmailErrorEl },
+    { el: noteField, errorEl: briefNoteErrorEl }
+  ],
+  statusEl: briefStatus,
+  fallbackStatusId: 'brief-status'
+});
+
+briefValidator.bindClearOnInput({
+  onInput: el => {
+    if(el === noteField){
+      syncNoteControls();
+      try { sessionStorage.setItem('meniscus.note', noteField.value); } catch {}
+    }
   }
-  try { sessionStorage.setItem('meniscus.note', noteField.value); } catch {}
 });
 
 noteField?.addEventListener('keydown', event => {
@@ -2320,13 +2416,10 @@ document.addEventListener('click', event => {
   if(clearBtn && noteField){
     event.preventDefault();
     noteField.value = '';
-    clearFieldError(noteField);
+    briefValidator.clearError(noteField);
     try { sessionStorage.removeItem('meniscus.note'); } catch {}
     syncNoteControls();
-    if(briefStatus){
-      briefStatus.textContent = '';
-      briefStatus.classList.remove('is-error');
-    }
+    briefValidator.clearStatus();
     noteField.focus();
     return;
   }
@@ -2340,20 +2433,28 @@ document.addEventListener('submit', async event => {
   const btn = form.querySelector('#release-note-btn');
   const nameEl = form.querySelector('#brief-name');
   const emailEl = form.querySelector('#brief-email');
+  const email = emailEl?.value.trim() || '';
   const note = noteField?.value.trim() || '';
 
-  clearFieldError(noteField);
-  dropFromElement(btn || form, 0.82);
-
-  if(!note || note.length < 3){
-    setFieldError(noteField, 'brief-status');
-    if(briefStatus){
-      briefStatus.classList.add('is-error');
-      briefStatus.textContent = 'Write at least 3 characters first.';
+  const validation = briefValidator.validate([
+    {
+      el: emailEl,
+      validate: () => (email && !isValidEmailAddress(email))
+        ? 'Please enter a valid reply email address, or leave this field blank.'
+        : null
+    },
+    {
+      el: noteField,
+      validate: () => (!note || note.length < 3)
+        ? 'Write at least 3 characters first.'
+        : null
     }
-    noteField?.focus();
+  ]);
+  if(!validation.valid){
     return;
   }
+
+  dropFromElement(btn || form, 0.82);
 
   if(btn) btn.disabled = true;
   if(briefStatus){
@@ -2366,7 +2467,7 @@ document.addEventListener('submit', async event => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: nameEl?.value.trim() || '',
-        email: emailEl?.value.trim() || '',
+        email,
         message: note
       })
     });
@@ -2379,7 +2480,7 @@ document.addEventListener('submit', async event => {
       return;
     }
     if(noteField) noteField.value = '';
-    clearFieldError(noteField);
+    briefValidator.clearAll();
     try {
       sessionStorage.removeItem('meniscus.note');
       if(data.inquiryToken) localStorage.setItem('meniscus.inquiry_token', data.inquiryToken);
@@ -2909,12 +3010,10 @@ function initBookingFlow(){
   let currentStep = 1;
   let selectedDateYmd = null;
   let selectedSlotUtc = null;
-  let activeHold = null;
-  let isBookingConfirmed = false;
   let confirmedManageToken = '';
   let confirmedRefCode = '';
-  let holdCountdownTimer = 0;
   let configPromise = null;
+  let isRedirectingToStripe = false;
 
   const rowSummary = document.querySelector('#booking-row-summary');
   const rowPriceFlow = document.querySelector('#booking-price-flow');
@@ -2954,14 +3053,22 @@ function initBookingFlow(){
   const intakeDraftBar = document.querySelector('#intake-draft-bar');
   const intakeDraftStatus = document.querySelector('#intake-draft-status');
   const intakeClearDraftBtn = document.querySelector('#intake-clear-draft-btn');
+  const intakeConflictBanner = document.querySelector('#intake-conflict-banner');
+  const intakeConflictMessage = document.querySelector('#intake-conflict-message');
+  const intakeConflictReselectBtn = document.querySelector('#intake-conflict-reselect-btn');
   const intakeStatus = document.querySelector('#intake-status');
-  const intakeErrorEls = new Map([
-    [intakeNameEl, document.querySelector('#intake-name-error')],
-    [intakeEmailEl, document.querySelector('#intake-email-error')],
-    [intakeIntentionEl, document.querySelector('#intake-intention-error')],
-    [intakePolicyEl, document.querySelector('#intake-policy-error')],
-    [intakeSignatureEl, document.querySelector('#intake-signature-error')]
-  ]);
+  const backToIntakeBtn = document.querySelector('#back-to-intake-btn');
+  const intakeValidator = createFormValidator({
+    fields: [
+      { el: intakeNameEl, errorEl: document.querySelector('#intake-name-error') },
+      { el: intakeEmailEl, errorEl: document.querySelector('#intake-email-error') },
+      { el: intakeIntentionEl, errorEl: document.querySelector('#intake-intention-error') },
+      { el: intakePolicyEl, errorEl: document.querySelector('#intake-policy-error') },
+      { el: intakeSignatureEl, errorEl: document.querySelector('#intake-signature-error') }
+    ],
+    statusEl: intakeStatus,
+    fallbackStatusId: 'intake-status'
+  });
   const openWaitlistBtn = document.querySelector('#open-waitlist-1to1-btn');
   const waitlistPanel = document.querySelector('#waitlist-1to1-panel');
   const waitlistCloseBtn = document.querySelector('#waitlist-1to1-close');
@@ -3036,7 +3143,25 @@ function initBookingFlow(){
     });
   }
 
+  function unmountStripeElement(){
+    if(stripePaymentElement){
+      try { stripePaymentElement.unmount(); } catch {}
+      stripePaymentElement = null;
+    }
+    stripeElements = null;
+  }
+
+  function hidePaymentControls(){
+    if(paymentMethodBar) paymentMethodBar.hidden = true;
+    if(stripeShell) stripeShell.hidden = true;
+    if(sandboxShell) sandboxShell.hidden = true;
+  }
+
   function syncPayMethodView(stripeReady){
+    if(holdController.getState() !== 'held'){
+      hidePaymentControls();
+      return;
+    }
     if(paymentMethodBar) paymentMethodBar.hidden = !stripeReady;
     const useStripe = stripeReady && selectedPayMethod === 'stripe';
     if(stripeShell) stripeShell.hidden = !useStripe;
@@ -3048,21 +3173,39 @@ function initBookingFlow(){
 
   initRadioGroup(paymentMethodBar, btn => {
     selectedPayMethod = btn.dataset.payMethod || 'stripe';
-    syncPayMethodView(Boolean(activeHold?.paymentMode === 'stripe' && stripePublishableKey && stripePaymentElement));
+    const hold = holdController.getActiveHold();
+    syncPayMethodView(Boolean(hold?.paymentMode === 'stripe' && stripePublishableKey && stripePaymentElement));
     dropFromElement(btn, 0.35);
   });
 
   async function mountStripeElementIfReady(){
+    if(holdController.getState() !== 'held'){
+      unmountStripeElement();
+      hidePaymentControls();
+      return;
+    }
     await loadSiteConfigOnce();
+    if(holdController.getState() !== 'held'){
+      unmountStripeElement();
+      hidePaymentControls();
+      return;
+    }
     selectedPayMethod = 'stripe';
     const stripeRadio = paymentMethodBar?.querySelector('[data-pay-method="stripe"]');
     syncRadioGroup(paymentMethodBar, stripeRadio);
-    if(activeHold?.paymentMode === 'stripe' && stripePublishableKey && activeHold?.clientSecret){
+    const hold = holdController.getActiveHold();
+    if(hold?.paymentMode === 'stripe' && stripePublishableKey && hold?.clientSecret){
       try {
         const StripeCtor = await ensureStripeJsLoaded();
+        if(holdController.getState() !== 'held' || holdController.getActiveHold()?.bookingId !== hold.bookingId){
+          unmountStripeElement();
+          hidePaymentControls();
+          return;
+        }
         if(!stripeInstance) stripeInstance = StripeCtor(stripePublishableKey);
+        unmountStripeElement();
         stripeElements = stripeInstance.elements({
-          clientSecret: activeHold.clientSecret,
+          clientSecret: hold.clientSecret,
           appearance: {
             theme: 'flat',
             variables: {
@@ -3074,7 +3217,6 @@ function initBookingFlow(){
             }
           }
         });
-        if(stripePaymentElement) stripePaymentElement.unmount();
         stripePaymentElement = stripeElements.create('payment');
         stripePaymentElement.mount('#stripe-payment-element');
         syncPayMethodView(true);
@@ -3083,7 +3225,11 @@ function initBookingFlow(){
         console.warn('Stripe Element fallback:', err);
       }
     }
-    syncPayMethodView(false);
+    if(holdController.getState() === 'held'){
+      syncPayMethodView(false);
+    } else {
+      hidePaymentControls();
+    }
   }
 
   const clientTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto';
@@ -3346,69 +3492,189 @@ function initBookingFlow(){
     return `${s.title} (${m.label}) · ${dateFmt} at ${timeFmt} · ${s.price}`;
   }
 
-  function stopHoldCountdown(){
-    clearInterval(holdCountdownTimer);
-    holdCountdownTimer = 0;
-    if(holdCountdownBar){
-      holdCountdownBar.hidden = true;
-      holdCountdownBar.classList.remove('is-expired');
-    }
-    if(holdCountdownActive) holdCountdownActive.hidden = false;
-    if(holdCountdownExpired) holdCountdownExpired.hidden = true;
-    if(holdReleaseReselectBtn) holdReleaseReselectBtn.hidden = false;
-    if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = true;
-  }
+  function createBookingHoldController(){
+    let state = 'idle'; // 'idle' | 'held' | 'expired' | 'confirmed'
+    let activeHold = null;
+    let countdownTimer = 0;
 
-  function startHoldCountdown(expiresAtIso){
-    stopHoldCountdown();
-    if(!expiresAtIso || !holdCountdownBar || !holdCountdownTimerEl) return;
-    const expiresMs = Date.parse(expiresAtIso);
-    if(Number.isNaN(expiresMs)) return;
-    holdCountdownBar.hidden = false;
-
-    const tick = () => {
-      const leftSec = Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000));
-      if(leftSec <= 0){
-        clearInterval(holdCountdownTimer);
-        holdCountdownTimer = 0;
-        holdCountdownBar.classList.add('is-expired');
-        if(holdCountdownActive) holdCountdownActive.hidden = true;
-        if(holdCountdownExpired) holdCountdownExpired.hidden = false;
-        if(holdReleaseReselectBtn) holdReleaseReselectBtn.hidden = true;
-        if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = false;
-        if(confirmPaymentBtn) confirmPaymentBtn.disabled = true;
-        clearAvailabilityCache();
-        return;
+    function stopCountdown({ hideBar = true } = {}){
+      clearInterval(countdownTimer);
+      countdownTimer = 0;
+      if(hideBar && holdCountdownBar){
+        holdCountdownBar.hidden = true;
+        holdCountdownBar.classList.remove('is-expired');
       }
-      const m = String(Math.floor(leftSec / 60)).padStart(2, '0');
-      const s = String(leftSec % 60).padStart(2, '0');
-      holdCountdownTimerEl.textContent = `${m}:${s}`;
+      if(hideBar){
+        if(holdCountdownActive) holdCountdownActive.hidden = false;
+        if(holdCountdownExpired) holdCountdownExpired.hidden = true;
+        if(holdReleaseReselectBtn) holdReleaseReselectBtn.hidden = false;
+        if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = true;
+      }
+    }
+
+    function expireHold(){
+      stopCountdown({ hideBar: false });
+      state = 'expired';
+      activeHold = null;
+      clearAvailabilityCache();
+      unmountStripeElement();
+      hidePaymentControls();
+      if(holdCountdownBar){
+        holdCountdownBar.hidden = false;
+        holdCountdownBar.classList.add('is-expired');
+      }
+      if(holdCountdownActive) holdCountdownActive.hidden = true;
+      if(holdCountdownExpired) holdCountdownExpired.hidden = false;
+      if(holdReleaseReselectBtn) holdReleaseReselectBtn.hidden = true;
+      if(holdExpiredReselectBtn) holdExpiredReselectBtn.hidden = false;
+      if(backToIntakeBtn) backToIntakeBtn.textContent = '← Edit intake';
+      if(confirmPaymentBtn){
+        confirmPaymentBtn.disabled = true;
+        confirmPaymentBtn.setAttribute('aria-disabled', 'true');
+      }
+      if(paymentStatus){
+        paymentStatus.classList.remove('is-error');
+        paymentStatus.textContent = 'Choose a fresh time to resume checkout.';
+      }
+      syncBookingStepState();
+    }
+
+    function startCountdown(expiresAtIso){
+      stopCountdown({ hideBar: true });
+      if(state !== 'held' || !expiresAtIso || !holdCountdownBar || !holdCountdownTimerEl) return;
+      const expiresMs = Date.parse(expiresAtIso);
+      if(Number.isNaN(expiresMs)) return;
+      holdCountdownBar.hidden = false;
+
+      const tick = () => {
+        if(state !== 'held'){
+          clearInterval(countdownTimer);
+          countdownTimer = 0;
+          return;
+        }
+        const leftSec = Math.max(0, Math.ceil((expiresMs - Date.now()) / 1000));
+        if(leftSec <= 0){
+          expireHold();
+          return;
+        }
+        const m = String(Math.floor(leftSec / 60)).padStart(2, '0');
+        const s = String(leftSec % 60).padStart(2, '0');
+        holdCountdownTimerEl.textContent = `${m}:${s}`;
+      };
+      tick();
+      if(state === 'held'){
+        countdownTimer = setInterval(tick, 1000);
+      }
+    }
+
+    function startHold(holdData){
+      stopCountdown({ hideBar: true });
+      activeHold = holdData;
+      state = 'held';
+      clearAvailabilityCache();
+      if(backToIntakeBtn) backToIntakeBtn.textContent = '← Release hold & edit intake';
+      if(confirmPaymentBtn){
+        confirmPaymentBtn.disabled = false;
+        confirmPaymentBtn.removeAttribute('aria-disabled');
+      }
+      if(paymentStatus){
+        paymentStatus.textContent = '';
+        paymentStatus.classList.remove('is-error');
+      }
+      syncBookingStepState();
+    }
+
+    function confirmHold(){
+      stopCountdown({ hideBar: true });
+      unmountStripeElement();
+      hidePaymentControls();
+      activeHold = null;
+      state = 'confirmed';
+      clearAvailabilityCache();
+      syncBookingStepState();
+    }
+
+    function resetToIdle(){
+      stopCountdown({ hideBar: true });
+      unmountStripeElement();
+      hidePaymentControls();
+      activeHold = null;
+      state = 'idle';
+      if(backToIntakeBtn) backToIntakeBtn.textContent = '← Release hold & edit intake';
+      if(paymentStatus){
+        paymentStatus.textContent = '';
+        paymentStatus.classList.remove('is-error');
+      }
+      syncBookingStepState();
+    }
+
+    function releaseHold(){
+      stopCountdown({ hideBar: true });
+      unmountStripeElement();
+      hidePaymentControls();
+      if(state !== 'held' || !activeHold?.bookingId || !activeHold?.manageToken){
+        activeHold = null;
+        if(state === 'expired') state = 'idle';
+        if(backToIntakeBtn) backToIntakeBtn.textContent = '← Release hold & edit intake';
+        syncBookingStepState();
+        return Promise.resolve();
+      }
+      const { bookingId, manageToken } = activeHold;
+      activeHold = null;
+      state = 'idle';
+      clearAvailabilityCache();
+      if(backToIntakeBtn) backToIntakeBtn.textContent = '← Release hold & edit intake';
+      syncBookingStepState();
+      return fetch('/api/bookings/release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookingId, manageToken }),
+        keepalive: true
+      }).catch(() => {});
+    }
+
+    return {
+      getState: () => state,
+      getActiveHold: () => (state === 'held' ? activeHold : null),
+      startHold,
+      startCountdown,
+      expireHold,
+      confirmHold,
+      releaseHold,
+      resetToIdle
     };
-    tick();
-    holdCountdownTimer = setInterval(tick, 1000);
   }
+
+  const holdController = createBookingHoldController();
 
   function releaseActiveHold(){
-    stopHoldCountdown();
-    if(!activeHold?.bookingId || !activeHold?.manageToken){
-      activeHold = null;
-      return Promise.resolve();
+    return holdController.releaseHold();
+  }
+
+  window.addEventListener('pagehide', () => {
+    if(holdController.getState() === 'held' && !isRedirectingToStripe){
+      releaseActiveHold();
     }
-    const { bookingId, manageToken } = activeHold;
-    activeHold = null;
-    clearAvailabilityCache();
-    return fetch('/api/bookings/release', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookingId, manageToken }),
-      keepalive: true
-    }).catch(() => {});
+  });
+
+  function hideIntakeConflictBanner(){
+    if(intakeConflictBanner) intakeConflictBanner.hidden = true;
+  }
+
+  function showIntakeConflictBanner(message){
+    if(intakeConflictMessage){
+      intakeConflictMessage.textContent = message || 'That time was just taken — please choose another open time.';
+    }
+    if(intakeConflictBanner) intakeConflictBanner.hidden = false;
+    intakeValidator.clearStatus();
+    intakeConflictReselectBtn?.focus();
   }
 
   function getBookingStepEligibility(){
     const hasSessionAndMode = Boolean(SESSION_META[selectedSession] && MODE_META[selectedMode]);
     const hasValidSlot = hasSessionAndMode && Boolean(selectedSlotUtc);
-    const hasHoldOrConfirmed = (hasValidSlot && Boolean(activeHold)) || isBookingConfirmed;
+    const holdState = holdController.getState();
+    const hasHoldOrConfirmed = (hasValidSlot && holdState === 'held') || holdState === 'confirmed';
     return {
       1: true,
       2: hasSessionAndMode,
@@ -3467,8 +3733,8 @@ function initBookingFlow(){
       selectedMode = nextMode;
       const matchRadio = document.querySelector(`.mode-selector [data-select-mode="${nextMode}"]`);
       syncRadioGroup(document.querySelector('.mode-selector'), matchRadio);
-      isBookingConfirmed = false;
-      if(activeHold) releaseActiveHold();
+      if(holdController.getState() === 'held') releaseActiveHold();
+      else holdController.resetToIdle();
       syncHeaderSummary();
       syncBookingStepState();
       if(targetYmd){
@@ -3482,17 +3748,24 @@ function initBookingFlow(){
     onDrop: (el, strength) => dropFromElement(el, strength)
   });
 
-  async function goToStep(stepNum, { moveFocus = false, allowRedirectConfirm = false } = {}){
+  async function goToStep(stepNum, { moveFocus = false, allowRedirectConfirm = false, forceRefresh = false } = {}){
     const eligible = getBookingStepEligibility();
     if(stepNum === 2 && !eligible[2]) return false;
     if(stepNum === 3 && !eligible[3]) return false;
     if(stepNum === 4 && !eligible[4] && !allowRedirectConfirm) return false;
-    const leavingCheckout = currentStep === 4 && stepNum < 4 && checkoutWrap && !checkoutWrap.hidden && activeHold;
+    const leavingCheckout = currentStep === 4 && stepNum < 4 && checkoutWrap && !checkoutWrap.hidden;
     if(leavingCheckout){
-      await releaseActiveHold();
+      if(holdController.getState() === 'held'){
+        await releaseActiveHold();
+      } else if(holdController.getState() === 'expired'){
+        holdController.resetToIdle();
+      }
     }
     if(currentStep === 2 && stepNum !== 2){
       bookingCalendar.abort();
+    }
+    if(currentStep === 3 && stepNum !== 3){
+      hideIntakeConflictBanner();
     }
     const prevStep = currentStep;
     const goingForward = stepNum >= prevStep;
@@ -3525,8 +3798,9 @@ function initBookingFlow(){
     syncBookingStepState();
 
     if(stepNum === 2){
-      bookingCalendar.loadMonth();
+      bookingCalendar.loadMonth({ forceRefresh });
     } else if(stepNum === 3){
+      hideIntakeConflictBanner();
       if(intakeRibbon) intakeRibbon.textContent = formatRibbonText();
       syncIntentionPrompt();
       restoreIntakeDraft(selectedSession);
@@ -3534,9 +3808,21 @@ function initBookingFlow(){
       if(paymentRibbon) paymentRibbon.textContent = formatRibbonText();
       if(checkoutWrap) checkoutWrap.hidden = false;
       if(confirmedWrap) confirmedWrap.hidden = true;
-      if(confirmPaymentBtn) confirmPaymentBtn.disabled = false;
-      if(activeHold?.holdExpiresAt) startHoldCountdown(activeHold.holdExpiresAt);
-      mountStripeElementIfReady();
+      const hold = holdController.getActiveHold();
+      if(holdController.getState() === 'held' && hold){
+        if(confirmPaymentBtn){
+          confirmPaymentBtn.disabled = false;
+          confirmPaymentBtn.removeAttribute('aria-disabled');
+        }
+        if(hold.holdExpiresAt) holdController.startCountdown(hold.holdExpiresAt);
+        mountStripeElementIfReady();
+      } else {
+        hidePaymentControls();
+        if(confirmPaymentBtn){
+          confirmPaymentBtn.disabled = true;
+          confirmPaymentBtn.setAttribute('aria-disabled', 'true');
+        }
+      }
     }
 
     if(moveFocus){
@@ -3547,11 +3833,20 @@ function initBookingFlow(){
   }
 
   async function releaseHoldAndReselectTime(){
-    await releaseActiveHold();
-    isBookingConfirmed = false;
+    if(holdController.getState() === 'held'){
+      await releaseActiveHold();
+    } else {
+      holdController.resetToIdle();
+    }
     bookingCalendar.resetSelection();
-    await goToStep(2, { moveFocus: true });
+    await goToStep(2, { moveFocus: true, forceRefresh: true });
   }
+
+  intakeConflictReselectBtn?.addEventListener('click', () => {
+    hideIntakeConflictBanner();
+    goToStep(2, { moveFocus: true, forceRefresh: true });
+    dropFromElement(intakeConflictReselectBtn, 0.35);
+  });
 
   holdReleaseReselectBtn?.addEventListener('click', () => {
     releaseHoldAndReselectTime();
@@ -3589,8 +3884,8 @@ function initBookingFlow(){
   const modeSelectorEl = document.querySelector('.mode-selector');
   initRadioGroup(modeSelectorEl, btn => {
     selectedMode = btn.dataset.selectMode || 'online';
-    isBookingConfirmed = false;
-    if(activeHold) releaseActiveHold();
+    if(holdController.getState() === 'held') releaseActiveHold();
+    else holdController.resetToIdle();
     bookingCalendar.resetSelection();
     syncHeaderSummary();
     syncBookingStepState();
@@ -3604,8 +3899,8 @@ function initBookingFlow(){
     bookingSelectedSession = sId;
     const matchBtn = sessionChoiceListEl?.querySelector(`[data-select-session="${sId}"]`);
     syncRadioGroup(sessionChoiceListEl, matchBtn);
-    isBookingConfirmed = false;
-    if(activeHold) releaseActiveHold();
+    if(holdController.getState() === 'held') releaseActiveHold();
+    else holdController.resetToIdle();
     bookingCalendar.resetSelection();
     syncHeaderSummary();
     syncBookingStepState();
@@ -3658,37 +3953,13 @@ function initBookingFlow(){
 
   intakeClearDraftBtn?.addEventListener('click', () => {
     clearIntakeDraft(selectedSession, { resetFields: true });
-    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl, intakeSignatureEl].forEach(el => clearIntakeFieldError(el));
+    intakeValidator.clearAll();
     dropFromElement(intakeClearDraftBtn, 0.28);
   });
 
-  function setIntakeFieldError(el, msg){
-    const errEl = intakeErrorEls.get(el);
-    setFieldError(el, errEl ? errEl.id : 'intake-status');
-    if(errEl){
-      errEl.textContent = msg;
-      errEl.hidden = false;
-    }
-  }
-
-  function clearIntakeFieldError(el){
-    clearFieldError(el);
-    const errEl = intakeErrorEls.get(el);
-    if(errEl){
-      errEl.textContent = '';
-      errEl.hidden = true;
-    }
-  }
-
-  [intakeNameEl, intakeEmailEl, intakePhoneEl, intakeIntentionEl, intakeCareNotesEl, intakePolicyEl, intakeSignatureEl].forEach(el => {
-    el?.addEventListener(el.type === 'checkbox' ? 'change' : 'input', () => {
-      clearIntakeFieldError(el);
-      saveIntakeDraft();
-      if(intakeStatus){
-        intakeStatus.textContent = '';
-        intakeStatus.classList.remove('is-error');
-      }
-    });
+  intakeValidator.bindClearOnInput({
+    extraFields: [intakePhoneEl, intakeCareNotesEl],
+    onInput: () => saveIntakeDraft()
   });
 
   function buildSerializedCareNotes(consentSignature){
@@ -3724,35 +3995,38 @@ function initBookingFlow(){
       : rawIntention;
     const agreedPolicy = Boolean(intakePolicyEl?.checked);
 
-    [intakeNameEl, intakeEmailEl, intakeIntentionEl, intakePolicyEl, intakeSignatureEl].forEach(el => clearIntakeFieldError(el));
-
-    const errors = [];
-    if(clientName.length < 2){
-      errors.push([intakeNameEl, 'Please share your name (at least 2 characters).']);
-    }
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)){
-      errors.push([intakeEmailEl, 'Please enter a valid email address for your confirmation and calendar invite.']);
-    }
-    if(rawIntention.length < 4){
-      errors.push([intakeIntentionEl, 'Please share at least a few words about what is bringing you in (min 4 characters).']);
-    }
-    if(!agreedPolicy){
-      errors.push([intakePolicyEl, 'Please confirm the practice agreement and 24-hour rescheduling boundary.']);
-    }
-    if(consentSignature.length < 2){
-      errors.push([intakeSignatureEl, 'Please type your full name to sign consent before holding this time.']);
-    }
-
-    if(errors.length > 0){
-      errors.forEach(([el, msg]) => setIntakeFieldError(el, msg));
-      if(intakeStatus){
-        intakeStatus.textContent = '';
-        intakeStatus.classList.remove('is-error');
+    const validation = intakeValidator.validate([
+      {
+        el: intakeNameEl,
+        validate: () => (clientName.length < 2) ? 'Please share your name (at least 2 characters).' : null
+      },
+      {
+        el: intakeEmailEl,
+        validate: () => (!isValidEmailAddress(clientEmail)) ? 'Please enter a valid email address for your confirmation and calendar invite.' : null
+      },
+      {
+        el: intakeIntentionEl,
+        validate: () => (rawIntention.length < 4) ? 'Please share at least a few words about what is bringing you in (min 4 characters).' : null
+      },
+      {
+        el: intakePolicyEl,
+        validate: () => (!agreedPolicy) ? 'Please confirm the practice agreement and 24-hour rescheduling boundary.' : null
+      },
+      {
+        el: intakeSignatureEl,
+        validate: () => (consentSignature.length < 2) ? 'Please type your full name to sign consent before holding this time.' : null
       }
-      errors[0][0]?.focus();
+    ]);
+    if(!validation.valid){
       return;
     }
 
+    if(!selectedSlotUtc){
+      showIntakeConflictBanner('Please choose an available time slot before continuing.');
+      return;
+    }
+
+    hideIntakeConflictBanner();
     const intakeCareNotes = buildSerializedCareNotes(consentSignature);
 
     isSubmittingIntake = true;
@@ -3783,16 +4057,22 @@ function initBookingFlow(){
           agreedPolicy
         })
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if(!res.ok){
+        if(res.status === 409){
+          clearAvailabilityCache();
+          bookingCalendar.resetSelection();
+          if(intakeRibbon) intakeRibbon.textContent = formatRibbonText();
+          showIntakeConflictBanner(data.error || 'That time was just taken — please choose another open time.');
+          return;
+        }
         if(intakeStatus){
           intakeStatus.classList.add('is-error');
           intakeStatus.textContent = data.error || 'Please check your intake fields.';
         }
         return;
       }
-      activeHold = data;
-      clearAvailabilityCache();
+      holdController.startHold(data);
       if(intakeStatus) intakeStatus.textContent = '';
       await goToStep(4, { moveFocus: true });
     } catch {
@@ -3833,12 +4113,8 @@ function initBookingFlow(){
       }
       return false;
     }
-    stopHoldCountdown();
-    clearAvailabilityCache();
+    holdController.confirmHold();
     clearIntakeDraft(selectedSession);
-    activeHold = null;
-    isBookingConfirmed = true;
-    syncBookingStepState();
 
     const b = data.booking;
     const isConfirmed = b.status === 'confirmed' || b.paymentProvider === 'stripe';
@@ -3904,8 +4180,9 @@ function initBookingFlow(){
   }
 
   confirmPaymentBtn?.addEventListener('click', async () => {
-    if(!activeHold) return;
-    const useStripePay = activeHold.paymentMode === 'stripe' && selectedPayMethod === 'stripe' && stripeInstance && stripeElements;
+    const hold = holdController.getActiveHold();
+    if(holdController.getState() !== 'held' || !hold) return;
+    const useStripePay = hold.paymentMode === 'stripe' && selectedPayMethod === 'stripe' && stripeInstance && stripeElements;
     if(paymentStatus){
       paymentStatus.classList.remove('is-error');
       paymentStatus.textContent = useStripePay ? 'Confirming payment...' : 'Submitting request...';
@@ -3914,20 +4191,22 @@ function initBookingFlow(){
     try {
       if(useStripePay){
         try {
-          sessionStorage.setItem(`meniscus.hold_token.${activeHold.bookingId}`, activeHold.manageToken);
+          sessionStorage.setItem(`meniscus.hold_token.${hold.bookingId}`, hold.manageToken);
         } catch {}
-        const returnUrl = `${location.origin}${location.pathname}?booking_id=${encodeURIComponent(activeHold.bookingId)}#booking`;
+        const returnUrl = `${location.origin}${location.pathname}?booking_id=${encodeURIComponent(hold.bookingId)}#booking`;
+        isRedirectingToStripe = true;
         const { error, paymentIntent } = await stripeInstance.confirmPayment({
           elements: stripeElements,
           confirmParams: { return_url: returnUrl },
           redirect: 'if_required'
         });
+        isRedirectingToStripe = false;
         if(error){
           if(paymentStatus){
             paymentStatus.classList.add('is-error');
             paymentStatus.textContent = error.message || 'Payment could not be completed.';
           }
-          confirmPaymentBtn.disabled = false;
+          if(holdController.getState() === 'held') confirmPaymentBtn.disabled = false;
           return;
         }
         if(paymentIntent && paymentIntent.status !== 'succeeded'){
@@ -3935,7 +4214,7 @@ function initBookingFlow(){
             paymentStatus.classList.add('is-error');
             paymentStatus.textContent = `Payment status: ${paymentIntent.status}`;
           }
-          confirmPaymentBtn.disabled = false;
+          if(holdController.getState() === 'held') confirmPaymentBtn.disabled = false;
           return;
         }
       }
@@ -3945,19 +4224,21 @@ function initBookingFlow(){
         : (selectedPayMethod === 'interac' ? 'interac' : 'request');
 
       const ok = await finalizeBookingWithServer({
-        bookingId: activeHold.bookingId,
-        paymentIntentId: activeHold.paymentIntentId,
-        manageToken: activeHold.manageToken,
+        bookingId: hold.bookingId,
+        paymentIntentId: hold.paymentIntentId,
+        manageToken: hold.manageToken,
         paymentMethod: methodToSend
       });
       if(ok) dropFromElement(confirmPaymentBtn, 0.75);
     } catch {
+      isRedirectingToStripe = false;
       if(paymentStatus){
         paymentStatus.classList.add('is-error');
         paymentStatus.textContent = 'Could not finalize request.';
       }
     } finally {
-      if(checkoutWrap && !checkoutWrap.hidden && !holdCountdownBar?.classList.contains('is-expired')){
+      isRedirectingToStripe = false;
+      if(checkoutWrap && !checkoutWrap.hidden && holdController.getState() === 'held'){
         confirmPaymentBtn.disabled = false;
       }
     }
@@ -3992,9 +4273,7 @@ function initBookingFlow(){
   }
 
   document.querySelector('#book-another-btn')?.addEventListener('click', () => {
-    stopHoldCountdown();
-    isBookingConfirmed = false;
-    activeHold = null;
+    holdController.resetToIdle();
     bookingCalendar.resetSelection({ resetMonth: true });
     goToStep(1, { moveFocus: true });
   });

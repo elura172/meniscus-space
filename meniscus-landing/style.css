@@ -1286,8 +1286,40 @@ textarea[aria-invalid="true"] {
   text-decoration-color: var(--ink);
 }
 .hold-countdown-bar.is-expired {
-  border-color: color-mix(in oklch, var(--el-fire) 55%, transparent);
+  border-color: var(--hairline-strong);
+  background: oklch(0.995 0.004 226 / 0.42);
+  padding: var(--space-md) var(--space-lg);
+  gap: var(--space-sm) var(--space-lg);
+  color: var(--ink-mid);
+}
+.hold-expired-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  max-width: 52ch;
+}
+.hold-expired-copy[hidden] {
+  display: none;
+}
+.hold-expired-kicker {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  font-weight: 500;
   color: var(--el-fire);
+  letter-spacing: -0.005em;
+}
+.hold-expired-desc {
+  margin: 0;
+  font-family: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  color: var(--ink-mid);
+}
+.hold-countdown-bar .note-action {
+  gap: 0.35em;
+}
+.intake-conflict-banner {
+  margin: var(--space-sm) 0 var(--space-md) 0;
 }
 
 .stage-footer {
