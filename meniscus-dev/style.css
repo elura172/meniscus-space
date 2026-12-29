@@ -757,6 +757,19 @@ body.is-instant .surface-epigraph {
   position: relative;
   border-bottom: 1px solid var(--hairline);
 }
+@keyframes ledgerReveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.ledger-item.is-revealing {
+  animation: ledgerReveal 220ms var(--ease-water) both;
+}
 .ledger-item::after {
   content: '';
   position: absolute;
@@ -914,6 +927,8 @@ body.is-instant .surface-epigraph {
   padding: 0;
 }
 .spec-tag-btn {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -924,13 +939,29 @@ body.is-instant .surface-epigraph {
   border: 1px solid var(--hairline);
   background: oklch(0.14 0.020 248 / 0.48);
   letter-spacing: 0.015em;
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
+  transition: transform 130ms ease-out;
+}
+.spec-tag-btn:active {
+  transform: scale(0.97);
+}
+.spec-tag-btn::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  pointer-events: none;
+  border: 1px solid var(--cerulean);
+  background: color-mix(in oklch, var(--cerulean) 14%, transparent);
+  opacity: 0;
+  transition: opacity 160ms ease;
 }
 .spec-tag-btn:hover,
 .spec-tag-btn.is-active {
-  border-color: var(--cerulean);
   color: var(--ink);
-  background: color-mix(in oklch, var(--cerulean) 14%, oklch(0.14 0.020 248 / 0.72));
+}
+.spec-tag-btn:hover::after,
+.spec-tag-btn.is-active::after {
+  opacity: 1;
 }
 
 /* Capability Filter Bar, Curated Preview Card & Accessible Lightbox */
@@ -950,6 +981,8 @@ body.is-instant .surface-epigraph {
 }
 .work-filter-chip {
   --chip-accent: var(--cerulean);
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   min-height: 28px;
@@ -961,7 +994,19 @@ body.is-instant .surface-epigraph {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--ink-mid);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 130ms ease-out;
+  transition: transform 130ms ease-out;
+}
+.work-filter-chip::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1px solid var(--chip-accent);
+  background: color-mix(in oklch, var(--chip-accent) 18%, transparent);
+  opacity: 0;
+  transition: opacity 160ms ease;
 }
 @supports (backdrop-filter: blur(1px)) {
   .work-filter-chip {
@@ -975,10 +1020,15 @@ body.is-instant .surface-epigraph {
 .work-filter-chip[data-tone="shader"] { --chip-accent: var(--sig-shader); }
 .work-filter-chip[data-tone="ai"]     { --chip-accent: var(--sig-ai); }
 .work-filter-chip[data-tone="rust"]   { --chip-accent: var(--sig-rust); }
+.work-filter-chip:hover,
 .work-filter-chip.is-selected {
-  border-color: var(--chip-accent);
   color: var(--ink);
-  background: color-mix(in oklch, var(--chip-accent) 18%, oklch(0.14 0.022 248 / 0.78));
+}
+.work-filter-chip:hover::after {
+  opacity: 0.65;
+}
+.work-filter-chip.is-selected::after {
+  opacity: 1;
 }
 .work-filter-chip:active {
   transform: scale(0.97);
@@ -2080,8 +2130,12 @@ body.is-tension-hold .water-hold-cue::before {
   .drawer-stack,
   .brief-form,
   .stage-view,
-  .surface-epigraph {
+  .surface-epigraph,
+  .ledger-item.is-revealing {
     transform: none !important;
+  }
+  .ledger-item.is-revealing {
+    animation: none !important;
   }
   a,
   button,
