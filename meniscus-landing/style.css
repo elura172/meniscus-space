@@ -2842,6 +2842,20 @@ body.is-tension-hold .water-hold-cue::before {
   border-top: 1px dashed var(--hairline);
 }
 
+.prac-waitlist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin-top: var(--space-2xs);
+}
+
+.prac-stripe-note {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  color: var(--el-fire);
+}
+
 @media (max-width: 760px) {
   .waitlist-pref-split {
     grid-template-columns: 1fr;
