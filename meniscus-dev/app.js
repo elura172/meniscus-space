@@ -1,5 +1,9 @@
 import { fragment } from './meniscus-shader.js';
 import { STUDIO_CONFIG, parseWorkHash } from './studio.config.js';
+import {
+  initTransitionVeil,
+  dissolveEntryVeil
+} from '../packages/meniscus-surface/transition-veil.js';
 
 const PHI = 1.618034;
 const INV_PHI = 0.618034;
@@ -1686,6 +1690,11 @@ function updateEasternClock() {
 updateEasternClock();
 setInterval(updateEasternClock, 30000);
 
+initTransitionVeil({
+  site: 'dev',
+  getPolarity: () => 'dev'
+});
+
 // Boot WebGL optical surface & sync route
 try {
   setup();
@@ -1693,6 +1702,8 @@ try {
   sync();
 } catch {
   if (canvas) canvas.hidden = true;
+} finally {
+  dissolveEntryVeil();
 }
 
 syncHash();

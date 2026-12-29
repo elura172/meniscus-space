@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-surface-site="air">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -29,6 +29,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500&family=Martian+Mono:wght@400&display=swap" rel="stylesheet">
 <link rel="modulepreload" href="meniscus-shader.js">
+<script src="/_surface/transition-boot.js"></script>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
@@ -48,7 +49,7 @@
         <p class="practice-sub">Breathwork, restorative movement &amp; vocal resonance</p>
       </div>
       <div class="masthead-right">
-        <button type="button" id="horizon-datum" class="horizon-datum" aria-describedby="horizon-datum-hint">
+        <button type="button" id="horizon-datum" class="horizon-datum" aria-describedby="horizon-datum-hint" data-surface-motion>
           <span class="datum-rule" aria-hidden="true"></span>
           <span class="datum-label">air.meniscus.space · φ 1.618<span class="datum-state" id="datum-state"></span></span>
         </button>
@@ -91,7 +92,7 @@
     </div>
 
     <!-- 00 · Open Water Surface Epigraph -->
-    <section id="surface-epigraph" class="surface-epigraph" aria-label="Practice overview" tabindex="-1">
+    <section id="surface-epigraph" class="surface-epigraph" aria-label="Practice overview" tabindex="-1" data-surface-glass="pseudo" data-surface-motion>
       <h2 class="epigraph-statement">Quiet ground beneath what the body carries.</h2>
       <p class="epigraph-sub">One-to-one breath &amp; gentle joint-clearing movement, vocal resonance, and warm herbal compress restoration — held online and in person by a single practitioner. Nothing here is rushed or performative; we start from where your breath and nervous system actually are.</p>
       <div class="epigraph-footline">
@@ -116,7 +117,7 @@
     </section>
 
     <!-- 01 · Sessions Stage View -->
-    <section id="sessions-view" class="stage-view" aria-labelledby="sessions-title" hidden>
+    <section id="sessions-view" class="stage-view" aria-labelledby="sessions-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="sessions-title" class="stage-kicker" tabindex="-1">01 / Sessions</h2>
         <h3 class="stage-statement">Breath, resonance, and warmth.</h3>
@@ -242,7 +243,7 @@
     </section>
 
     <!-- 02 · Approach Stage View -->
-    <section id="practice-view" class="stage-view" aria-labelledby="practice-title" hidden>
+    <section id="practice-view" class="stage-view" aria-labelledby="practice-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="practice-title" class="stage-kicker" tabindex="-1">02 / Approach</h2>
         <h3 class="stage-statement">Listening before form.</h3>
@@ -367,7 +368,7 @@
     </section>
 
     <!-- 03 · Booking Stage View -->
-    <section id="booking-view" class="stage-view" aria-labelledby="booking-title" hidden>
+    <section id="booking-view" class="stage-view" aria-labelledby="booking-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="booking-title" class="stage-kicker" tabindex="-1">03 / Booking</h2>
         <h3 class="stage-statement" id="booking-stage-heading">Reserve a quiet hour.</h3>
@@ -912,7 +913,7 @@
     </section>
 
     <!-- 04 · Practice Room Stage View (Self-Guided Resource & Group Circle Waitlist) -->
-    <section id="sanctuary-view" class="stage-view" aria-labelledby="sanctuary-title" hidden>
+    <section id="sanctuary-view" class="stage-view" aria-labelledby="sanctuary-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="sanctuary-title" class="stage-kicker" tabindex="-1">04 / Practice Room</h2>
         <h3 class="stage-statement">Twenty-four movements of clear breath.</h3>
@@ -1123,7 +1124,7 @@
     </section>
 
     <!-- Hidden Practitioner Queue & Signed Email Action Stage (direct route #practitioner only; never in public nav) -->
-    <section id="practitioner-view" class="stage-view" aria-labelledby="practitioner-title" hidden>
+    <section id="practitioner-view" class="stage-view" aria-labelledby="practitioner-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="practitioner-title" class="stage-kicker" tabindex="-1">Practitioner / Queue</h2>
         <h3 class="stage-statement">Hold approvals &amp; session requests.</h3>
@@ -1220,13 +1221,13 @@
       <circle class="breath-ring-outer" cx="110" cy="110" r="98" fill="none" stroke="currentColor" stroke-opacity="0.22" stroke-width="0.9" stroke-dasharray="2 4"/>
       <circle class="breath-ring-live" id="breath-ring-live" cx="110" cy="110" r="64" fill="none" stroke="currentColor" stroke-width="1.35"/>
     </svg>
-    <div class="breath-readout">
+    <div class="breath-readout" data-surface-glass="control" data-surface-motion>
       <span class="breath-phase" id="breath-phase-label" role="status" aria-live="polite" aria-atomic="true">Inhale</span>
       <span class="breath-count" id="breath-count-label">4</span>
     </div>
   </div>
-  <span class="breath-cycle" id="breath-cycle-label">Breath 1 · 4 · 2 · 6</span>
-  <div class="breath-studio-panel">
+  <span class="breath-cycle" id="breath-cycle-label" data-surface-glass="control" data-surface-motion>Breath 1 · 4 · 2 · 6</span>
+  <div class="breath-studio-panel" data-surface-glass="panel" data-surface-motion>
     <div class="breath-cadence-bar" id="breath-cadence-bar" role="group" aria-label="Breath cadence">
       <button type="button" class="breath-chip is-selected" data-breath-cadence="settling" aria-pressed="true">4–2–6 Settling</button>
       <button type="button" class="breath-chip" data-breath-cadence="box" aria-pressed="false">4–4–4–4 Box</button>

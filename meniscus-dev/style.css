@@ -1,28 +1,6 @@
+@import '../packages/meniscus-surface/surface.css';
+
 :root {
-  /* Fibonacci / Golden Spatial Scale (each step * 1.618) */
-  --space-3xs: 3px;
-  --space-2xs: 5px;
-  --space-xs: 8px;
-  --space-sm: 13px;
-  --space-md: 21px;
-  --space-lg: 34px;
-  --space-xl: 55px;
-  --space-2xl: 89px;
-
-  /* Golden Modular Typography Scale (1rem = 14px via html 87.5%) */
-  --text-2xs: 0.786rem;
-  --text-xs: 0.786rem;
-  --text-sm: 0.9rem;
-  --text-base: 1rem;
-  --text-md: 1.272rem;
-  --text-xl: 2.618rem;
-  --text-2xl: clamp(2.618rem, 4.2vw, 4.236rem);
-
-  /* Layout Golden Proportions (rail = phi^-3 ~ 23.6vw) */
-  --page-pad-y: clamp(21px, 3vw, 34px);
-  --page-pad-x: clamp(21px, 3.82vw, 55px);
-  --rail: clamp(168px, 23.6vw, 258px);
-
   /* Inverted Obsidian-Glass, Ice-Cerulean & Chalk-Vellum OKLCH Palette */
   --ink: oklch(0.955 0.008 242);
   --ink-mid: oklch(0.84 0.014 242);
@@ -34,10 +12,6 @@
   --reading-scrim: oklch(0.09 0.018 248 / 0.80);
   --glass-fill: oklch(0.11 0.020 248 / 0.66);
   --glass-fill-solid: oklch(0.11 0.020 248 / 0.94);
-  --glass-control-fill: oklch(0.14 0.022 248 / 0.56);
-  --glass-rim-top: oklch(0.92 0.022 232 / 0.34);
-  --glass-rim-side: oklch(0.96 0.008 242 / 0.15);
-  --glass-shadow: 0 22px 48px -28px oklch(0.04 0.012 250 / 0.72);
 
   /* Five Luminous Engineering Discipline OKLCH Signal Tokens */
   --sig-edge: oklch(0.76 0.130 236);
@@ -45,10 +19,6 @@
   --sig-shader: oklch(0.76 0.135 288);
   --sig-rust: oklch(0.77 0.140 44);
   --sig-ai: oklch(0.78 0.125 156);
-
-  --mono: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --ease-water: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-settle: cubic-bezier(0.25, 1, 0.5, 1);
 }
 
 * { box-sizing: border-box; }
@@ -115,7 +85,7 @@ button {
   border: 0;
   padding: 0;
   text-align: left;
-  transition: color 180ms ease, opacity 180ms ease, transform 160ms ease-out;
+  transition: opacity 180ms ease, transform 160ms ease-out;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -323,13 +293,11 @@ summary:focus-visible,
   user-select: none;
 }
 .datum-label {
-  transition: color 240ms ease;
 }
 .datum-rule {
   width: var(--space-md);
   height: 1px;
   background: var(--hairline-strong);
-  transition: background-color 240ms ease;
 }
 .horizon-datum.is-pulsed .datum-label,
 body.is-tension-hold .datum-label {
@@ -351,7 +319,6 @@ body.is-tension-hold .datum-rule {
   letter-spacing: 0.03em;
   color: var(--muted);
   white-space: nowrap;
-  transition: color 180ms ease;
 }
 
 /* Row 3: Directory & Main Stage */
@@ -378,7 +345,7 @@ body.is-tension-hold .datum-rule {
   font-size: var(--text-base);
   line-height: 1.382;
   color: var(--ink-mid);
-  transition: color 180ms ease, transform 220ms var(--ease-water);
+  transition: transform 220ms var(--ease-water);
 }
 .index-links a.is-active {
   color: var(--ink);
@@ -389,7 +356,6 @@ body.is-tension-hold .datum-rule {
   font-size: var(--text-2xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  transition: color 180ms ease;
 }
 .index-links a.is-active .nav-idx {
   color: var(--cerulean);
@@ -440,7 +406,7 @@ body.is-tension-hold .datum-rule {
   font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   color: var(--ink-mid);
-  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease, transform 140ms ease-out;
+  transition: transform 140ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .bench-dock-toggle {
@@ -459,7 +425,7 @@ body.is-tension-hold .datum-rule {
   border-radius: 50%;
   background: var(--sig-shader);
   flex-shrink: 0;
-  transition: transform 220ms var(--ease-water), box-shadow 220ms ease;
+  transition: transform 220ms var(--ease-water);
 }
 .bench-dock-toggle[aria-expanded="true"] .bench-toggle-dot {
   transform: scale(1.18);
@@ -468,7 +434,7 @@ body.is-tension-hold .datum-rule {
 .bench-toggle-chevron {
   font-family: var(--mono);
   color: var(--muted);
-  transition: transform 220ms var(--ease-water), color 180ms ease;
+  transition: transform 220ms var(--ease-water);
 }
 .bench-dock-toggle[aria-expanded="true"] .bench-toggle-chevron {
   transform: rotate(45deg);
@@ -653,7 +619,6 @@ body.is-tension-hold .surface-epigraph {
   gap: var(--space-xs);
   font-size: var(--text-sm);
   color: var(--ink);
-  transition: color 180ms ease;
 }
 .epigraph-enter-idx {
   font-family: var(--mono);
@@ -804,7 +769,6 @@ body.is-instant .surface-epigraph {
   font-size: var(--text-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  transition: color 200ms ease;
 }
 .ledger-item.is-expanded .ledger-idx {
   color: var(--cerulean);
@@ -815,7 +779,6 @@ body.is-instant .surface-epigraph {
   color: var(--ink);
   letter-spacing: -0.014em;
   line-height: 1.272;
-  transition: color 240ms ease;
 }
 .work-ledger:has(.is-expanded) .ledger-item:not(.is-expanded):not(:hover) .ledger-title {
   color: var(--ink-mid);
@@ -837,7 +800,7 @@ body.is-instant .surface-epigraph {
   font-size: var(--text-base);
   color: var(--muted);
   text-align: right;
-  transition: transform 260ms var(--ease-water), color 180ms ease;
+  transition: transform 260ms var(--ease-water);
 }
 .ledger-item.is-expanded .ledger-toggle-icon {
   transform: rotate(45deg);
@@ -924,7 +887,6 @@ body.is-instant .surface-epigraph {
   border: 1px solid var(--hairline);
   background: oklch(0.14 0.020 248 / 0.48);
   letter-spacing: 0.015em;
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
 }
 .spec-tag-btn:hover,
 .spec-tag-btn.is-active {
@@ -961,7 +923,7 @@ body.is-instant .surface-epigraph {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--ink-mid);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 130ms ease-out;
+  transition: transform 130ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .work-filter-chip {
@@ -1013,7 +975,7 @@ body.is-instant .surface-epigraph {
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   background: oklch(0.10 0.018 248 / 0.86);
-  transition: border-color 180ms ease, transform 180ms var(--ease-water);
+  transition: transform 180ms var(--ease-water);
 }
 .work-preview-card img {
   display: block;
@@ -1032,7 +994,6 @@ body.is-instant .surface-epigraph {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted);
-  transition: color 180ms ease;
 }
 .work-preview-card:hover {
   border-color: var(--cerulean);
@@ -1051,9 +1012,7 @@ body.is-instant .surface-epigraph {
   margin: auto;
 }
 .work-lightbox::backdrop {
-  background: oklch(0.06 0.014 248 / 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: oklch(0.06 0.014 248 / 0.88);
 }
 .work-lightbox-shell {
   padding: var(--space-md);
@@ -1065,6 +1024,18 @@ body.is-instant .surface-epigraph {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+}
+@supports (backdrop-filter: blur(1px)) {
+  .work-lightbox::backdrop {
+    background: oklch(0.06 0.014 248 / 0.82);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .work-lightbox-shell {
+    background: var(--glass-fill);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+  }
 }
 .work-lightbox-head {
   display: flex;
@@ -1161,7 +1132,7 @@ body.is-instant .surface-epigraph {
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   background: var(--glass-fill-solid);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 130ms ease-out;
+  transition: transform 130ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .bench-pill {
@@ -1303,7 +1274,6 @@ body.is-instant .surface-epigraph {
   color: var(--muted);
   text-align: right;
   letter-spacing: 0.01em;
-  transition: color 200ms ease;
 }
 .specimen-plate.is-sounding .plate-caption,
 .specimen-plate.is-scrubbing .plate-caption,
@@ -1502,7 +1472,6 @@ textarea {
   font-size: var(--text-base);
   line-height: 1.5;
   letter-spacing: 0.003em;
-  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 }
 @supports (backdrop-filter: blur(1px)) {
   input[type="text"],
@@ -1564,7 +1533,7 @@ textarea:focus {
   border-top-color: var(--glass-rim-top);
   background: var(--glass-fill-solid);
   color: var(--ink-mid);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 140ms ease-out;
+  transition: transform 140ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .signal-pill {
@@ -1708,7 +1677,7 @@ textarea:focus {
   display: inline;
   color: inherit;
   cursor: pointer;
-  transition: color 150ms ease, opacity 150ms ease;
+  transition: opacity 150ms ease;
 }
 
 /* Row 5: Colophon */
@@ -1750,10 +1719,8 @@ textarea:focus {
   font-size: var(--text-2xs);
   letter-spacing: 0.05em;
   color: var(--muted);
-  transition: color 200ms ease;
 }
 .shortcut-hint span {
-  transition: color 200ms ease;
 }
 .shortcut-hint span.is-pressed {
   color: var(--cerulean);
@@ -1765,7 +1732,6 @@ textarea:focus {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted);
-  transition: color 200ms ease;
 }
 .water-hold-cue::before {
   content: '';
@@ -1773,7 +1739,6 @@ textarea:focus {
   height: 6px;
   border-radius: 50%;
   border: 1px solid var(--cerulean);
-  transition: background-color 180ms ease;
 }
 body.is-tension-hold .water-hold-cue {
   color: var(--cerulean);
@@ -2080,7 +2045,10 @@ body.is-tension-hold .water-hold-cue::before {
   .drawer-stack,
   .brief-form,
   .stage-view,
-  .surface-epigraph {
+  .surface-epigraph,
+  .work-filter-chip,
+  .work-preview-card,
+  .work-lightbox-shell {
     transform: none !important;
   }
   a,
@@ -2100,8 +2068,13 @@ body.is-tension-hold .water-hold-cue::before {
   .brief-form,
   .stage-view,
   .surface-epigraph,
+  .work-filter-chip,
+  .work-preview-card,
+  .work-preview-meta,
+  .work-lightbox-shell,
+  .spec-tag-btn,
   .water-hold-cue {
-    transition-property: opacity, color, background-color, border-color !important;
+    transition-property: opacity !important;
     transition-duration: 180ms !important;
     transition-delay: 0ms !important;
   }
@@ -2114,6 +2087,9 @@ body.is-tension-hold .water-hold-cue::before {
   .bench-dock-toggle,
   .bench-pill,
   .signal-pill,
+  .work-filter-chip,
+  .work-lightbox::backdrop,
+  .work-lightbox-shell,
   input[type="text"],
   input[type="email"],
   input[type="url"],
@@ -2141,7 +2117,11 @@ body.is-tension-hold .water-hold-cue::before {
   .surface-bench-dock,
   .bench-dock-toggle,
   .bench-pill,
-  .signal-pill {
+  .signal-pill,
+  .work-filter-chip,
+  .work-lightbox::backdrop,
+  .work-lightbox-shell {
+    background: var(--glass-fill-solid) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
   }

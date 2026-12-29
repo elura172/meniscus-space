@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-surface-site="dev">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,6 +30,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;500&family=Martian+Mono:wght@400&display=swap" rel="stylesheet">
 <link rel="modulepreload" href="meniscus-shader.js">
 <link rel="modulepreload" href="studio.config.js">
+<script src="/_surface/transition-boot.js"></script>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" type="module"></script>
 </head>
@@ -87,13 +88,13 @@
       <aside class="rail-status" aria-label="Studio availability and optical bench">
         <span class="status-pill"><span class="status-dot" aria-hidden="true"></span>Open for select projects</span>
         <span class="rail-meta" id="rail-clock">ET · Remote worldwide</span>
-        <button type="button" class="bench-dock-toggle" id="surface-bench-toggle" aria-expanded="false" aria-controls="surface-bench-dock">
+        <button type="button" class="bench-dock-toggle" id="surface-bench-toggle" aria-expanded="false" aria-controls="surface-bench-dock" data-surface-glass="control" data-surface-motion data-touch-target>
           <span class="bench-toggle-dot" aria-hidden="true"></span>
           <span>Surface Bench</span>
           <span class="bench-toggle-chevron" aria-hidden="true">+</span>
         </button>
 
-        <section class="surface-bench-dock" id="surface-bench-dock" aria-label="Live WebGL optical surface bench" hidden>
+        <section class="surface-bench-dock" id="surface-bench-dock" aria-label="Live WebGL optical surface bench" data-surface-glass="panel" data-surface-motion hidden>
           <div class="shader-bench-head">
             <span class="shader-bench-kicker">Optical Bench</span>
             <span class="shader-bench-telemetry" id="shader-telemetry">WebGL · 15–60fps</span>
@@ -122,7 +123,7 @@
     </div>
 
     <!-- 00 · Open Optical Surface Epigraph -->
-    <section id="surface-epigraph" class="surface-epigraph" tabindex="-1" aria-label="Studio overview">
+    <section id="surface-epigraph" class="surface-epigraph" tabindex="-1" aria-label="Studio overview" data-surface-glass="pseudo" data-surface-motion>
       <p class="epigraph-kicker">00 / Full-Spectrum Web &amp; Systems Craft</p>
       <h2 class="epigraph-statement">Software built with quiet precision.</h2>
       <p class="epigraph-sub">
@@ -150,7 +151,7 @@
     </section>
 
     <!-- 01 · Work Stage View -->
-    <section id="work-view" class="stage-view" aria-labelledby="work-title" hidden>
+    <section id="work-view" class="stage-view" aria-labelledby="work-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="work-title" class="stage-kicker" tabindex="-1">01 / Work</h2>
         <h3 class="stage-statement">Systems built to hold.</h3>
@@ -158,12 +159,12 @@
 
       <div class="work-filter-bar" id="work-filter-bar">
         <div class="work-filter-chips" role="group" aria-label="Filter work by capability">
-          <button type="button" class="work-filter-chip is-selected" data-work-scope="" aria-pressed="true">All</button>
-          <button type="button" class="work-filter-chip" data-work-scope="fullstack" data-tone="edge" aria-pressed="false">Full-Stack &amp; Edge App</button>
-          <button type="button" class="work-filter-chip" data-work-scope="website" data-tone="ui" aria-pressed="false">Bespoke Website</button>
-          <button type="button" class="work-filter-chip" data-work-scope="shader" data-tone="shader" aria-pressed="false">WebGL / Shaders &amp; UI</button>
-          <button type="button" class="work-filter-chip" data-work-scope="ai" data-tone="ai" aria-pressed="false">AI &amp; Sovereign Tools</button>
-          <button type="button" class="work-filter-chip" data-work-scope="retainer" data-tone="rust" aria-pressed="false">Architecture / Retainer</button>
+          <button type="button" class="work-filter-chip is-selected" data-work-scope="" aria-pressed="true" data-surface-glass="control" data-surface-motion data-touch-target>All</button>
+          <button type="button" class="work-filter-chip" data-work-scope="fullstack" data-tone="edge" aria-pressed="false" data-surface-glass="control" data-surface-motion data-touch-target>Full-Stack &amp; Edge App</button>
+          <button type="button" class="work-filter-chip" data-work-scope="website" data-tone="ui" aria-pressed="false" data-surface-glass="control" data-surface-motion data-touch-target>Bespoke Website</button>
+          <button type="button" class="work-filter-chip" data-work-scope="shader" data-tone="shader" aria-pressed="false" data-surface-glass="control" data-surface-motion data-touch-target>WebGL / Shaders &amp; UI</button>
+          <button type="button" class="work-filter-chip" data-work-scope="ai" data-tone="ai" aria-pressed="false" data-surface-glass="control" data-surface-motion data-touch-target>AI &amp; Sovereign Tools</button>
+          <button type="button" class="work-filter-chip" data-work-scope="retainer" data-tone="rust" aria-pressed="false" data-surface-glass="control" data-surface-motion data-touch-target>Architecture / Retainer</button>
         </div>
         <span class="work-filter-count" id="work-filter-count" role="status" aria-live="polite">Showing 6 of 6</span>
       </div>
@@ -208,7 +209,7 @@
                   </div>
                 </div>
                 <div class="specimen-visual-col">
-                  <button type="button" class="work-preview-card" data-preview-slug="meniscus-air" aria-label="Expand Meniscus / air product preview">
+                  <button type="button" class="work-preview-card" data-preview-slug="meniscus-air" aria-label="Expand Meniscus / air product preview" data-surface-motion>
                     <img src="/work/meniscus-air.svg" alt="Preview of air.meniscus.space showing the 60-day booking calendar, time slots, and opaline glass surface" width="800" height="500" loading="lazy" decoding="async">
                     <span class="work-preview-meta"><span>Live · Product Preview</span><span>Expand ↗</span></span>
                   </button>
@@ -267,7 +268,7 @@
                   </div>
                 </div>
                 <div class="specimen-visual-col">
-                  <button type="button" class="work-preview-card" data-preview-slug="vibrantu-wellness" aria-label="Expand Vibrant.U Wellness studio preview">
+                  <button type="button" class="work-preview-card" data-preview-slug="vibrantu-wellness" aria-label="Expand Vibrant.U Wellness studio preview" data-surface-motion>
                     <img src="/work/vibrantu-wellness.svg" alt="Preview of vibrantuwellness.com studio homepage alongside its passwordless magic-link client portal" width="800" height="500" loading="lazy" decoding="async">
                     <span class="work-preview-meta"><span>Live · Studio &amp; Portal</span><span>Expand ↗</span></span>
                   </button>
@@ -329,7 +330,7 @@
                   </div>
                 </div>
                 <div class="specimen-visual-col">
-                  <button type="button" class="work-preview-card" data-preview-slug="heliophase" aria-label="Expand Heliophase annotated architecture preview">
+                  <button type="button" class="work-preview-card" data-preview-slug="heliophase" aria-label="Expand Heliophase annotated architecture preview" data-surface-motion>
                     <img src="/work/heliophase.svg" alt="Annotated architecture preview of Heliophase showing deterministic protocol forking, ICS feed sync, and redacted triage queue" width="800" height="500" loading="lazy" decoding="async">
                     <span class="work-preview-meta"><span>Private · Annotated</span><span>Expand ↗</span></span>
                   </button>
@@ -386,7 +387,7 @@
                   </div>
                 </div>
                 <div class="specimen-visual-col">
-                  <button type="button" class="work-preview-card" data-preview-slug="troy-benoit-art" aria-label="Expand Troy Benoit Art monograph preview">
+                  <button type="button" class="work-preview-card" data-preview-slug="troy-benoit-art" aria-label="Expand Troy Benoit Art monograph preview" data-surface-motion>
                     <img src="/work/troy-benoit-art.svg" alt="Annotated monograph preview of Troy Benoit Art showing multi-stage 1x to 1.75x optical loupe zoom and extracted pigment swatches" width="800" height="500" loading="lazy" decoding="async">
                     <span class="work-preview-meta"><span>Private · Annotated</span><span>Expand ↗</span></span>
                   </button>
@@ -447,7 +448,7 @@
                   </div>
                 </div>
                 <div class="specimen-visual-col">
-                  <button type="button" class="work-preview-card" data-preview-slug="agewell-brief" aria-label="Expand AgeWell Brief editorial grid preview">
+                  <button type="button" class="work-preview-card" data-preview-slug="agewell-brief" aria-label="Expand AgeWell Brief editorial grid preview" data-surface-motion>
                     <img src="/work/agewell-brief.svg" alt="Preview of agewellbrief.com three-column Astro editorial grid with citation badges and zero-JS performance layout" width="800" height="500" loading="lazy" decoding="async">
                     <span class="work-preview-meta"><span>Live · Editorial Grid</span><span>Expand ↗</span></span>
                   </button>
@@ -505,7 +506,7 @@
                   </div>
                 </div>
                 <div class="specimen-visual-col">
-                  <button type="button" class="work-preview-card" data-preview-slug="shaders-spatial-ai" aria-label="Expand Shaders, Spatial UI and AI Systems preview">
+                  <button type="button" class="work-preview-card" data-preview-slug="shaders-spatial-ai" aria-label="Expand Shaders, Spatial UI and AI Systems preview" data-surface-motion>
                     <img src="/work/shaders-spatial-ai.svg" alt="Optical bench and harmonic interference preview for custom GLSL shaders, Three.js spatial UI, and MCP agent tooling" width="800" height="500" loading="lazy" decoding="async">
                     <span class="work-preview-meta"><span>R&amp;D · Optical Bench</span><span>Expand ↗</span></span>
                   </button>
@@ -537,7 +538,7 @@
     </section>
 
     <!-- 02 · Capabilities Stage View -->
-    <section id="capabilities-view" class="stage-view" aria-labelledby="capabilities-title" hidden>
+    <section id="capabilities-view" class="stage-view" aria-labelledby="capabilities-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="capabilities-title" class="stage-kicker" tabindex="-1">02 / Capabilities</h2>
         <h3 class="stage-statement">From shader glass to edge database.</h3>
@@ -640,7 +641,7 @@
     </section>
 
     <!-- 03 · Approach Stage View -->
-    <section id="approach-view" class="stage-view" aria-labelledby="approach-title" hidden>
+    <section id="approach-view" class="stage-view" aria-labelledby="approach-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="approach-title" class="stage-kicker" tabindex="-1">03 / Approach</h2>
         <h3 class="stage-statement">Direct craft, zero bloat.</h3>
@@ -732,7 +733,7 @@
     </section>
 
     <!-- 04 · Inquire Stage View -->
-    <section id="inquire-view" class="stage-view" aria-labelledby="inquire-title" hidden>
+    <section id="inquire-view" class="stage-view" aria-labelledby="inquire-title" data-surface-glass="pseudo" data-surface-motion hidden>
       <div class="stage-header">
         <h2 id="inquire-title" class="stage-kicker" tabindex="-1">04 / Inquire</h2>
         <h3 class="stage-statement">Start a conversation.</h3>
@@ -889,8 +890,8 @@
   </footer>
 </div>
 
-<dialog id="work-lightbox" class="work-lightbox" aria-labelledby="work-lightbox-title">
-  <div class="work-lightbox-shell">
+<dialog id="work-lightbox" class="work-lightbox" aria-labelledby="work-lightbox-title" data-surface-glass="backdrop" data-surface-motion>
+  <div class="work-lightbox-shell" data-surface-glass="panel" data-surface-motion>
     <div class="work-lightbox-head">
       <div>
         <span class="work-lightbox-badge" id="work-lightbox-badge">Preview</span>

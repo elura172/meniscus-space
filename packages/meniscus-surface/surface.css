@@ -1,0 +1,268 @@
+/* ==========================================================================
+   MENISCUS SURFACE — SHARED TOKENS, ACCESSIBILITY PRIMITIVES & CROSS-SITE VEIL
+   Single source of truth for meniscus.space, air.meniscus.space, dev.meniscus.space
+   ========================================================================== */
+
+:root {
+  /* Fibonacci / Golden Spatial Scale (each step * 1.618) */
+  --space-3xs: 3px;
+  --space-2xs: 5px;
+  --space-xs: 8px;
+  --space-sm: 13px;
+  --space-md: 21px;
+  --space-lg: 34px;
+  --space-xl: 55px;
+  --space-2xl: 89px;
+
+  /* Golden Modular Typography Scale (1rem = 14px via html 87.5%) */
+  --text-2xs: 0.786rem;
+  --text-xs: 0.786rem;
+  --text-sm: 0.9rem;
+  --text-base: 1rem;
+  --text-md: 1.272rem;
+  --text-xl: 2.618rem;
+  --text-2xl: clamp(2.618rem, 4.2vw, 4.236rem);
+
+  /* Layout Golden Proportions (rail = phi^-3 ~ 23.6vw) */
+  --page-pad-y: clamp(21px, 3vw, 34px);
+  --page-pad-x: clamp(21px, 3.82vw, 55px);
+  --rail: clamp(168px, 23.6vw, 258px);
+
+  /* Canonical Typography & Motion Easing */
+  --mono: 'Martian Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ease-water: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-settle: cubic-bezier(0.25, 1, 0.5, 1);
+
+  /* Compositor-Only Transition Tokens (GPU transform + opacity only) */
+  --transition-fast: 150ms ease-out;
+  --transition-water: 220ms var(--ease-water);
+  --transition-opacity: opacity 180ms var(--ease-water);
+  --transition-transform: transform 200ms var(--ease-water);
+  --transition-composited: transform 200ms var(--ease-water), opacity 180ms var(--ease-water);
+
+  /* Polarity: Daylight Opaline Glass (air / default) */
+  --glass-fill: oklch(0.985 0.008 236 / 0.56);
+  --glass-fill-solid: oklch(0.978 0.010 236 / 0.92);
+  --glass-control-fill: oklch(0.990 0.006 236 / 0.62);
+  --glass-pill-fill: oklch(0.990 0.006 236 / 0.62);
+  --glass-rim-top: oklch(0.998 0.004 236 / 0.88);
+  --glass-rim-side: oklch(0.24 0.028 242 / 0.14);
+  --glass-shadow: 0 18px 42px -28px oklch(0.20 0.030 242 / 0.22);
+  --glass-blur: 14px;
+  --glass-control-blur: 10px;
+  --glass-backdrop-fill: oklch(0.06 0.014 248 / 0.82);
+
+  /* Cross-Site Opaline Veil Polarity Colors */
+  --veil-bg-air: oklch(0.945 0.018 234);
+  --veil-bg-dev: oklch(0.11 0.018 248);
+  --veil-bg: var(--veil-bg-air);
+  --veil-duration: 160ms;
+  --veil-dissolve-duration: 220ms;
+}
+
+/* Polarity: Obsidian Glass (dev) */
+html[data-polarity="dev"],
+html[data-surface-site="dev"] {
+  --glass-fill: oklch(0.11 0.020 248 / 0.66);
+  --glass-fill-solid: oklch(0.11 0.020 248 / 0.94);
+  --glass-control-fill: oklch(0.14 0.022 248 / 0.56);
+  --glass-pill-fill: oklch(0.14 0.022 248 / 0.72);
+  --glass-rim-top: oklch(0.92 0.022 232 / 0.34);
+  --glass-rim-side: oklch(0.96 0.008 242 / 0.15);
+  --glass-shadow: 0 22px 48px -28px oklch(0.04 0.012 250 / 0.72);
+  --veil-bg: var(--veil-bg-dev);
+}
+
+/* ==========================================================================
+   COMPOSITOR-ONLY TRANSITION UTILITIES
+   ========================================================================== */
+.surface-transition-opacity {
+  transition: var(--transition-opacity);
+}
+
+.surface-transition-transform {
+  transition: var(--transition-transform);
+}
+
+.surface-transition-composited {
+  transition: var(--transition-composited);
+}
+
+/* ==========================================================================
+   ATTRIBUTE-DRIVEN OPALINE GLASS PRIMITIVE ([data-surface-glass])
+   Solid fallback by default; progressive translucent blur via @supports
+   ========================================================================== */
+[data-surface-glass=""],
+[data-surface-glass="panel"],
+[data-surface-glass="control"] {
+  background: var(--glass-fill-solid);
+}
+
+[data-surface-glass="pseudo"]::before {
+  background: var(--glass-fill-solid);
+}
+
+[data-surface-glass="backdrop"]::backdrop {
+  background: var(--glass-backdrop-fill);
+}
+
+@supports (backdrop-filter: blur(1px)) {
+  [data-surface-glass=""],
+  [data-surface-glass="panel"] {
+    background: var(--glass-fill);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+  }
+
+  [data-surface-glass="control"] {
+    background: var(--glass-control-fill);
+    backdrop-filter: blur(var(--glass-control-blur));
+    -webkit-backdrop-filter: blur(var(--glass-control-blur));
+  }
+
+  [data-surface-glass="pseudo"]::before {
+    background: var(--glass-fill);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+  }
+
+  [data-surface-glass="backdrop"]::backdrop {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+}
+
+/* ==========================================================================
+   CROSS-SITE GPU-COMPOSITED OPALINE EXIT & ENTRY VEIL (opacity only)
+   ========================================================================== */
+html[data-veil-entry="air"] {
+  background: var(--veil-bg-air);
+}
+
+html[data-veil-entry="dev"] {
+  background: var(--veil-bg-dev);
+}
+
+html[data-veil-entry]::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: var(--veil-bg);
+  opacity: 1;
+  will-change: opacity;
+  transition: opacity var(--veil-dissolve-duration) var(--ease-water);
+}
+
+html[data-veil-entry="air"]::after {
+  background: var(--veil-bg-air);
+}
+
+html[data-veil-entry="dev"]::after {
+  background: var(--veil-bg-dev);
+}
+
+html[data-veil-entry="dissolving"]::after {
+  opacity: 0;
+}
+
+[data-surface-veil] {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  background: var(--veil-bg);
+  opacity: 0;
+  will-change: opacity;
+  transition: opacity var(--veil-duration) var(--ease-water);
+}
+
+[data-surface-veil][data-veil-polarity="air"] {
+  background: var(--veil-bg-air);
+}
+
+[data-surface-veil][data-veil-polarity="dev"] {
+  background: var(--veil-bg-dev);
+}
+
+[data-surface-veil][data-veil-state="exiting"],
+[data-surface-veil][data-veil-state="entering"] {
+  opacity: 1;
+}
+
+[data-surface-veil][data-veil-state="idle"],
+[data-surface-veil][data-veil-state="dissolving"] {
+  opacity: 0;
+}
+
+/* ==========================================================================
+   CENTRALIZED ACCESSIBILITY & POINTER MEDIA QUERIES
+   ========================================================================== */
+@media (pointer: coarse) {
+  [data-touch-target] {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  [data-touch-target="block"] {
+    min-height: 44px;
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  [data-surface-motion],
+  [data-surface-motion]::before,
+  [data-surface-motion]::after {
+    transform: none !important;
+    transition-property: opacity !important;
+    transition-duration: 160ms !important;
+    transition-delay: 0ms !important;
+  }
+
+  html[data-veil-entry]::after,
+  [data-surface-veil] {
+    transition: none !important;
+    opacity: 0 !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-surface-glass],
+  [data-surface-glass="pseudo"]::before,
+  [data-surface-glass="backdrop"]::backdrop {
+    background: var(--glass-fill-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root,
+  html[data-polarity="dev"],
+  html[data-surface-site="dev"] {
+    --glass-fill: var(--glass-fill-solid);
+    --glass-control-fill: var(--glass-fill-solid);
+    --glass-pill-fill: var(--glass-fill-solid);
+  }
+
+  [data-surface-glass],
+  [data-surface-glass="pseudo"]::before,
+  [data-surface-glass="backdrop"]::backdrop {
+    background: var(--glass-fill-solid) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
