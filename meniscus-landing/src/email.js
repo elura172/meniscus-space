@@ -566,3 +566,117 @@ export async function sendWaitlistNotifications({ env, entry, sessionTitle, mode
     })
   ]);
 }
+
+/**
+ * Send a concise email alert when a client or practitioner posts a new 1:1 thread reply.
+ * Never embeds or requires raw bearer tokens from D1.
+ */
+export async function sendThreadReplyNotification({
+  env,
+  thread,
+  senderRole = 'client',
+  senderName = '',
+  messageBody = '',
+  siteOrigin = 'https://air.meniscus.space'
+}) {
+  if (!thread || thread.channel_type === 'sanctuary') {
+    return { delivered: false, provider: 'skipped', messageId: null };
+  }
+
+  const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
+  const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
+  const cleanOrigin = String(siteOrigin || env?.PUBLIC_SITE_URL || env?.SITE_ORIGIN || 'https://air.meniscus.space')
+    .trim()
+    .replace(/\/+$/, '');
+  const cleanBody = String(messageBody || '').trim().slice(0, 1200);
+  const threadTitle = sanitizeHeaderText(thread.title || (thread.channel_type === 'booking' ? 'Booking Thread' : 'Correspondence Thread'));
+  const channelLabel = thread.channel_type === 'booking' ? 'Booking Portal' : 'Questions & Correspondence';
+
+  if (senderRole === 'practitioner') {
+    const clientEmail = String(thread.participant_email || '').trim();
+    if (!clientEmail) {
+      return { delivered: false, provider: 'skipped_no_recipient', messageId: null };
+    }
+    const clientName = String(thread.participant_name || '').trim();
+    const portalUrl = `${cleanOrigin}/#booking`;
+    const portalGuidance =
+      thread.channel_type === 'booking'
+        ? `Open your personal session portal link from your booking confirmation email, or visit ${portalUrl} to view your thread.`
+        : `Return to 02 Questions & Correspondence at ${portalUrl} to read and reply in your browser.`;
+
+    const subject = sanitizeHeaderText(`New note from ${organizerName} · ${threadTitle}`);
+    const text = [
+      `${PRACTICE_CONFIG.practiceName} · New Practitioner Note`,
+      clientName ? `\nHi ${clientName},` : '',
+      `\n${organizerName} left a new note in your ${channelLabel} thread (${threadTitle}):`,
+      '',
+      cleanBody || '(New practice note or audio transmission available in your portal.)',
+      '',
+      portalGuidance
+    ]
+      .filter(line => line !== '')
+      .join('\n');
+
+    const html = `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; color: #19242e; line-height: 1.62; max-width: 540px; padding: 16px 4px;">
+        <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #216e9c; margin: 0 0 8px 0;">
+          ${escapeHtml(PRACTICE_CONFIG.practiceName)} · ${escapeHtml(channelLabel)}
+        </p>
+        <h1 style="font-size: 20px; font-weight: 400; margin: 0 0 12px 0; color: #19242e;">
+          New note from ${escapeHtml(organizerName)}
+        </h1>
+        ${clientName ? `<p style="font-size: 14px; color: #2f3e4b; margin: 0 0 10px 0;">Hi ${escapeHtml(clientName)},</p>` : ''}
+        <div style="border-left: 2px solid #216e9c; padding: 6px 0 6px 12px; margin: 0 0 16px 0; font-size: 14px; color: #19242e; white-space: pre-wrap;">${escapeHtml(cleanBody || 'A new practice note is waiting in your portal.')}</div>
+        <p style="font-size: 13px; color: #2f3e4b; margin: 0;">
+          ${escapeHtml(portalGuidance)}
+        </p>
+      </div>
+    `.trim();
+
+    return dispatchSingleEmail(env, {
+      to: clientEmail,
+      fromName: organizerName,
+      replyTo: organizerEmail,
+      subject,
+      text,
+      html,
+      attachments: []
+    });
+  }
+
+  // Client reply -> notify practitioner
+  const cleanSender = sanitizeHeaderText(senderName || thread.participant_name || thread.participant_email || 'Client');
+  const clientEmail = String(thread.participant_email || '').trim();
+  const subject = sanitizeHeaderText(`[Thread Reply] ${cleanSender} · ${threadTitle}`);
+  const text = [
+    `CLIENT THREAD REPLY · ${channelLabel}`,
+    '',
+    `Thread: ${threadTitle}`,
+    `From: ${cleanSender}${clientEmail ? ` <${clientEmail}>` : ''}`,
+    '',
+    cleanBody,
+    '',
+    `Portal: ${cleanOrigin}/#practitioner`
+  ].join('\n');
+
+  const html = `
+    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; color: #19242e; line-height: 1.6; max-width: 560px; padding: 16px 4px;">
+      <p style="font-family: ui-monospace, Menlo, monospace; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #216e9c; margin: 0 0 6px 0;">
+        Client Thread Reply · ${escapeHtml(channelLabel)}
+      </p>
+      <h2 style="font-size: 19px; font-weight: 500; margin: 0 0 10px 0;">${escapeHtml(cleanSender)} · ${escapeHtml(threadTitle)}</h2>
+      ${clientEmail ? `<p style="font-size: 13px; color: #546370; margin: 0 0 12px 0;"><strong>Client Email:</strong> ${escapeHtml(clientEmail)}</p>` : ''}
+      <div style="border-top: 1px solid #d9e1e8; padding-top: 12px; font-size: 14px; white-space: pre-wrap;">${escapeHtml(cleanBody)}</div>
+    </div>
+  `.trim();
+
+  return dispatchSingleEmail(env, {
+    to: organizerEmail,
+    fromName: `${PRACTICE_CONFIG.practiceName} Thread`,
+    replyTo: clientEmail || organizerEmail,
+    subject,
+    text,
+    html,
+    attachments: []
+  });
+}

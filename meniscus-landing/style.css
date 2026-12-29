@@ -3141,6 +3141,13 @@ body.is-tension-hold .water-hold-cue::before {
   border-bottom: 1px solid var(--hairline);
 }
 
+.matrix-header-meta {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
 .matrix-badge {
   display: inline-flex;
   align-items: center;
@@ -3158,6 +3165,52 @@ body.is-tension-hold .water-hold-cue::before {
   height: 5px;
   border-radius: 50%;
   background: var(--el-wind);
+}
+
+.matrix-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--cerulean) 14%, transparent);
+  color: var(--cerulean);
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.matrix-unread-badge[hidden] {
+  display: none;
+}
+
+.matrix-sync-status {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.matrix-feed-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-3xs);
+}
+
+.matrix-feed-head .matrix-subkicker {
+  margin-bottom: 0;
+}
+
+.matrix-msg-count {
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
 }
 
 .matrix-subkicker {
@@ -3326,6 +3379,28 @@ body.is-tension-hold .water-hold-cue::before {
   gap: 2px;
 }
 
+.matrix-msg.is-unread {
+  padding-left: var(--space-sm);
+  border-left: 2px solid var(--cerulean);
+  background: color-mix(in oklch, var(--cerulean) 4%, transparent);
+}
+
+.matrix-new-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: color-mix(in oklch, var(--cerulean) 14%, transparent);
+  color: var(--cerulean);
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
+}
+
 .matrix-msg[data-role="system"] .matrix-msg-body {
   color: var(--muted);
 }
@@ -3387,6 +3462,67 @@ body.is-tension-hold .water-hold-cue::before {
   border-bottom-color: var(--cerulean);
 }
 
+.matrix-email-caption {
+  margin: var(--space-2xs) 0 0;
+  font-size: var(--text-2xs);
+  color: var(--muted);
+}
+
+.matrix-disclosure-wrap {
+  border-top: 1px solid var(--hairline);
+  padding-top: var(--space-2xs);
+}
+
+.matrix-disclosure-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) 0;
+  background: transparent;
+  border: 0;
+  font-family: var(--mono);
+  font-size: var(--text-2xs);
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  text-align: left;
+  cursor: pointer;
+  transition: color 150ms ease;
+}
+
+.matrix-disclosure-btn:hover {
+  color: var(--ink);
+}
+
+.matrix-disclosure-caret {
+  display: inline-block;
+  transition: transform 150ms ease;
+}
+
+.matrix-disclosure-btn[aria-expanded="true"] .matrix-disclosure-caret {
+  transform: rotate(90deg);
+}
+
+.matrix-disclosure-panel {
+  padding: var(--space-2xs) 0 var(--space-xs);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+
+.matrix-disclosure-panel[hidden] {
+  display: none;
+}
+
+.matrix-disclosure-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--ink-mid);
+  max-width: 64ch;
+}
+
 .matrix-id-bar {
   display: flex;
   align-items: baseline;
@@ -3406,6 +3542,10 @@ body.is-tension-hold .water-hold-cue::before {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-xs);
+}
+
+.matrix-id-form .note-action {
+  white-space: nowrap;
 }
 
 .matrix-id-input {
@@ -3484,7 +3624,7 @@ number-flow {
 /* Archival Ink-on-Paper Print Sheet */
 @media print {
   html, body { background: #fff; color: #000; }
-  .surface-frame, .skip-link, .horizon-datum, .stage-footer, .colophon-meta, .matrix-compose-form, .matrix-id-bar { display: none !important; }
+  .surface-frame, .skip-link, .horizon-datum, .stage-footer, .colophon-meta, .matrix-compose-form, .matrix-id-bar, .matrix-disclosure-wrap, .matrix-email-caption, .matrix-sync-status, .matrix-unread-badge { display: none !important; }
   .directory-label::before, .surface-epigraph::before, .stage-view::before, .colophon > .copyright::before, .colophon-meta::before { display: none !important; }
   .page, .has-stage .page { display: block; min-height: 0; padding: 0; }
   .directory-label { transform: none !important; margin-bottom: 21px; }

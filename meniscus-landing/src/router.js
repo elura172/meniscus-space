@@ -26,7 +26,8 @@ import {
   buildBookingCalendarArtifact,
   sendBookingNotifications,
   sendInquiryNotification,
-  sendWaitlistNotifications
+  sendWaitlistNotifications,
+  sendThreadReplyNotification
 } from './email.js';
 import {
   ensureMatrixTables,
@@ -36,6 +37,7 @@ import {
   createInquiryMatrixThread,
   postMessageToMatrixThread,
   connectClientMatrixId,
+  markMatrixThreadRead,
   loadSerializedThreadState,
   syncControlRoomCommands,
   proxyMatrixMedia,
@@ -1425,17 +1427,68 @@ export async function handleApiRequest(request, env, ctx = null) {
         return jsonResponse({ error: 'Sanctuary thread not found.' }, 404);
       }
 
+      const resolvedSenderName = senderName || thread.participant_name || 'Client';
       await postMessageToMatrixThread({
         db,
         env,
         thread,
         senderRole: 'client',
-        senderName: senderName || thread.participant_name || 'Client',
+        senderName: resolvedSenderName,
         body: message
+      });
+
+      await sendThreadReplyNotification({
+        env,
+        thread,
+        senderRole: 'client',
+        senderName: resolvedSenderName,
+        messageBody: message,
+        siteOrigin: getSiteOrigin(request, env)
+      }).catch(err => {
+        console.warn('Client thread reply email warning:', err?.message || String(err));
       });
 
       const state = await loadSerializedThreadState(db, env, thread);
       return jsonResponse(state, 201);
+    }
+
+    // POST /api/matrix/thread/read -> Mark a 1:1 booking or correspondence thread as read
+    if (pathname === '/api/matrix/thread/read' && method === 'POST') {
+      const limited = await enforceRateLimit(db, request, env, 'thread_read', 60, 5 * 60_000);
+      if (limited) return limited;
+
+      const body = await readJsonBody(request);
+      const rawToken = String(body.token || extractBearerToken(request) || '').trim();
+      if (!rawToken) {
+        return jsonResponse({ error: 'Missing thread token.' }, 401);
+      }
+
+      const tokenHash = await sha256Hex(rawToken);
+      let thread = await db
+        .prepare(`SELECT * FROM matrix_threads WHERE token_hash = ?1`)
+        .bind(tokenHash)
+        .first();
+
+      if (!thread) {
+        const booking = await db
+          .prepare(`SELECT * FROM bookings WHERE manage_token_hash = ?1 AND status != 'pending_payment'`)
+          .bind(tokenHash)
+          .first();
+        if (booking) {
+          thread = await ensureBookingMatrixThread({ db, env, booking, rawManageToken: rawToken });
+        }
+      }
+
+      if (!thread) {
+        return jsonResponse({ error: 'Sanctuary thread not found.' }, 404);
+      }
+
+      const readState = await markMatrixThreadRead(db, thread.id);
+      return jsonResponse({
+        ok: true,
+        clientLastReadAt: readState.clientLastReadAt,
+        unreadCount: readState.unreadCount
+      });
     }
 
     // POST /api/matrix/connect-id -> Connect personal @user:matrix.org ID for direct Element room invite
@@ -1484,6 +1537,7 @@ export async function handleApiRequest(request, env, ctx = null) {
         matrixUserId: connected.matrixUserId,
         dedicatedRoomId: connected.dedicatedRoomId,
         inviteMode: connected.inviteMode,
+        inviteSucceeded: connected.inviteSucceeded,
         matrix: state
       });
     }
