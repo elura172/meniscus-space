@@ -1635,6 +1635,7 @@ body.is-tension-hold .water-hold-cue::before {
 .el-seed.is-playable {
   cursor: pointer;
 }
+.el-seed-auto  { color: var(--cerulean); background: color-mix(in oklch, var(--cerulean) 10%, transparent); border-color: color-mix(in oklch, var(--cerulean) 28%, transparent); }
 .el-seed-space { color: var(--el-space); background: color-mix(in oklch, var(--el-space) 11%, transparent); border-color: color-mix(in oklch, var(--el-space) 26%, transparent); }
 .el-seed-wind  { color: var(--el-wind);  background: color-mix(in oklch, var(--el-wind) 11%, transparent);  border-color: color-mix(in oklch, var(--el-wind) 26%, transparent); }
 .el-seed-fire  { color: var(--el-fire);  background: color-mix(in oklch, var(--el-fire) 11%, transparent);  border-color: color-mix(in oklch, var(--el-fire) 26%, transparent); }

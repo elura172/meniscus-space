@@ -908,8 +908,10 @@ let selectedBreathTone = 'water';
 let breathActive = false;
 let breathSoundEnabled = false;
 let breathStartMs = 0;
+let breathPausedAtMs = 0;
 let breathBlend = 0;
 let breathPhaseVal = 0.5;
+let currentBreathPhaseKey = 'inhale';
 let lastBreathStage = '';
 let lastBreathCycle = 0;
 let breathIntervalId = 0;
@@ -917,6 +919,9 @@ let breathReturnFocus = null;
 
 // Pure Web Audio API Harmonic Resonator (Five Vocal Resonance Tones + Soft Singing Bowl)
 let audioCtx = null;
+let audioMasterGain = null;
+const activeResonantVoices = new Set();
+const pendingChimeTimeouts = new Set();
 const TONE_RESONATORS = {
   earth: { freq: 128.0, optics: [0.76, 0.84], label: 'LAM · 128 Hz', datum: 'LAM 128 Hz', tint: [0.88, 0.80, 0.60], waveFreq: 22.0 },
   water: { freq: 144.0, optics: [0.92, 1.15], label: 'BAM · 144 Hz', datum: 'BAM 144 Hz', tint: [0.56, 0.80, 0.94], waveFreq: 25.5 },
@@ -1072,15 +1077,85 @@ function triggerSilentCymaticPulse(ux, uy, waveFreq = 29.5, durationSec = 2.1){
 function ensureAudioContext(){
   const Ctx = window.AudioContext;
   if(!Ctx) return null;
-  if(!audioCtx) audioCtx = new Ctx();
+  if(!audioCtx){
+    audioCtx = new Ctx();
+    audioMasterGain = audioCtx.createGain();
+    audioMasterGain.gain.setValueAtTime(1, audioCtx.currentTime);
+    audioMasterGain.connect(audioCtx.destination);
+  } else if(!audioMasterGain){
+    audioMasterGain = audioCtx.createGain();
+    audioMasterGain.gain.setValueAtTime(1, audioCtx.currentTime);
+    audioMasterGain.connect(audioCtx.destination);
+  }
   if(audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
   return audioCtx;
+}
+
+function scheduleChimeTimeout(fn, delayMs){
+  const id = setTimeout(() => {
+    pendingChimeTimeouts.delete(id);
+    fn();
+  }, delayMs);
+  pendingChimeTimeouts.add(id);
+  return id;
+}
+
+function releaseResonantVoice(voice){
+  if(voice.stopTimer){
+    clearTimeout(voice.stopTimer);
+    voice.stopTimer = 0;
+  }
+  activeResonantVoices.delete(voice);
+  try { voice.filter.disconnect(); } catch {}
+  try { voice.gain.disconnect(); } catch {}
+}
+
+function stopAllResonantTones({ fadeMs = 60 } = {}){
+  for(const id of [...pendingChimeTimeouts]){
+    clearTimeout(id);
+    pendingChimeTimeouts.delete(id);
+  }
+  if(!audioCtx || activeResonantVoices.size === 0) return;
+  const now = Number(audioCtx.currentTime) || 0;
+  const fadeSec = Math.min(0.08, Math.max(0, fadeMs / 1000));
+  for(const voice of [...activeResonantVoices]){
+    if(voice.stopped) continue;
+    voice.stopped = true;
+    if(voice.stopTimer){
+      clearTimeout(voice.stopTimer);
+      voice.stopTimer = 0;
+    }
+    activeResonantVoices.delete(voice);
+    try {
+      voice.gain.gain.cancelScheduledValues(now);
+      const currentGain = Math.max(0, Number(voice.gain.gain.value) || 0);
+      voice.gain.gain.setValueAtTime(currentGain, now);
+      voice.gain.gain.linearRampToValueAtTime(0, now + fadeSec);
+    } catch {}
+    const stopAt = now + fadeSec + 0.01;
+    for(const osc of voice.oscillators){
+      try { osc.stop(stopAt); } catch {}
+    }
+    setTimeout(() => {
+      try { voice.filter.disconnect(); } catch {}
+      try { voice.gain.disconnect(); } catch {}
+    }, Math.ceil((fadeSec + 0.03) * 1000));
+  }
+}
+
+function resolveBreathToneKey(phaseKey = 'inhale'){
+  if(selectedBreathTone && selectedBreathTone !== 'auto' && TONE_RESONATORS[selectedBreathTone]){
+    return selectedBreathTone;
+  }
+  if(phaseKey === 'inhale') return 'earth';
+  if(phaseKey === 'hold') return 'wind';
+  return 'water';
 }
 
 function playResonantTone(elKey, { peakGain = 0.095, duration = 4.4, originEl = null } = {}){
   triggerToneCymatics(elKey, { duration, originEl });
   const ctx = ensureAudioContext();
-  if(!ctx) return;
+  if(!ctx || !audioMasterGain) return;
   const spec = TONE_RESONATORS[elKey] || TONE_RESONATORS.water;
   const now = ctx.currentTime;
 
@@ -1090,13 +1165,13 @@ function playResonantTone(elKey, { peakGain = 0.095, duration = 4.4, originEl = 
   filter.frequency.exponentialRampToValueAtTime(spec.freq * 2.1, now + duration);
   filter.Q.value = 0.8;
 
-  const master = ctx.createGain();
-  master.gain.setValueAtTime(0.0001, now);
-  master.gain.linearRampToValueAtTime(peakGain, now + 0.16);
-  master.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  const voiceGain = ctx.createGain();
+  voiceGain.gain.setValueAtTime(0.0001, now);
+  voiceGain.gain.linearRampToValueAtTime(peakGain, now + 0.16);
+  voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-  filter.connect(master);
-  master.connect(ctx.destination);
+  filter.connect(voiceGain);
+  voiceGain.connect(audioMasterGain);
 
   // Warm bronze-bowl / resonant vocal overtone triad with organic 0.65Hz beating
   const partials = [
@@ -1105,6 +1180,10 @@ function playResonantTone(elKey, { peakGain = 0.095, duration = 4.4, originEl = 
     { f: spec.freq * 2.0,   gain: 0.16, type: 'sine' },
     { f: spec.freq * 3.0,   gain: 0.045, type: 'triangle' }
   ];
+
+  const oscillators = [];
+  const voice = { gain: voiceGain, filter, oscillators, stopTimer: 0, stopped: false };
+  activeResonantVoices.add(voice);
 
   partials.forEach(p => {
     const osc = ctx.createOscillator();
@@ -1115,8 +1194,18 @@ function playResonantTone(elKey, { peakGain = 0.095, duration = 4.4, originEl = 
     osc.connect(g);
     g.connect(filter);
     osc.start(now);
-    osc.stop(now + duration + 0.08);
+    oscillators.push(osc);
   });
+
+  voice.stopTimer = setTimeout(() => {
+    if(voice.stopped) return;
+    voice.stopped = true;
+    const stopNow = Number(ctx.currentTime) || 0;
+    for(const osc of voice.oscillators){
+      try { osc.stop(stopNow); } catch {}
+    }
+    releaseResonantVoice(voice);
+  }, Math.ceil((duration + 0.08) * 1000));
 }
 
 function uvSpan(){
@@ -1183,7 +1272,18 @@ function paintStaticIfReduced(){
   if(reduced.matches && draw && !lost) draw();
 }
 
+function syncBreathLoop(){
+  clearInterval(breathIntervalId);
+  breathIntervalId = 0;
+  if(breathActive && reduced.matches && !document.hidden){
+    breathIntervalId = setInterval(() => {
+      if(breathActive && !document.hidden) updateBreathReadout(performance.now());
+    }, 250);
+  }
+}
+
 function updateBreathReadout(now){
+  if(document.hidden) return;
   const cadence = BREATH_CADENCES[activeBreathCadence] || BREATH_CADENCES.settling;
   const cycleSec = cadence.phases.reduce((sum, p) => sum + p.dur, 0);
   const elapsedSec = Math.max(0, (now - breathStartMs) / 1000);
@@ -1204,6 +1304,7 @@ function updateBreathReadout(now){
 
   const stage = activePhase.label;
   const phaseKey = activePhase.key;
+  currentBreathPhaseKey = phaseKey;
   const phaseFrac = Math.min(1, Math.max(0, phaseOffset / Math.max(0.01, activePhase.dur)));
   const remaining = Math.max(1, Math.ceil(activePhase.dur - phaseOffset));
 
@@ -1223,7 +1324,16 @@ function updateBreathReadout(now){
     if(reduced.matches){
       ringEl.style.transform = '';
       ringEl.style.strokeDasharray = BREATH_RING_CIRCUMFERENCE.toFixed(2);
-      const strokeProgress = phaseKey === 'exhale' ? (1 - phaseFrac) : phaseFrac;
+      let strokeProgress = 0.0;
+      if(phaseKey === 'inhale'){
+        strokeProgress = phaseFrac;
+      } else if(phaseKey === 'hold'){
+        strokeProgress = 1.0;
+      } else if(phaseKey === 'exhale'){
+        strokeProgress = 1 - phaseFrac;
+      } else {
+        strokeProgress = 0.0;
+      }
       ringEl.style.strokeDashoffset = (BREATH_RING_CIRCUMFERENCE * (1 - strokeProgress)).toFixed(2);
     } else {
       ringEl.style.strokeDasharray = '';
@@ -1251,7 +1361,7 @@ function updateBreathReadout(now){
       }
     }
     if(breathSoundEnabled){
-      const toneKey = selectedBreathTone || (phaseKey === 'inhale' ? 'earth' : phaseKey === 'hold' ? 'wind' : 'water');
+      const toneKey = resolveBreathToneKey(phaseKey);
       playResonantTone(toneKey, { peakGain: 0.048, duration: 3.6 });
     }
   }
@@ -1533,6 +1643,10 @@ function sync(){
     ringEl.style.strokeDasharray = '';
     ringEl.style.strokeDashoffset = '';
   }
+  syncBreathLoop();
+  if(breathActive && !document.hidden){
+    updateBreathReadout(performance.now());
+  }
   if(draw && !lost) draw();
   start();
 }
@@ -1621,7 +1735,25 @@ document.documentElement.addEventListener('pointerleave', () => {
     recomputeOpticalTargets();
   }
 });
-document.addEventListener('visibilitychange', () => { if(document.hidden) stop(); else start(); });
+document.addEventListener('visibilitychange', () => {
+  if(document.hidden){
+    stop();
+    if(breathActive){
+      if(!breathPausedAtMs) breathPausedAtMs = performance.now();
+      syncBreathLoop();
+      stopAllResonantTones();
+    }
+  } else {
+    if(breathActive && breathPausedAtMs){
+      const now = performance.now();
+      breathStartMs += Math.max(0, now - breathPausedAtMs);
+      breathPausedAtMs = 0;
+      updateBreathReadout(now);
+    }
+    syncBreathLoop();
+    start();
+  }
+});
 
 // Unified pointer, horizontal touch scrub (10px dead zone), and keyboard optical bench
 document.querySelectorAll('.work-ledger').forEach(ledger => {
@@ -2059,18 +2191,18 @@ function setBreathPacer(open){
   if(breathActive){
     if(overlay && !overlay.open) overlay.showModal();
     breathStartMs = performance.now();
+    breathPausedAtMs = document.hidden ? breathStartMs : 0;
+    currentBreathPhaseKey = 'inhale';
     lastBreathStage = '';
     lastBreathCycle = 0;
     targetSwell = PHI;
     triggerCapillaryDrop(innerWidth * 0.5, innerHeight * 0.5, 0.65);
-    updateBreathReadout(breathStartMs);
-    if(reduced.matches){
-      breathIntervalId = setInterval(() => {
-        if(breathActive) updateBreathReadout(performance.now());
-      }, 250);
-    }
+    if(!document.hidden) updateBreathReadout(breathStartMs);
+    syncBreathLoop();
     (document.querySelector('#breath-sound-btn') || overlay)?.focus({ preventScroll: true });
   } else {
+    breathPausedAtMs = 0;
+    stopAllResonantTones();
     if(overlay && overlay.open) overlay.close();
     previewToneKey = null;
     syncStageTide();
@@ -2114,7 +2246,12 @@ document.addEventListener('click', event => {
     breathSoundEnabled = !breathSoundEnabled;
     breathSoundBtn.setAttribute('aria-pressed', breathSoundEnabled ? 'true' : 'false');
     breathSoundBtn.textContent = breathSoundEnabled ? 'Tone: on' : 'Tone: off';
-    if(breathSoundEnabled) playResonantTone(selectedBreathTone || 'water', { peakGain: 0.052, duration: 3.0 });
+    if(breathSoundEnabled){
+      ensureAudioContext();
+      playResonantTone(resolveBreathToneKey(currentBreathPhaseKey), { peakGain: 0.052, duration: 3.0 });
+    } else {
+      stopAllResonantTones();
+    }
     dropFromElement(breathSoundBtn, 0.36);
     return;
   }
@@ -2136,9 +2273,10 @@ document.addEventListener('click', event => {
       const overlay = document.querySelector('#breath-overlay');
       if(overlay) overlay.setAttribute('aria-label', `Guided ${spec.label.replace(/\s+/g, '')} breath pacer`);
       breathStartMs = performance.now();
+      breathPausedAtMs = document.hidden ? breathStartMs : 0;
       lastBreathStage = '';
       lastBreathCycle = 0;
-      if(breathActive) updateBreathReadout(breathStartMs);
+      if(breathActive && !document.hidden) updateBreathReadout(breathStartMs);
       dropFromElement(breathCadenceChip, 0.38);
     }
     return;
@@ -2154,8 +2292,11 @@ document.addEventListener('click', event => {
       btn.classList.toggle('is-selected', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    playResonantTone(elKey, { peakGain: 0.068, duration: 3.8, originEl: breathToneChip });
-    const spec = TONE_RESONATORS[elKey];
+    const resolvedKey = resolveBreathToneKey(currentBreathPhaseKey);
+    if(breathSoundEnabled){
+      playResonantTone(resolvedKey, { peakGain: 0.068, duration: 3.8, originEl: breathToneChip });
+    }
+    const spec = TONE_RESONATORS[resolvedKey];
     if(spec){
       targetOptics = [...spec.optics];
       currentOptics = [...spec.optics];
@@ -2748,13 +2889,18 @@ function initSanctuaryNejang(){
   const TIMER_TOTAL_SEC = 30 * 60;
   const TIMER_RING_CIRC = 2 * Math.PI * 16;
   let timerSec = TIMER_TOTAL_SEC;
+  let timerRemainingMs = TIMER_TOTAL_SEC * 1000;
+  let timerEndAtMs = 0;
   let timerId = 0;
+  let timerChimeEnabled = true;
+  let lastAnnouncedMilestoneBlock = Math.floor(TIMER_TOTAL_SEC / 300);
   const timerMinFlow = document.querySelector('#nejang-timer-min-flow');
   const timerSecFlow = document.querySelector('#nejang-timer-sec-flow');
   const timerStatus = document.querySelector('#nejang-timer-status');
   const timerLive = document.querySelector('#nejang-timer-live');
   const timerStartBtn = document.querySelector('#nejang-timer-start');
   const timerResetBtn = document.querySelector('#nejang-timer-reset');
+  const timerChimeBtn = document.querySelector('#nejang-timer-chime');
   const timerRingProgress = document.querySelector('#nejang-timer-ring-progress');
 
   function announceTimer(msg){
@@ -2784,40 +2930,83 @@ function initSanctuaryNejang(){
     return `${m}:${s}`;
   }
 
-  timerStartBtn?.addEventListener('click', () => {
-    if(timerId){
+  function syncWarmupTimer(nowMs = Date.now()){
+    if(!timerId || !timerEndAtMs) return;
+    timerRemainingMs = Math.max(0, timerEndAtMs - nowMs);
+    const nextSec = Math.ceil(timerRemainingMs / 1000);
+    if(nextSec <= 0){
       clearInterval(timerId);
       timerId = 0;
+      timerEndAtMs = 0;
+      timerRemainingMs = 0;
+      timerSec = 0;
+      syncTimerFlows(0);
+      if(timerStartBtn) timerStartBtn.textContent = 'Restart 30m warm-up';
+      if(timerStatus) timerStatus.textContent = '30m warm-up (Ku Nye) complete';
+      announceTimer('30-minute warm-up complete.');
+      if(timerChimeEnabled){
+        playResonantTone('earth', { peakGain: 0.075, duration: 5.2 });
+        scheduleChimeTimeout(() => {
+          if(timerChimeEnabled) playResonantTone('space', { peakGain: 0.055, duration: 4.8 });
+        }, 420);
+      }
+      return;
+    }
+    if(nextSec !== timerSec){
+      timerSec = nextSec;
+      const t = fmtTime(timerSec);
+      syncTimerFlows(timerSec);
+      if(timerStatus) timerStatus.textContent = `${t} remaining`;
+      const block = Math.floor(timerSec / 300);
+      if(timerSec > 0 && block < lastAnnouncedMilestoneBlock){
+        lastAnnouncedMilestoneBlock = block;
+        const milestoneMin = (block + 1) * 5;
+        if(timerSec % 300 === 0){
+          announceTimer(`${Math.round(timerSec / 60)} minutes remaining in warm-up.`);
+        } else if(milestoneMin < 30){
+          announceTimer(`${Math.ceil(timerSec / 60)} minutes remaining in warm-up.`);
+        }
+      }
+    }
+  }
+
+  timerChimeBtn?.addEventListener('click', () => {
+    timerChimeEnabled = !timerChimeEnabled;
+    timerChimeBtn.setAttribute('aria-pressed', timerChimeEnabled ? 'true' : 'false');
+    timerChimeBtn.textContent = timerChimeEnabled ? 'Chime: on' : 'Chime: off';
+    if(timerChimeEnabled){
+      ensureAudioContext();
+    } else {
+      stopAllResonantTones();
+    }
+    dropFromElement(timerChimeBtn, 0.32);
+  });
+
+  timerStartBtn?.addEventListener('click', () => {
+    if(timerId){
+      timerRemainingMs = Math.max(0, timerEndAtMs - Date.now());
+      timerSec = Math.ceil(timerRemainingMs / 1000);
+      clearInterval(timerId);
+      timerId = 0;
+      timerEndAtMs = 0;
+      syncTimerFlows(timerSec);
+      if(timerStatus) timerStatus.textContent = `${fmtTime(timerSec)} remaining`;
       timerStartBtn.textContent = 'Resume 30m warm-up timer';
       announceTimer(`Warm-up timer paused with ${fmtTime(timerSec)} remaining.`);
     } else {
-      const isFresh = timerSec === 30 * 60 || timerSec === 0;
-      if(timerSec === 0){
-        timerSec = 30 * 60;
+      ensureAudioContext();
+      const isFresh = timerRemainingMs === TIMER_TOTAL_SEC * 1000 || timerRemainingMs <= 0;
+      if(timerRemainingMs <= 0){
+        timerRemainingMs = TIMER_TOTAL_SEC * 1000;
+        timerSec = TIMER_TOTAL_SEC;
+        lastAnnouncedMilestoneBlock = Math.floor(TIMER_TOTAL_SEC / 300);
         syncTimerFlows(timerSec);
         if(timerStatus) timerStatus.textContent = '30:00 remaining';
       }
+      timerEndAtMs = Date.now() + timerRemainingMs;
       timerStartBtn.textContent = 'Pause timer';
       announceTimer(isFresh ? '30-minute warm-up timer started.' : `Warm-up timer resumed with ${fmtTime(timerSec)} remaining.`);
-      timerId = setInterval(() => {
-        if(timerSec > 0){
-          timerSec--;
-          const t = fmtTime(timerSec);
-          syncTimerFlows(timerSec);
-          if(timerStatus) timerStatus.textContent = `${t} remaining`;
-          if(timerSec > 0 && timerSec % 300 === 0){
-            announceTimer(`${Math.round(timerSec / 60)} minutes remaining in warm-up.`);
-          }
-        } else {
-          clearInterval(timerId);
-          timerId = 0;
-          timerStartBtn.textContent = 'Warm-up complete';
-          if(timerStatus) timerStatus.textContent = '30m warm-up (Ku Nye) complete';
-          announceTimer('30-minute warm-up complete.');
-          playResonantTone('earth', { peakGain: 0.075, duration: 5.2 });
-          setTimeout(() => playResonantTone('space', { peakGain: 0.055, duration: 4.8 }), 420);
-        }
-      }, 1000);
+      timerId = setInterval(() => syncWarmupTimer(Date.now()), 250);
     }
     dropFromElement(timerStartBtn, 0.45);
   });
@@ -2825,12 +3014,22 @@ function initSanctuaryNejang(){
   timerResetBtn?.addEventListener('click', () => {
     clearInterval(timerId);
     timerId = 0;
-    timerSec = 30 * 60;
+    timerEndAtMs = 0;
+    timerRemainingMs = TIMER_TOTAL_SEC * 1000;
+    timerSec = TIMER_TOTAL_SEC;
+    lastAnnouncedMilestoneBlock = Math.floor(TIMER_TOTAL_SEC / 300);
+    stopAllResonantTones();
     syncTimerFlows(timerSec);
     if(timerStatus) timerStatus.textContent = '30:00 remaining';
     if(timerStartBtn) timerStartBtn.textContent = 'Start 30m warm-up timer';
     announceTimer('Warm-up timer reset to 30 minutes.');
     dropFromElement(timerResetBtn, 0.32);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if(!document.hidden && timerId){
+      syncWarmupTimer(Date.now());
+    }
   });
 
   // Live 30-Day Lunar Cycle Body Focus (La) + Interactive 1-30 Scrubber
