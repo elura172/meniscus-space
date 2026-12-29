@@ -243,8 +243,10 @@ summary:focus-visible,
   filter: invert(1) brightness(1.06);
   transition: transform 520ms var(--ease-water), filter 260ms ease;
 }
-.masthead-mark:active {
-  transform: scale(0.955);
+@media (prefers-reduced-motion: no-preference) {
+  .masthead-mark:active {
+    transform: scale(0.955);
+  }
 }
 .masthead-mark.is-pulsed img {
   transform: rotate(14deg) scale(1.03);
@@ -980,8 +982,10 @@ body.is-instant .surface-epigraph {
   color: var(--ink);
   background: color-mix(in oklch, var(--chip-accent) 18%, oklch(0.14 0.022 248 / 0.78));
 }
-.work-filter-chip:active {
-  transform: scale(0.97);
+@media (prefers-reduced-motion: no-preference) {
+  .work-filter-chip:active {
+    transform: scale(0.97);
+  }
 }
 .work-filter-count {
   font-family: var(--mono);
@@ -1036,7 +1040,11 @@ body.is-instant .surface-epigraph {
 }
 .work-preview-card:hover {
   border-color: var(--cerulean);
-  transform: translateY(-1px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .work-preview-card:hover {
+    transform: translateY(-1px);
+  }
 }
 .work-preview-card:hover .work-preview-meta {
   color: var(--cerulean);
@@ -1239,8 +1247,10 @@ body.is-instant .surface-epigraph {
   border: 1.5px solid var(--ink);
   box-shadow: 0 0 10px oklch(0.76 0.125 232 / 0.58);
 }
-.bench-slider:active::-webkit-slider-thumb {
-  transform: scale(1.22);
+@media (prefers-reduced-motion: no-preference) {
+  .bench-slider:active::-webkit-slider-thumb {
+    transform: scale(1.22);
+  }
 }
 
 .specimen-cta {
@@ -1783,12 +1793,14 @@ body.is-tension-hold .water-hold-cue::before {
 }
 
 /* Tactile Press Feedback (:active) */
-.signal-pill:active,
-.bench-pill:active,
-.bench-dock-toggle:active,
-.note-action:active,
-.specimen-plate:active {
-  transform: scale(0.975);
+@media (prefers-reduced-motion: no-preference) {
+  .signal-pill:active,
+  .bench-pill:active,
+  .bench-dock-toggle:active,
+  .note-action:active,
+  .specimen-plate:active {
+    transform: scale(0.975);
+  }
 }
 
 /* Unified Optical-Bench Transforms (pointer hover, touch scrub, and keyboard focus) */
@@ -1829,16 +1841,13 @@ body.is-tension-hold .water-hold-cue::before {
 /* Pointer-only Hover & Live Optical-Bench Enhancements */
 @media (hover: hover) and (pointer: fine) {
   .masthead-mark:hover { opacity: 0.88; }
-  .masthead-mark:hover img { transform: rotate(6deg) scale(1.015); }
   .horizon-datum:hover .datum-label { color: var(--ink); }
   .horizon-datum:hover .datum-rule { background: var(--cerulean); }
   .sibling-link:hover { color: var(--cerulean); }
   .index-links a:hover {
     color: var(--ink);
-    transform: translateX(var(--space-3xs));
   }
   .epigraph-enter:hover { color: var(--cerulean); }
-  .epigraph-enter:hover .epigraph-arrow { transform: translateX(var(--space-3xs)); }
   .ledger-item:hover::after { opacity: 1; }
   .specimen-plate:hover svg { filter: drop-shadow(0 0 5px oklch(0.76 0.125 232 / 0.30)); }
   .specimen-plate:hover .plate-caption { color: var(--cerulean); }
@@ -1851,6 +1860,15 @@ body.is-tension-hold .water-hold-cue::before {
     border-color: var(--pill-accent);
     color: var(--ink);
   }
+  .note-action:hover { color: var(--cerulean); }
+  .text-link:hover { color: var(--cerulean); }
+  .colophon:hover .shortcut-hint { color: var(--ink); }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .masthead-mark:hover img { transform: rotate(6deg) scale(1.015); }
+  .index-links a:hover { transform: translateX(var(--space-3xs)); }
+  .epigraph-enter:hover .epigraph-arrow { transform: translateX(var(--space-3xs)); }
   .ledger-item:hover .meniscus-curve {
     transform: translateY(calc(var(--seam-u, 0) * 1.2px)) scaleY(calc(1 + var(--seam-u, 0) * 0.05));
     transition: transform 130ms ease-out;
@@ -1880,9 +1898,6 @@ body.is-tension-hold .water-hold-cue::before {
     transform: translate3d(calc(var(--seam-u, 0) * 4.2px), 0, 0);
     transition: transform 140ms ease-out;
   }
-  .note-action:hover { color: var(--cerulean); }
-  .text-link:hover { color: var(--cerulean); }
-  .colophon:hover .shortcut-hint { color: var(--ink); }
 }
 
 @media (pointer: coarse) {
@@ -2059,54 +2074,6 @@ body.is-tension-hold .water-hold-cue::before {
   .horizon-datum { display: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-delay: 0ms !important;
-    animation-iteration-count: 1 !important;
-  }
-  .masthead-mark,
-  .masthead-mark img,
-  .index-links a,
-  .epigraph-arrow,
-  .specimen-plate svg *,
-  .signal-pill,
-  .bench-pill,
-  .bench-dock-toggle,
-  .specimen-body,
-  .drawer-stack,
-  .brief-form,
-  .stage-view,
-  .surface-epigraph {
-    transform: none !important;
-  }
-  a,
-  button,
-  .ledger-item::after,
-  .ledger-idx,
-  .ledger-title,
-  .plate-caption,
-  .datum-label,
-  .datum-rule,
-  .signal-pill,
-  .bench-pill,
-  .bench-dock-toggle,
-  .surface-bench-dock,
-  .specimen-body,
-  .drawer-stack,
-  .brief-form,
-  .stage-view,
-  .surface-epigraph,
-  .water-hold-cue {
-    transition-property: opacity, color, background-color, border-color !important;
-    transition-duration: 180ms !important;
-    transition-delay: 0ms !important;
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
   .surface-epigraph::before,
   .stage-view::before,
@@ -2156,4 +2123,34 @@ body.is-tension-hold .water-hold-cue::before {
   .has-stage .surface-epigraph { display: none !important; }
   .ledger-drawer { grid-template-rows: 1fr !important; visibility: visible !important; }
   .specimen-body, .drawer-stack, .brief-form { opacity: 1 !important; transform: none !important; }
+}
+
+/* Cascade-Safe Vestibular Reduced-Motion Guardrail (must remain last) */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, color, background-color, border-color, stroke, stroke-dashoffset !important;
+    transition-duration: 180ms !important;
+    transition-delay: 0ms !important;
+  }
+  .masthead-mark,
+  .masthead-mark img,
+  .index-links a,
+  .epigraph-arrow,
+  .specimen-plate svg *,
+  .signal-pill,
+  .bench-pill,
+  .bench-dock-toggle,
+  .specimen-body,
+  .drawer-stack,
+  .brief-form,
+  .stage-view,
+  .surface-epigraph {
+    transform: none !important;
+  }
 }

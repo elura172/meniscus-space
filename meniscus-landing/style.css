@@ -212,8 +212,10 @@ a, button { touch-action: manipulation; }
   object-fit: contain;
   transition: transform 520ms var(--ease-water);
 }
-.masthead-mark:active {
-  transform: scale(0.955);
+@media (prefers-reduced-motion: no-preference) {
+  .masthead-mark:active {
+    transform: scale(0.955);
+  }
 }
 .masthead-mark.is-pulsed img {
   transform: rotate(14deg) scale(1.03);
@@ -609,8 +611,10 @@ body.is-breathing .colophon {
   color: var(--ink);
   background: color-mix(in oklch, var(--cerulean) 14%, oklch(0.995 0.004 230 / 0.85));
 }
-.breath-chip:active {
-  transform: scale(0.97);
+@media (prefers-reduced-motion: no-preference) {
+  .breath-chip:active {
+    transform: scale(0.97);
+  }
 }
 .breath-tone-bar .el-seed.is-selected {
   border-color: currentColor;
@@ -1428,8 +1432,10 @@ body.is-tension-hold .water-hold-cue::before {
   border-color: var(--cerulean);
   color: var(--cerulean);
 }
-.lha-step-btn:active {
-  transform: scale(0.96);
+@media (prefers-reduced-motion: no-preference) {
+  .lha-step-btn:active {
+    transform: scale(0.96);
+  }
 }
 .lha-day-slider {
   flex: 1;
@@ -1547,7 +1553,16 @@ body.is-tension-hold .water-hold-cue::before {
 .nejang-pill:hover::before,
 .nejang-pill.is-selected::before {
   opacity: 1;
+}
+
+.nejang-pill.is-selected::before {
   transform: scale(1.25);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nejang-pill:hover::before {
+    transform: scale(1.25);
+  }
 }
 
 .nejang-keys-grid {
@@ -2550,19 +2565,33 @@ body.is-tension-hold .water-hold-cue::before {
   }
   .index-links a:hover {
     color: var(--ink);
-    transform: translateX(var(--space-3xs));
   }
   .epigraph-enter:hover {
     color: var(--cerulean);
-  }
-  .epigraph-enter:hover .epigraph-arrow {
-    transform: translateX(var(--space-3xs));
   }
   .ledger-item:hover::after {
     opacity: 1;
   }
   .specimen-plate:hover .plate-caption {
     color: var(--cerulean);
+  }
+  .note-action:hover:not(:disabled) {
+    color: var(--cerulean);
+  }
+  .text-link:hover {
+    color: var(--cerulean);
+  }
+  .colophon:hover .shortcut-hint {
+    color: var(--ink);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .index-links a:hover {
+    transform: translateX(var(--space-3xs));
+  }
+  .epigraph-enter:hover .epigraph-arrow {
+    transform: translateX(var(--space-3xs));
   }
   .ledger-item:hover .meniscus-curve {
     transform: translateY(calc(var(--seam-u, 0) * 1.2px)) scaleY(calc(1 + var(--seam-u, 0) * 0.05));
@@ -2592,15 +2621,6 @@ body.is-tension-hold .water-hold-cue::before {
   .ledger-item:hover .iso-inner {
     transform: translate3d(calc(var(--seam-u, 0) * 4.2px), 0, 0);
     transition: transform 140ms ease-out;
-  }
-  .note-action:hover:not(:disabled) {
-    color: var(--cerulean);
-  }
-  .text-link:hover {
-    color: var(--cerulean);
-  }
-  .colophon:hover .shortcut-hint {
-    color: var(--ink);
   }
 }
 
@@ -3060,53 +3080,6 @@ body.is-tension-hold .water-hold-cue::before {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-delay: 0ms !important;
-    animation-iteration-count: 1 !important;
-  }
-  .masthead-mark,
-  .masthead-mark img,
-  .index-links a,
-  .epigraph-arrow,
-  .specimen-plate svg *,
-  .booking-step-pane,
-  #booking-confirmed-wrap,
-  .nejang-abode-detail,
-  .stage-view,
-  .surface-epigraph,
-  .breath-ring-live {
-    transform: none !important;
-  }
-  a,
-  button,
-  .ledger-item::after,
-  .ledger-idx,
-  .ledger-title,
-  .plate-caption,
-  .datum-label,
-  .datum-rule,
-  .step-btn,
-  .cal-day,
-  .slot-btn,
-  .nejang-pill,
-  .nejang-abode-detail,
-  .breath-ring-live,
-  .breath-chip,
-  .timer-ring-progress,
-  .stage-view,
-  .surface-epigraph,
-  .water-hold-cue {
-    transition-property: opacity, color, background-color, border-color, stroke, stroke-dashoffset !important;
-    transition-duration: 180ms !important;
-    transition-delay: 0ms !important;
-  }
-}
-
 @media (prefers-reduced-transparency: reduce) {
   .surface-epigraph::before,
   .stage-view::before,
@@ -3421,28 +3394,24 @@ number-flow {
 }
 
 /* Tactile Press Feedback (:active) & Accessibility Hardening */
-.nejang-pill:active,
-.slot-btn:active,
-.cal-day.is-available:active,
-.swiss-audio-btn:active,
-.note-action:active:not(:disabled),
-.mode-option:active,
-.session-choice:active,
-.specimen-plate:active,
-.el-seed.is-playable:active,
-.rail-breath-btn:active {
-  transform: scale(0.97);
+@media (prefers-reduced-motion: no-preference) {
+  .nejang-pill:active,
+  .slot-btn:active,
+  .cal-day.is-available:active,
+  .swiss-audio-btn:active,
+  .note-action:active:not(:disabled),
+  .mode-option:active,
+  .session-choice:active,
+  .specimen-plate:active,
+  .el-seed.is-playable:active,
+  .rail-breath-btn:active {
+    transform: scale(0.97);
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .masthead-mark:hover img {
-    transform: rotate(6deg) scale(1.015);
-  }
   .rail-breath-btn:hover {
     color: var(--ink);
-  }
-  .rail-breath-btn:hover .breath-dot {
-    transform: scale(1.2);
   }
   .rail-cycle-link:hover {
     color: var(--cerulean);
@@ -3450,6 +3419,17 @@ number-flow {
   }
   .el-seed.is-playable:hover {
     border-color: currentColor;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .masthead-mark:hover img {
+    transform: rotate(6deg) scale(1.015);
+  }
+  .rail-breath-btn:hover .breath-dot {
+    transform: scale(1.2);
+  }
+  .el-seed.is-playable:hover {
     transform: translateY(-1px);
   }
 }
@@ -3492,4 +3472,36 @@ number-flow {
   .ledger-drawer { grid-template-rows: 1fr !important; visibility: visible !important; }
   .specimen-body, .drawer-stack, .brief-form { opacity: 1 !important; transform: none !important; }
   .matrix-rx-plate { break-inside: avoid; border-bottom: 1px solid #000; padding: 8px 0; }
+}
+
+/* Cascade-Safe Vestibular Reduced-Motion Guardrail (must remain last) */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-property: opacity, color, background-color, border-color, stroke, stroke-dashoffset !important;
+    transition-duration: 180ms !important;
+    transition-delay: 0ms !important;
+  }
+  .masthead-mark,
+  .masthead-mark img,
+  .index-links a,
+  .epigraph-arrow,
+  .specimen-plate svg *,
+  .specimen-body,
+  .drawer-stack,
+  .brief-form,
+  .booking-flow,
+  .booking-step-pane,
+  #booking-confirmed-wrap,
+  .nejang-abode-detail,
+  .stage-view,
+  .surface-epigraph,
+  .breath-ring-live {
+    transform: none !important;
+  }
 }
