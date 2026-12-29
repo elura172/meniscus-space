@@ -106,3 +106,13 @@ test('session optical regimes, pitch-coupled vocal tone cymatics, silent preview
   assert.match(appJs, /space:[\s\S]*datum:\s*'E 216 Hz'[\s\S]*waveFreq:\s*38\.0/);
 });
 
+test('adaptive surface tiering: no full-stage backdrop-filter, 0.35 DPR floor, and data-perf-tier fallback', () => {
+  assert.match(css, /--glass-stage-fill:/);
+  assert.doesNotMatch(css, /\.surface-epigraph::before,\s*\.stage-view::before\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.match(css, /html\[data-perf-tier="reduced"\]\s+\.breath-studio-panel/);
+  assert.match(appJs, /resScale > 0\.35/);
+  assert.match(appJs, /Math\.max\(0\.35,/);
+  assert.match(appJs, /dataset\.perfTier\s*=\s*'reduced'/);
+  assert.match(appJs, /PERF_TIER_HYSTERESIS_MS/);
+});
+

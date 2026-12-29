@@ -34,6 +34,7 @@
   --reading-scrim: oklch(0.09 0.018 248 / 0.80);
   --glass-fill: oklch(0.11 0.020 248 / 0.66);
   --glass-fill-solid: oklch(0.11 0.020 248 / 0.94);
+  --glass-stage-fill: linear-gradient(155deg, oklch(0.135 0.022 246 / 0.88) 0%, oklch(0.11 0.020 248 / 0.84) 55%, oklch(0.095 0.020 250 / 0.88) 100%);
   --glass-control-fill: oklch(0.14 0.022 248 / 0.56);
   --glass-rim-top: oklch(0.92 0.022 232 / 0.34);
   --glass-rim-side: oklch(0.96 0.008 242 / 0.15);
@@ -323,6 +324,11 @@ summary:focus-visible,
   user-select: none;
 }
 .datum-label {
+  display: inline-block;
+  min-width: 28ch;
+  text-align: right;
+  white-space: nowrap;
+  contain: layout style;
   transition: color 240ms ease;
 }
 .datum-rule {
@@ -496,6 +502,12 @@ body.is-tension-hold .datum-rule {
     -webkit-backdrop-filter: blur(12px) saturate(116%);
   }
 }
+html[data-perf-tier="reduced"] .bench-dock-toggle,
+html[data-perf-tier="reduced"] .surface-bench-dock {
+  background: var(--glass-fill-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 .bench-sliders {
   display: flex;
   flex-direction: column;
@@ -577,18 +589,11 @@ body.is-tension-hold .datum-rule {
   z-index: -1;
   pointer-events: none;
   border-radius: 18px;
-  background: var(--glass-fill-solid);
+  background: var(--glass-stage-fill);
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   border-left-color: var(--glass-rim-top);
   box-shadow: var(--glass-shadow);
-}
-@supports (backdrop-filter: blur(1px)) {
-  .surface-epigraph::before {
-    background: var(--glass-fill);
-    backdrop-filter: blur(14px) saturate(116%);
-    -webkit-backdrop-filter: blur(14px) saturate(116%);
-  }
 }
 body.is-tension-hold .surface-epigraph {
   opacity: 0.42;
@@ -682,18 +687,11 @@ body.is-tension-hold .surface-epigraph {
   z-index: -1;
   pointer-events: none;
   border-radius: 18px;
-  background: var(--glass-fill-solid);
+  background: var(--glass-stage-fill);
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   border-left-color: var(--glass-rim-top);
   box-shadow: var(--glass-shadow);
-}
-@supports (backdrop-filter: blur(1px)) {
-  .stage-view::before {
-    background: var(--glass-fill);
-    backdrop-filter: blur(14px) saturate(116%);
-    -webkit-backdrop-filter: blur(14px) saturate(116%);
-  }
 }
 
 .is-veiling,
@@ -957,18 +955,11 @@ body.is-instant .surface-epigraph {
   border-radius: 4px;
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
-  background: var(--glass-fill-solid);
+  background: var(--glass-control-fill);
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--ink-mid);
   transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 130ms ease-out;
-}
-@supports (backdrop-filter: blur(1px)) {
-  .work-filter-chip {
-    background: var(--glass-control-fill);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-  }
 }
 .work-filter-chip[data-tone="edge"]   { --chip-accent: var(--sig-edge); }
 .work-filter-chip[data-tone="ui"]     { --chip-accent: var(--sig-ui); }
@@ -1054,6 +1045,10 @@ body.is-instant .surface-epigraph {
   background: oklch(0.06 0.014 248 / 0.82);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
+}
+html[data-perf-tier="reduced"] .work-lightbox::backdrop {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 .work-lightbox-shell {
   padding: var(--space-md);
@@ -1160,15 +1155,8 @@ body.is-instant .surface-epigraph {
   border-radius: 4px;
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
-  background: var(--glass-fill-solid);
+  background: var(--glass-control-fill);
   transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 130ms ease-out;
-}
-@supports (backdrop-filter: blur(1px)) {
-  .bench-pill {
-    background: var(--glass-control-fill);
-    backdrop-filter: blur(8px) saturate(112%);
-    -webkit-backdrop-filter: blur(8px) saturate(112%);
-  }
 }
 .bench-pill::after {
   content: '';
@@ -1286,6 +1274,9 @@ body.is-instant .surface-epigraph {
 }
 .plate-wavelength {
   display: none;
+  min-width: 8ch;
+  white-space: nowrap;
+  contain: layout style;
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--cerulean);
@@ -1321,14 +1312,23 @@ body.is-instant .surface-epigraph {
 .plate-scrub-tick {
   position: absolute;
   top: -2px;
-  left: var(--seam-x, 50%);
+  left: 0;
+  width: 100%;
+  height: 5px;
+  pointer-events: none;
+  opacity: 0.48;
+  transform: translateX(var(--seam-x, 50%));
+  transition: opacity 180ms ease;
+}
+.plate-scrub-tick::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -7px;
   width: 14px;
   height: 5px;
   border-radius: 999px;
   background: var(--cerulean);
-  opacity: 0.48;
-  transform: translateX(-50%);
-  transition: opacity 180ms ease;
 }
 .specimen-plate.is-scrubbing .plate-scrub-tick,
 .specimen-plate:focus-visible .plate-scrub-tick {
@@ -1494,26 +1494,16 @@ textarea {
   color: var(--ink);
   display: block;
   width: 100%;
-  border: 1px solid transparent;
+  border: 1px solid var(--glass-rim-side);
+  border-top-color: var(--glass-rim-top);
   border-bottom: 1px solid var(--hairline-strong);
   border-radius: 3px 3px 0 0;
-  background: var(--glass-fill-solid);
+  background: var(--glass-control-fill);
   padding: var(--space-xs) var(--space-xs);
   font-size: var(--text-base);
   line-height: 1.5;
   letter-spacing: 0.003em;
   transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
-}
-@supports (backdrop-filter: blur(1px)) {
-  input[type="text"],
-  input[type="email"],
-  input[type="url"],
-  textarea {
-    background: var(--glass-control-fill);
-    border-top-color: var(--glass-rim-side);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-  }
 }
 
 input[aria-invalid="true"],
@@ -1562,16 +1552,9 @@ textarea:focus {
   border-radius: 4px;
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
-  background: var(--glass-fill-solid);
+  background: var(--glass-control-fill);
   color: var(--ink-mid);
   transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 140ms ease-out;
-}
-@supports (backdrop-filter: blur(1px)) {
-  .signal-pill {
-    background: var(--glass-control-fill);
-    backdrop-filter: blur(8px) saturate(112%);
-    -webkit-backdrop-filter: blur(8px) saturate(112%);
-  }
 }
 .signal-pill[data-tone="edge"]   { --pill-accent: var(--sig-edge); }
 .signal-pill[data-tone="ui"]     { --pill-accent: var(--sig-ui); }
@@ -2112,6 +2095,7 @@ body.is-tension-hold .water-hold-cue::before {
   .stage-view::before,
   .surface-bench-dock,
   .bench-dock-toggle,
+  .work-filter-chip,
   .bench-pill,
   .signal-pill,
   input[type="text"],
@@ -2134,6 +2118,7 @@ body.is-tension-hold .water-hold-cue::before {
     --hairline-strong: oklch(0.96 0.008 242 / 0.78);
     --reading-scrim: oklch(0.06 0.016 248 / 0.90);
     --glass-fill: var(--glass-fill-solid);
+    --glass-stage-fill: var(--glass-fill-solid);
     --glass-control-fill: var(--glass-fill-solid);
   }
   .surface-epigraph::before,

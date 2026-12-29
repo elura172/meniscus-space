@@ -174,51 +174,36 @@ void main(){
     0.84
   );
 
-  vec3 col = vec3(0.0);
-  vec3 lightOilTint = vec3(0.988, 0.992, 0.997);
+  // Unified Daylight <-> Obsidian palette interpolation (avoids dual-branch shading during eclipse settling)
+  vec3 baseCol = mix(vec3(0.988, 0.992, 0.997), vec3(0.036, 0.048, 0.072), eclipseMask);
+  vec3 midCol  = mix(vec3(0.56, 0.71, 0.86),    vec3(0.076, 0.116, 0.190), eclipseMask);
+  vec3 deepCol = mix(vec3(0.11, 0.32, 0.62),    vec3(0.155, 0.285, 0.485), eclipseMask);
+  vec3 seamCol = mix(vec3(-0.034, -0.040, -0.052), vec3(0.052, 0.080, 0.122), eclipseMask);
 
-  if(eclipseMask < 0.9999){
-    // --- Daylight Surface (air. sister threshold) ---
-    const vec3 lightDeep = vec3(0.11, 0.32, 0.62);
-    const vec3 lightMid  = vec3(0.56, 0.71, 0.86);
-    const vec3 lightBase = vec3(0.988, 0.992, 0.997);
-    const vec3 lightSeam = vec3(0.034, 0.040, 0.052);
+  vec3 pigment = mix(midCol, deepCol, body * INV_PHI + seams * INV_PHI2);
+  float density = clamp(
+    mix(0.235 - 0.042 * sunPool - 0.025 * airBloom, 0.23 + 0.04 * sunPool, eclipseMask)
+    + mix(0.205, 0.22, eclipseMask) * body
+    + mix(0.125, 0.14, eclipseMask) * seams,
+    0.0,
+    0.62
+  );
+  vec3 col = mix(baseCol, pigment, density) + seamCol * seams;
 
-    vec3 lightPigment = mix(lightMid, lightDeep, body * INV_PHI + seams * INV_PHI2);
-    float lightDensity = clamp((0.235 - 0.042 * sunPool - 0.025 * airBloom) + 0.205 * body + 0.125 * seams, 0.0, 0.62);
-    vec3 colLight = mix(lightBase, lightPigment, lightDensity);
-    colLight -= lightSeam * seams;
-    lightOilTint = mix(lightBase, oilSpectrum, 0.72 + 0.08 * airBloom);
-    colLight = mix(colLight, lightOilTint, oilMask * (0.48 + 0.10 * airBloom));
-    colLight += vec3(0.016, 0.018, 0.020) * sunPool * (0.44 + 0.56 * sw);
-    col = colLight;
-  }
+  vec3 oilBase = mix(vec3(0.988, 0.992, 0.997), vec3(0.046, 0.066, 0.104), eclipseMask);
+  vec3 oilTint = mix(oilBase, oilSpectrum * mix(1.0, 0.62, eclipseMask), mix(0.72 + 0.08 * airBloom, 0.80, eclipseMask));
+  col = mix(col, oilTint, oilMask * mix(0.48 + 0.10 * airBloom, 0.58, eclipseMask));
 
-  if(eclipseMask > 0.0001){
-    // --- Nocturnal Obsidian Surface (dev. eclipse mirror) ---
-    const vec3 darkBase = vec3(0.036, 0.048, 0.072);
-    const vec3 darkMid  = vec3(0.076, 0.116, 0.190);
-    const vec3 darkDeep = vec3(0.155, 0.285, 0.485);
-    const vec3 darkSeam = vec3(0.052, 0.080, 0.122);
-
-    vec3 darkPigment = mix(darkMid, darkDeep, body * INV_PHI + seams * INV_PHI2);
-    float darkDensity = clamp((0.23 + 0.04 * sunPool) + 0.22 * body + 0.14 * seams, 0.0, 0.62);
-    vec3 colDark = mix(darkBase, darkPigment, darkDensity);
-    colDark += darkSeam * seams;
-    vec3 darkOilTint = mix(vec3(0.046, 0.066, 0.104), oilSpectrum * 0.62, 0.80);
-    colDark = mix(colDark, darkOilTint, oilMask * 0.58);
-    colDark += vec3(0.022, 0.036, 0.058) * sunPool * (0.42 + 0.58 * sw);
-
-    col = eclipseMask >= 0.9999 ? colDark : mix(col, colDark, eclipseMask);
-    col += oilSpectrum * eclipseRim * 0.16;
-  }
+  col += mix(vec3(0.016, 0.018, 0.020), vec3(0.022, 0.036, 0.058), eclipseMask)
+       * sunPool * (mix(0.44, 0.42, eclipseMask) + mix(0.56, 0.58, eclipseMask) * sw);
+  col += oilSpectrum * eclipseRim * 0.16;
 
   // Specular highlights along cursor wake, harmonic ripple & sunlit caustics
   float specular = clamp(wakeCrest * 0.18 * uTrailEnergy + rippleCrest * 0.26 + sunPool * seams * 0.16, 0.0, 0.36);
   if(specular > 0.001){
-    vec3 specLight = mix(vec3(0.996, 0.998, 1.000), lightOilTint, 0.32);
-    vec3 specDark  = mix(vec3(0.70, 0.86, 0.99), oilSpectrum * 0.86, 0.44);
-    col = mix(col, mix(specLight, specDark, eclipseMask), specular);
+    vec3 specBase = mix(vec3(0.996, 0.998, 1.000), vec3(0.70, 0.86, 0.99), eclipseMask);
+    vec3 specTint = mix(oilTint, oilSpectrum * 0.86, eclipseMask);
+    col = mix(col, mix(specBase, specTint, mix(0.32, 0.44, eclipseMask)), specular);
   }
 
   col += (br - 0.5) * mix(0.015, 0.011, eclipseMask);

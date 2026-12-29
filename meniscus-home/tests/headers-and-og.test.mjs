@@ -64,3 +64,26 @@ test('expressive UI contracts: 60fps WebGL, wavefront polarity toggle, glass tok
   assert.match(appJs, /function getLedgerBounds\(\)/);
 });
 
+test('adaptive surface tiering: no full-stage backdrop-filter, 0.35 DPR floor, data-perf-tier, and unified eclipse shader', () => {
+  const css = readFileSync(path.join(pkgRoot, 'style.css'), 'utf8');
+  const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
+  const shaderJs = readFileSync(path.join(pkgRoot, 'meniscus-shader.js'), 'utf8');
+
+  // Layered opaline stage fill with zero live backdrop-filter on .portal-stage::before
+  assert.match(css, /--glass-stage-fill:/);
+  assert.doesNotMatch(css, /\.portal-stage::before\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.match(css, /html\[data-perf-tier="reduced"\]\s+\.polarity-toggle/);
+
+  // DPR governor steps down to 0.35 and manages data-perf-tier with bounded hysteresis
+  assert.match(appJs, /resScale > 0\.35/);
+  assert.match(appJs, /Math\.max\(0\.35,/);
+  assert.match(appJs, /dataset\.perfTier\s*=\s*'reduced'/);
+  assert.match(appJs, /PERF_TIER_HYSTERESIS_MS/);
+
+  // Unified eclipse shader path without dual Daylight/Obsidian conditional blocks
+  assert.doesNotMatch(shaderJs, /if\(eclipseMask < 0\.9999\)/);
+  assert.doesNotMatch(shaderJs, /if\(eclipseMask > 0\.0001\)/);
+  assert.match(shaderJs, /vec3 baseCol = mix\(/);
+  assert.match(shaderJs, /oilSpectrum \* eclipseRim \* 0\.16/);
+});
+
