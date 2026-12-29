@@ -106,3 +106,46 @@ test('session optical regimes, pitch-coupled vocal tone cymatics, silent preview
   assert.match(appJs, /space:[\s\S]*datum:\s*'E 216 Hz'[\s\S]*waveFreq:\s*38\.0/);
 });
 
+test('specimen plates expose slider ARIA, scrub hints, and reduced-motion keyboard and pointer-drag scrubbing', () => {
+  // All 6 specimen plates expose slider ARIA attributes and initial value text
+  const plates = html.match(/<button[^>]+class="specimen-plate"[^>]*>/g) || [];
+  assert.equal(plates.length, 6, 'Expected 6 .specimen-plate controls');
+  plates.forEach((tag, idx) => {
+    assert.match(tag, /role="slider"/);
+    assert.match(tag, /aria-valuemin="0"/);
+    assert.match(tag, /aria-valuemax="100"/);
+    assert.match(tag, /aria-valuenow="50"/);
+    assert.match(tag, /aria-valuetext="50%"/);
+    assert.match(tag, new RegExp(`aria-describedby="plate-hint-${idx + 1}"`));
+  });
+
+  // Hints #plate-hint-1 through #plate-hint-6 describe both arrow-key/drag scrubbing and pulsing
+  for (let i = 1; i <= 6; i++) {
+    assert.match(
+      html,
+      new RegExp(`id="plate-hint-${i}"[^>]*>[^<]*arrow keys[^<]*scrub[^<]*pulse[^<]*</span>`, 'i')
+    );
+  }
+
+  // Reduced-motion CSS suppresses SVG transforms while tick updates --seam-x without left transition
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*\.specimen-plate svg \*/);
+  assert.match(css, /\.plate-scrub-tick\s*\{[^}]*left:\s*var\(--seam-x,\s*50%\);[^}]*transition:\s*opacity\s+180ms\s+ease;/s);
+
+  // JS syncs slider ARIA, suppresses --seam-u under reduced motion, and uses mouseScrub drag
+  const ledgerBlock = appJs.match(/document\.querySelectorAll\('\.work-ledger'\)\.forEach\(ledger => \{[\s\S]*?\n\}\);/);
+  assert.ok(ledgerBlock, 'Expected .work-ledger handler block');
+  const block = ledgerBlock[0];
+
+  assert.match(block, /plateEl\.setAttribute\?\.\('aria-valuenow', String\(pct\)\)/);
+  assert.match(block, /plateEl\.setAttribute\?\.\('aria-valuetext', `\$\{pct\}%`\)/);
+  assert.match(block, /const u = reduced\.matches \? 0 : clamped \* 2 - 1;/);
+  assert.match(block, /let mouseScrub = null;/);
+  assert.match(block, /if\(!b \|\| b\.width <= 0\) return;/);
+
+  // focus and keydown handlers must not gate applySeamNormalized behind reduced.matches
+  const keyBlock = block.match(/ledger\.querySelectorAll\('\.specimen-plate'\)\.forEach\(plate => \{[\s\S]*?\}\);/);
+  assert.ok(keyBlock, 'Expected .specimen-plate keyboard handler block');
+  assert.doesNotMatch(keyBlock[0], /reduced\.matches/);
+});
+
+

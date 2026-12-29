@@ -1627,21 +1627,27 @@ document.addEventListener('visibilitychange', () => { if(document.hidden) stop()
 document.querySelectorAll('.work-ledger').forEach(ledger => {
   function refreshBounds(){
     const rect = ledger.getBoundingClientRect();
-    const b = { left: rect.left, width: Math.max(1, rect.width) };
+    const b = { left: rect.left, width: rect.width };
     ledgerBounds.set(ledger, b);
     return b;
   }
 
   let touchScrub = null;
+  let mouseScrub = null;
 
   function applySeamNormalized(norm, plateEl = null){
+    if(!Number.isFinite(norm)) return;
     const clamped = Math.max(0, Math.min(1, norm));
-    const u = clamped * 2 - 1;
-    ledger.style?.setProperty?.('--seam-x', `${(clamped * 100).toFixed(1)}%`);
+    const pct = Math.round(clamped * 100);
+    const pctCss = `${(clamped * 100).toFixed(1)}%`;
+    const u = reduced.matches ? 0 : clamped * 2 - 1;
+    ledger.style?.setProperty?.('--seam-x', pctCss);
     ledger.style?.setProperty?.('--seam-u', u.toFixed(3));
     if(plateEl){
-      plateEl.style?.setProperty?.('--seam-x', `${(clamped * 100).toFixed(1)}%`);
+      plateEl.style?.setProperty?.('--seam-x', pctCss);
       plateEl.style?.setProperty?.('--seam-u', u.toFixed(3));
+      plateEl.setAttribute?.('aria-valuenow', String(pct));
+      plateEl.setAttribute?.('aria-valuetext', `${pct}%`);
     }
   }
 
@@ -1650,16 +1656,27 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
   }, { passive: true });
 
   ledger.addEventListener('pointerdown', event => {
-    refreshBounds();
+    const b = refreshBounds();
+    const item = event.target?.closest?.('.ledger-item') || null;
+    const plate = event.target?.closest?.('.specimen-plate') || null;
     if(event.pointerType !== 'mouse'){
-      const item = event.target?.closest?.('.ledger-item') || null;
-      const plate = event.target?.closest?.('.specimen-plate') || null;
       touchScrub = { x: event.clientX, y: event.clientY, locked: null, item, plate };
+      return;
+    }
+    if(reduced.matches && event.button === 0){
+      mouseScrub = { item, plate };
+      item?.classList?.add('is-scrubbing');
+      plate?.classList?.add('is-scrubbing');
+      if(b.width > 0){
+        applySeamNormalized((event.clientX - b.left) / b.width, plate);
+      }
     }
   }, { passive: true });
 
   ledger.addEventListener('pointermove', event => {
-    const b = ledgerBounds.get(ledger) || refreshBounds();
+    let b = ledgerBounds.get(ledger);
+    if(!b || b.width <= 0) b = refreshBounds();
+    if(!b || b.width <= 0) return;
     if(event.pointerType !== 'mouse'){
       if(!touchScrub || touchScrub.locked === 'v') return;
       const dx = Math.abs(event.clientX - touchScrub.x);
@@ -1674,6 +1691,12 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
       applySeamNormalized((event.clientX - b.left) / b.width, touchScrub.plate);
       return;
     }
+    if(reduced.matches){
+      if(!mouseScrub) return;
+      const plate = mouseScrub.plate || event.target?.closest?.('.specimen-plate') || null;
+      applySeamNormalized((event.clientX - b.left) / b.width, plate);
+      return;
+    }
     const plate = event.target?.closest?.('.specimen-plate') || null;
     applySeamNormalized((event.clientX - b.left) / b.width, plate);
   }, { passive: true });
@@ -1683,6 +1706,11 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
       touchScrub.item?.classList?.remove('is-scrubbing');
       touchScrub.plate?.classList?.remove('is-scrubbing');
       touchScrub = null;
+    }
+    if(mouseScrub){
+      mouseScrub.item?.classList?.remove('is-scrubbing');
+      mouseScrub.plate?.classList?.remove('is-scrubbing');
+      mouseScrub = null;
     }
     ledger.style?.setProperty?.('--seam-u', '0');
   }
@@ -1694,7 +1722,7 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
   ledger.querySelectorAll('.specimen-plate').forEach(plate => {
     let keyU = 0;
     plate.addEventListener('focus', () => {
-      if(reduced.matches) return;
+      if(mouseScrub || touchScrub) return;
       keyU = 0.25;
       applySeamNormalized((keyU + 1) / 2, plate);
     });
@@ -1712,9 +1740,7 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
       if(nextU === null) return;
       event.preventDefault();
       keyU = Number(nextU.toFixed(2));
-      if(!reduced.matches){
-        applySeamNormalized((keyU + 1) / 2, plate);
-      }
+      applySeamNormalized((keyU + 1) / 2, plate);
     });
   });
 });
