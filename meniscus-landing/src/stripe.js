@@ -14,7 +14,14 @@ export function isStripeConfigured(env) {
 /**
  * Create either a live/test Stripe PaymentIntent in CAD or a request-to-book hold when Stripe keys are absent.
  */
-export async function createBookingPaymentIntent({ env, booking, session }) {
+export async function createBookingPaymentIntent({
+  env,
+  booking,
+  session,
+  totalAmountCents = null,
+  seriesCount = 1,
+  seriesId = null
+}) {
   if (!isStripeConfigured(env)) {
     const id = `req_${crypto.randomUUID().replace(/-/g, '')}`;
     return {
@@ -24,17 +31,31 @@ export async function createBookingPaymentIntent({ env, booking, session }) {
     };
   }
 
+  const count = Math.max(1, Number(seriesCount || 1));
+  const chargeAmountCents =
+    Number.isFinite(Number(totalAmountCents)) && Number(totalAmountCents) > 0
+      ? Math.round(Number(totalAmountCents))
+      : session.amountCents * count;
+  const description =
+    count > 1
+      ? `${session.title} (${count}-session series · ${booking.referenceCode})`
+      : `${session.title} (${booking.referenceCode})`;
+
   const form = new URLSearchParams();
-  form.set('amount', String(session.amountCents));
+  form.set('amount', String(chargeAmountCents));
   form.set('currency', 'cad');
   form.set('automatic_payment_methods[enabled]', 'true');
-  form.set('description', `${session.title} (${booking.referenceCode})`);
+  form.set('description', description);
   form.set('receipt_email', booking.clientEmail);
   form.set('metadata[booking_id]', booking.id);
   form.set('metadata[reference_code]', booking.referenceCode);
   form.set('metadata[session_id]', session.id);
   form.set('metadata[mode]', booking.mode);
   form.set('metadata[start_utc]', booking.startUtc);
+  if (seriesId && count > 1) {
+    form.set('metadata[series_id]', String(seriesId));
+    form.set('metadata[series_count]', String(count));
+  }
 
   const res = await fetch(`${STRIPE_API_BASE}/payment_intents`, {
     method: 'POST',

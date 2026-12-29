@@ -22,8 +22,21 @@ export function createLocalD1(dbPath, migrationSqlPath) {
     } catch {
       // Column already exists
     }
+    for (const colSql of [
+      `ALTER TABLE bookings ADD COLUMN series_id TEXT;`,
+      `ALTER TABLE bookings ADD COLUMN recurrence_rule TEXT;`,
+      `ALTER TABLE bookings ADD COLUMN series_index INTEGER;`
+    ]) {
+      try {
+        sqlite.exec(colSql);
+      } catch {
+        // Column already exists
+      }
+    }
     try {
       sqlite.exec(`
+        CREATE INDEX IF NOT EXISTS idx_bookings_series
+          ON bookings (series_id, series_index);
         CREATE INDEX IF NOT EXISTS idx_matrix_messages_pinned
           ON matrix_messages (thread_id, created_at DESC)
           WHERE is_pinned = 1 OR msg_type = 'prescription';

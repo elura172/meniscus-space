@@ -237,6 +237,7 @@ function createAvailabilityCalendarController({
   let pendingTargetDateYmd = null;
   let selectedDateYmd = null;
   let selectedSlotUtc = null;
+  let highlightedDates = new Set();
   let abortCtrl = null;
   let reqSeq = 0;
 
@@ -530,6 +531,7 @@ function createAvailabilityCalendarController({
       const slots = monthAvailability[ymd] || [];
       const hasSlots = slots.length > 0;
       const isSelected = hasSlots && ymd === selectedDateYmd;
+      const isSeriesDate = highlightedDates.has(ymd);
       const isTabStop = hasSlots && (isSelected || (!selectedDateYmd && ymd === availDates[0]));
       const fullLabel = new Date(year, month, d).toLocaleDateString('en-US', {
         weekday: 'long',
@@ -537,7 +539,7 @@ function createAvailabilityCalendarController({
         day: 'numeric',
         year: 'numeric'
       });
-      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''}" ${dateAttrName}="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? `tabindex="${isTabStop ? 0 : -1}"` : 'disabled'}>${d}</button>`;
+      html += `<button type="button" class="cal-day ${hasSlots ? 'is-available' : ''} ${isSelected ? 'is-selected' : ''} ${isSeriesDate ? 'is-series-date' : ''}" ${dateAttrName}="${ymd}" aria-label="${fullLabel}${hasSlots ? `, ${slots.length} open times` : ', unavailable'}" aria-pressed="${isSelected ? 'true' : 'false'}" ${hasSlots ? `tabindex="${isTabStop ? 0 : -1}"` : 'disabled'}>${d}</button>`;
     }
     daysGridEl.innerHTML = html;
 
@@ -742,12 +744,21 @@ function createAvailabilityCalendarController({
 
   syncMonthBounds();
 
+  function setHighlightedDates(ymdList) {
+    highlightedDates = new Set(Array.isArray(ymdList) ? ymdList.filter(Boolean) : []);
+    if (!daysGridEl) return;
+    daysGridEl.querySelectorAll(`[${dateAttrName}]`).forEach(btn => {
+      btn.classList.toggle('is-series-date', highlightedDates.has(btn.dataset[dateDatasetKey]));
+    });
+  }
+
   return {
     loadMonth,
     goToPrevMonth,
     goToNextMonth,
     jumpToDate,
     resetSelection,
+    setHighlightedDates,
     abort,
     getState: () => ({
       state,
@@ -2906,6 +2917,14 @@ function initBookingFlow(){
 
   let selectedMode = 'online';
   let selectedSession = 'ongoing';
+  let selectedCadence = 'single'; // 'single' | 'weekly' | 'biweekly'
+  let selectedSeriesCount = 4;
+  let seriesOverrides = {};
+  let seriesPreview = null;
+  let isLoadingSeriesPreview = false;
+  let seriesPreviewAbortCtrl = null;
+  let returningClientPrefill = null;
+  let lastBookedRebookContext = null;
   let currentStep = 1;
   let selectedDateYmd = null;
   let selectedSlotUtc = null;
@@ -2922,6 +2941,13 @@ function initBookingFlow(){
   const privacyNote = document.querySelector('#mode-privacy-note');
   const toStep2Btn = document.querySelector('#to-step-2-btn');
   const toStep3Btn = document.querySelector('#to-step-3-btn');
+  const cadenceSelectorEl = document.querySelector('#cadence-selector');
+  const seriesCountSelectorEl = document.querySelector('#series-count-selector');
+  const cadenceTotalSummaryEl = document.querySelector('#cadence-total-summary');
+  const calSeriesLegendEl = document.querySelector('#cal-series-legend');
+  const seriesPreviewPanelEl = document.querySelector('#series-preview-panel');
+  const seriesPreviewHeadingEl = document.querySelector('#series-preview-heading');
+  const seriesPreviewListEl = document.querySelector('#series-preview-list');
   const bookingCalSheet = document.querySelector('#booking-cal-sheet');
   const calPrevBtn = document.querySelector('#cal-prev-btn');
   const calNextBtn = document.querySelector('#cal-next-btn');
@@ -3329,17 +3355,201 @@ function initBookingFlow(){
   function syncHeaderSummary(){
     const s = SESSION_META[selectedSession] || SESSION_META.initial;
     const m = MODE_META[selectedMode] || MODE_META.online;
-    if(rowSummary) rowSummary.textContent = `${s.title} · ${m.label} (${s.duration})`;
-    updateNumberFlow(rowPriceFlow, s.priceNum, { prefix: '$', suffix: ' CAD' });
+    const count = selectedCadence === 'single' ? 1 : selectedSeriesCount;
+    const totalPrice = s.priceNum * count;
+    const cadenceSuffix = selectedCadence === 'single' ? '' : ` · ${count}× ${selectedCadence === 'weekly' ? 'Weekly' : 'Biweekly'}`;
+    if(rowSummary) rowSummary.textContent = `${s.title} · ${m.label} (${s.duration})${cadenceSuffix}`;
+    updateNumberFlow(rowPriceFlow, totalPrice, { prefix: '$', suffix: ' CAD' });
     updateNumberFlow(durationFlow, s.durationMin, { suffix: 'm session' });
     if(privacyNote) privacyNote.textContent = m.note;
+    syncRecurrenceSummary();
     syncIntentionPrompt();
+  }
+
+  function syncRecurrenceSummary(){
+    const s = SESSION_META[selectedSession] || SESSION_META.ongoing;
+    const isRecurring = selectedCadence !== 'single';
+    const count = isRecurring ? selectedSeriesCount : 1;
+    const totalPrice = s.priceNum * count;
+    if(cadenceTotalSummaryEl){
+      cadenceTotalSummaryEl.textContent = `$${totalPrice} CAD · ${count} × ${s.durationMin} min`;
+    }
+    if(seriesCountSelectorEl){
+      seriesCountSelectorEl.classList.toggle('is-inactive', !isRecurring);
+      seriesCountSelectorEl.querySelectorAll('[data-series-count]').forEach(btn => {
+        btn.disabled = !isRecurring;
+      });
+    }
+    if(toStep3Btn){
+      toStep3Btn.innerHTML = isRecurring
+        ? `Continue to intake (${count} sessions) <span aria-hidden="true">→</span>`
+        : `Continue to intake <span aria-hidden="true">→</span>`;
+    }
+  }
+
+  function formatShortOccDateTime(isoUtc){
+    const dt = new Date(isoUtc);
+    const datePart = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    const timePart = dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    return `${datePart} · ${timePart}`;
+  }
+
+  function updateCalendarSeriesHighlights(){
+    if(selectedCadence === 'single' || !seriesPreview?.occurrences?.length){
+      bookingCalendar.setHighlightedDates([]);
+      if(calSeriesLegendEl){
+        calSeriesLegendEl.hidden = true;
+        calSeriesLegendEl.textContent = '';
+      }
+      return;
+    }
+    const ymds = seriesPreview.occurrences.map(o => o.ymd).filter(Boolean);
+    bookingCalendar.setHighlightedDates(ymds);
+
+    if(calSeriesLegendEl){
+      const calState = bookingCalendar.getState();
+      const visibleMonthStr = getCalendarMonthStr(calState.monthDate);
+      const laterDates = seriesPreview.occurrences
+        .filter(o => o.ymd && o.ymd.slice(0, 7) > visibleMonthStr)
+        .map(o => formatShortYmdLabel(o.ymd));
+      const cadenceWord = selectedCadence === 'weekly' ? 'weekly' : 'biweekly';
+      const detail = laterDates.length > 0
+        ? `Selected ${cadenceWord} (continues ${laterDates.join(' & ')})`
+        : `Selected ${cadenceWord} · ${seriesPreview.count} sessions`;
+      calSeriesLegendEl.hidden = false;
+      calSeriesLegendEl.innerHTML = `<span class="cal-series-dot" aria-hidden="true"></span><span>${detail}</span>`;
+    }
+  }
+
+  function renderSeriesPreview(){
+    if(!seriesPreviewPanelEl || !seriesPreviewListEl) return;
+    if(selectedCadence === 'single' || !selectedSlotUtc){
+      seriesPreviewPanelEl.hidden = true;
+      seriesPreviewListEl.innerHTML = '';
+      updateCalendarSeriesHighlights();
+      return;
+    }
+
+    seriesPreviewPanelEl.hidden = false;
+    const s = SESSION_META[selectedSession] || SESSION_META.ongoing;
+    if(seriesPreviewHeadingEl){
+      seriesPreviewHeadingEl.textContent = `Series Preview (${selectedSeriesCount} sessions)`;
+    }
+
+    if(isLoadingSeriesPreview){
+      seriesPreviewListEl.innerHTML = `<li class="series-preview-row"><span class="series-occ-meta">Checking ${selectedSeriesCount} recurring dates...</span></li>`;
+      return;
+    }
+
+    if(!seriesPreview || !Array.isArray(seriesPreview.occurrences)){
+      seriesPreviewListEl.innerHTML = `<li class="series-preview-row is-conflict"><span class="series-occ-label">Could not validate recurring dates right now.</span></li>`;
+      return;
+    }
+
+    seriesPreviewListEl.innerHTML = seriesPreview.occurrences.map(occ => {
+      const label = `${occ.seriesIndex}. ${formatShortOccDateTime(occ.startUtc)}`;
+      if(occ.status === 'conflict'){
+        const swapAction = occ.suggestedSlot
+          ? `<button type="button" class="series-swap-btn" data-swap-index="${occ.index}" data-swap-utc="${occ.suggestedSlot.startUtc}">swap to ${formatShortOccDateTime(occ.suggestedSlot.startUtc)}</button>`
+          : `<span class="series-occ-meta">${occ.reason || 'Unavailable'}</span>`;
+        return `
+          <li class="series-preview-row is-conflict" data-occ-index="${occ.index}">
+            <span class="series-occ-label">${label} — Conflict</span>
+            ${swapAction}
+          </li>
+        `;
+      }
+      const badge = occ.status === 'swapped'
+        ? `<span class="series-occ-meta is-swapped">Swapped</span>`
+        : `<span class="series-occ-meta">${s.durationMin} min</span>`;
+      return `
+        <li class="series-preview-row" data-occ-index="${occ.index}">
+          <span class="series-occ-label">${label}</span>
+          ${badge}
+        </li>
+      `;
+    }).join('');
+
+    seriesPreviewListEl.querySelectorAll('[data-swap-index]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.swapIndex);
+        const swapUtc = btn.dataset.swapUtc;
+        if(!Number.isInteger(idx) || !swapUtc) return;
+        seriesOverrides[idx] = swapUtc;
+        dropFromElement(btn, 0.34);
+        requestSeriesPreview();
+      });
+    });
+
+    updateCalendarSeriesHighlights();
+  }
+
+  async function requestSeriesPreview(){
+    seriesPreviewAbortCtrl?.abort();
+    seriesPreviewAbortCtrl = null;
+
+    if(selectedCadence === 'single' || !selectedSlotUtc){
+      seriesPreview = null;
+      isLoadingSeriesPreview = false;
+      renderSeriesPreview();
+      syncBookingStepState();
+      return;
+    }
+
+    seriesPreviewAbortCtrl = new AbortController();
+    isLoadingSeriesPreview = true;
+    renderSeriesPreview();
+    syncBookingStepState();
+
+    try {
+      const res = await fetch('/api/availability/series-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sessionId: selectedSession,
+          mode: selectedMode,
+          startUtc: selectedSlotUtc,
+          cadence: selectedCadence,
+          count: selectedSeriesCount,
+          overrides: seriesOverrides
+        }),
+        signal: seriesPreviewAbortCtrl.signal
+      });
+      const data = await res.json().catch(() => null);
+      if(!res.ok || !data?.ok){
+        seriesPreview = null;
+        if(step2Status){
+          step2Status.classList.add('is-error');
+          step2Status.textContent = data?.error || 'Could not preview recurring series.';
+        }
+      } else {
+        seriesPreview = data;
+        if(step2Status){
+          step2Status.classList.toggle('is-error', Boolean(data.hasConflicts));
+          step2Status.textContent = data.hasConflicts
+            ? 'One or more dates have a conflict — use the inline swap link or choose another start time.'
+            : '';
+        }
+      }
+    } catch (err) {
+      if(err?.name === 'AbortError') return;
+      seriesPreview = null;
+    } finally {
+      isLoadingSeriesPreview = false;
+      renderSeriesPreview();
+      syncBookingStepState();
+    }
   }
 
   function formatRibbonText(){
     const s = SESSION_META[selectedSession] || SESSION_META.initial;
     const m = MODE_META[selectedMode] || MODE_META.online;
     if(!selectedSlotUtc) return `${s.title} · ${m.label} · ${s.price}`;
+    if(selectedCadence !== 'single' && seriesPreview?.occurrences?.length > 1){
+      const cadenceLabel = selectedCadence === 'weekly' ? 'Weekly' : 'Biweekly';
+      const firstLabel = formatShortOccDateTime(seriesPreview.occurrences[0].startUtc);
+      return `${s.title} (${m.label}) · ${seriesPreview.count} ${cadenceLabel} sessions starting ${firstLabel} · ${seriesPreview.totalPriceFormatted}`;
+    }
     const dt = new Date(selectedSlotUtc);
     const dateFmt = dt.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
     const timeFmt = dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -3407,7 +3617,10 @@ function initBookingFlow(){
 
   function getBookingStepEligibility(){
     const hasSessionAndMode = Boolean(SESSION_META[selectedSession] && MODE_META[selectedMode]);
-    const hasValidSlot = hasSessionAndMode && Boolean(selectedSlotUtc);
+    const hasValidSeries =
+      selectedCadence === 'single' ||
+      Boolean(seriesPreview?.allAvailable && !isLoadingSeriesPreview);
+    const hasValidSlot = hasSessionAndMode && Boolean(selectedSlotUtc) && hasValidSeries;
     const hasHoldOrConfirmed = (hasValidSlot && Boolean(activeHold)) || isBookingConfirmed;
     return {
       1: true,
@@ -3458,8 +3671,20 @@ function initBookingFlow(){
       mode: selectedMode
     }),
     onSelectionChange: ({ dateYmd, slotUtc }) => {
+      const slotChanged = slotUtc !== selectedSlotUtc;
       selectedDateYmd = dateYmd;
       selectedSlotUtc = slotUtc;
+      if(slotChanged){
+        seriesOverrides = {};
+        if(selectedCadence !== 'single'){
+          requestSeriesPreview();
+        } else {
+          seriesPreview = null;
+          renderSeriesPreview();
+        }
+      } else if(selectedCadence !== 'single' && seriesPreview){
+        updateCalendarSeriesHighlights();
+      }
       syncBookingStepState();
     },
     onSwitchMode: (nextMode, targetYmd) => {
@@ -3525,11 +3750,22 @@ function initBookingFlow(){
     syncBookingStepState();
 
     if(stepNum === 2){
+      syncRecurrenceSummary();
       bookingCalendar.loadMonth();
     } else if(stepNum === 3){
       if(intakeRibbon) intakeRibbon.textContent = formatRibbonText();
       syncIntentionPrompt();
-      restoreIntakeDraft(selectedSession);
+      if(returningClientPrefill){
+        if(intakeNameEl) intakeNameEl.value = returningClientPrefill.name || '';
+        if(intakeEmailEl) intakeEmailEl.value = returningClientPrefill.email || '';
+        if(intakePhoneEl) intakePhoneEl.value = returningClientPrefill.phone || '';
+        if(intakePolicyEl) intakePolicyEl.checked = false;
+        if(intakeSignatureEl) intakeSignatureEl.value = '';
+        if(intakeDraftBar) intakeDraftBar.hidden = false;
+        if(intakeDraftStatus) intakeDraftStatus.textContent = 'Returning client contact details prefilled — please confirm policy and sign consent below.';
+      } else {
+        restoreIntakeDraft(selectedSession);
+      }
     } else if(stepNum === 4){
       if(paymentRibbon) paymentRibbon.textContent = formatRibbonText();
       if(checkoutWrap) checkoutWrap.hidden = false;
@@ -3590,8 +3826,11 @@ function initBookingFlow(){
   initRadioGroup(modeSelectorEl, btn => {
     selectedMode = btn.dataset.selectMode || 'online';
     isBookingConfirmed = false;
+    seriesOverrides = {};
+    seriesPreview = null;
     if(activeHold) releaseActiveHold();
     bookingCalendar.resetSelection();
+    renderSeriesPreview();
     syncHeaderSummary();
     syncBookingStepState();
     dropFromElement(btn, 0.38);
@@ -3605,8 +3844,11 @@ function initBookingFlow(){
     const matchBtn = sessionChoiceListEl?.querySelector(`[data-select-session="${sId}"]`);
     syncRadioGroup(sessionChoiceListEl, matchBtn);
     isBookingConfirmed = false;
+    seriesOverrides = {};
+    seriesPreview = null;
     if(activeHold) releaseActiveHold();
     bookingCalendar.resetSelection();
+    renderSeriesPreview();
     syncHeaderSummary();
     syncBookingStepState();
     if(currentView === 'booking' || currentView === 'contact'){
@@ -3617,6 +3859,30 @@ function initBookingFlow(){
   initRadioGroup(sessionChoiceListEl, btn => {
     selectSessionOption(btn.dataset.selectSession || 'ongoing');
     dropFromElement(btn, 0.38);
+  });
+
+  // Step II: Recurring cadence & occurrence count selectors
+  initRadioGroup(cadenceSelectorEl, btn => {
+    selectedCadence = btn.dataset.cadence || 'single';
+    seriesOverrides = {};
+    seriesPreview = null;
+    if(activeHold) releaseActiveHold();
+    syncHeaderSummary();
+    requestSeriesPreview();
+    dropFromElement(btn, 0.32);
+  });
+
+  initRadioGroup(seriesCountSelectorEl, btn => {
+    const nextCount = Number(btn.dataset.seriesCount || 4);
+    if(nextCount >= 2 && nextCount <= 4){
+      selectedSeriesCount = nextCount;
+      seriesOverrides = {};
+      seriesPreview = null;
+      if(activeHold) releaseActiveHold();
+      syncHeaderSummary();
+      requestSeriesPreview();
+      dropFromElement(btn, 0.32);
+    }
   });
 
   toStep2Btn?.addEventListener('click', () => {
@@ -3767,21 +4033,32 @@ function initBookingFlow(){
     }
 
     try {
+      const isRecurringIntent =
+        selectedCadence !== 'single' &&
+        seriesPreview?.allAvailable &&
+        Array.isArray(seriesPreview.occurrences) &&
+        seriesPreview.occurrences.length > 1;
+      const intentPayload = {
+        sessionId: selectedSession,
+        mode: selectedMode,
+        startUtc: isRecurringIntent ? seriesPreview.occurrences[0].startUtc : selectedSlotUtc,
+        clientName,
+        clientEmail,
+        clientPhone,
+        intakeIntention,
+        intakeCareNotes,
+        clientTimezone: clientTz,
+        agreedPolicy
+      };
+      if(isRecurringIntent){
+        intentPayload.occurrences = seriesPreview.occurrences.map(o => o.startUtc);
+        intentPayload.recurrenceRule = selectedCadence;
+      }
+
       const res = await fetch('/api/bookings/intent', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: selectedSession,
-          mode: selectedMode,
-          startUtc: selectedSlotUtc,
-          clientName,
-          clientEmail,
-          clientPhone,
-          intakeIntention,
-          intakeCareNotes,
-          clientTimezone: clientTz,
-          agreedPolicy
-        })
+        body: JSON.stringify(intentPayload)
       });
       const data = await res.json();
       if(!res.ok){
@@ -3833,6 +4110,15 @@ function initBookingFlow(){
       }
       return false;
     }
+    const b = data.booking;
+    lastBookedRebookContext = {
+      sessionId: b.sessionId || selectedSession,
+      mode: b.mode || selectedMode,
+      clientName: b.clientName || intakeNameEl?.value.trim() || '',
+      clientEmail: b.clientEmail || intakeEmailEl?.value.trim() || '',
+      clientPhone: b.clientPhone || intakePhoneEl?.value.trim() || ''
+    };
+    returningClientPrefill = null;
     stopHoldCountdown();
     clearAvailabilityCache();
     clearIntakeDraft(selectedSession);
@@ -3840,7 +4126,6 @@ function initBookingFlow(){
     isBookingConfirmed = true;
     syncBookingStepState();
 
-    const b = data.booking;
     const isConfirmed = b.status === 'confirmed' || b.paymentProvider === 'stripe';
     const rotated = Boolean(data.tokenRotatedByWebhook);
     confirmedManageToken = rotated ? '' : (manageToken || '');
@@ -3885,12 +4170,17 @@ function initBookingFlow(){
       if(confirmedManageToken) localStorage.setItem('meniscus.manage_token', confirmedManageToken);
     } catch {}
     if(receiptGrid){
+      const isSeries = Array.isArray(b.seriesOccurrences) && b.seriesOccurrences.length > 1;
       const dt = new Date(b.startUtc);
       const settingLine = b.setting?.locationLine || b.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.';
+      const priceLabel = isSeries ? `${b.seriesPriceFormatted || b.priceFormatted} · ${b.seriesOccurrences.length} sessions` : b.priceFormatted;
+      const timeHtml = isSeries
+        ? `<div class="receipt-series-list">${b.seriesOccurrences.map((occ, idx) => `<span>${idx + 1}. ${new Date(occ.startUtc).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</span>`).join('')}</div>`
+        : dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
       receiptGrid.innerHTML = `
         <div class="receipt-cell"><span class="receipt-label">Reference</span><span class="receipt-val">${b.referenceCode}</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${b.sessionTitle} (${b.priceFormatted})</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Time</span><span class="receipt-val">${dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${b.sessionTitle} (${priceLabel})</span></div>
+        <div class="receipt-cell"><span class="receipt-label">${isSeries ? 'Series Dates' : 'Time'}</span><span class="receipt-val">${timeHtml}</span></div>
         <div class="receipt-cell"><span class="receipt-label">Setting &amp; Next Step</span><span class="receipt-val">${settingLine}</span></div>
       `;
     }
@@ -3991,12 +4281,72 @@ function initBookingFlow(){
     }
   }
 
-  document.querySelector('#book-another-btn')?.addEventListener('click', () => {
+  function startRebookFlow({ sessionId, mode, clientName = '', clientEmail = '', clientPhone = '' } = {}){
     stopHoldCountdown();
     isBookingConfirmed = false;
     activeHold = null;
+    selectedCadence = 'single';
+    seriesOverrides = {};
+    seriesPreview = null;
+
+    const nextSession = SESSION_META[sessionId] ? sessionId : selectedSession;
+    const nextMode = MODE_META[mode] ? mode : selectedMode;
+    selectedMode = nextMode;
+    selectedSession = nextSession;
+    bookingSelectedSession = nextSession;
+
+    syncRadioGroup(modeSelectorEl, modeSelectorEl?.querySelector(`[data-select-mode="${nextMode}"]`));
+    syncRadioGroup(sessionChoiceListEl, sessionChoiceListEl?.querySelector(`[data-select-session="${nextSession}"]`));
+    syncRadioGroup(cadenceSelectorEl, cadenceSelectorEl?.querySelector('[data-cadence="single"]'));
+
+    // Clear stale draft and apply non-sensitive returning-client contact prefill only.
+    // Policy consent and typed signature MUST remain unchecked/blank for fresh explicit confirmation.
+    clearIntakeDraft(nextSession, { resetFields: true });
+    returningClientPrefill = {
+      name: String(clientName || '').trim(),
+      email: String(clientEmail || '').trim(),
+      phone: String(clientPhone || '').trim()
+    };
+    if(intakeNameEl) intakeNameEl.value = returningClientPrefill.name;
+    if(intakeEmailEl) intakeEmailEl.value = returningClientPrefill.email;
+    if(intakePhoneEl) intakePhoneEl.value = returningClientPrefill.phone;
+    if(intakePolicyEl) intakePolicyEl.checked = false;
+    if(intakeSignatureEl) intakeSignatureEl.value = '';
+
     bookingCalendar.resetSelection({ resetMonth: true });
-    goToStep(1, { moveFocus: true });
+    bookingCalendar.setHighlightedDates([]);
+    renderSeriesPreview();
+    syncHeaderSummary();
+    syncBookingStepState();
+
+    // Expand 01 Request a Session drawer (and collapse 00 Your Reservation if open)
+    const bookingItem = document.querySelector('#booking-ledger-item');
+    const ledger = bookingItem?.closest('.work-ledger');
+    if(ledger && bookingItem){
+      ledger.querySelectorAll('.ledger-item').forEach(sib => {
+        const expand = sib === bookingItem;
+        sib.classList.toggle('is-expanded', expand);
+        sib.querySelector('.ledger-trigger')?.setAttribute('aria-expanded', expand ? 'true' : 'false');
+      });
+    }
+
+    if(currentView !== 'booking'){
+      openStage('booking', false);
+    }
+    goToStep(2, { moveFocus: true });
+  }
+
+  window.__startMeniscusRebookFlow = startRebookFlow;
+
+  document.querySelector('#book-another-btn')?.addEventListener('click', () => {
+    const ctx = lastBookedRebookContext || {
+      sessionId: selectedSession,
+      mode: selectedMode,
+      clientName: intakeNameEl?.value.trim() || '',
+      clientEmail: intakeEmailEl?.value.trim() || '',
+      clientPhone: intakePhoneEl?.value.trim() || ''
+    };
+    startRebookFlow(ctx);
   });
 
   syncHeaderSummary();
@@ -4597,6 +4947,7 @@ function initMatrixUiWrapper(){
   const manageSummaryGrid = document.querySelector('#manage-summary-grid');
   const manageIcsLink = document.querySelector('#manage-ics-link');
   const manageOpenReschedBtn = document.querySelector('#manage-open-resched-btn');
+  const manageBookAgainBtn = document.querySelector('#manage-book-again-btn');
   const manageReschedSep = document.querySelector('#manage-resched-sep');
   const manageReschedBench = document.querySelector('#manage-reschedule-bench');
   const manageStatus = document.querySelector('#manage-status');
@@ -4614,6 +4965,18 @@ function initMatrixUiWrapper(){
     downloadAuthenticatedIcs(activeManageToken, activeManagedBooking?.referenceCode || 'session', manageStatus);
   });
 
+  manageBookAgainBtn?.addEventListener('click', () => {
+    if(!activeManagedBooking) return;
+    window.__startMeniscusRebookFlow?.({
+      sessionId: activeManagedBooking.sessionId,
+      mode: activeManagedBooking.mode,
+      clientName: activeManagedBooking.clientName || '',
+      clientEmail: activeManagedBooking.clientEmail || '',
+      clientPhone: activeManagedBooking.clientPhone || ''
+    });
+    dropFromElement(manageBookAgainBtn, 0.42);
+  });
+
   function applyManagePortalData(booking, matrixState){
     activeManagedBooking = booking;
     activeManageMatrixState = matrixState;
@@ -4625,12 +4988,19 @@ function initMatrixUiWrapper(){
     if(manageReschedSep) manageReschedSep.hidden = !booking.canReschedule;
 
     if(manageSummaryGrid){
+      const isSeries = Array.isArray(booking.seriesOccurrences) && booking.seriesOccurrences.length > 1;
       const dt = new Date(booking.startUtc);
       const settingLine = booking.setting?.locationLine || booking.setting?.heading || 'Shared personally via hello@meniscus.space once your request is confirmed.';
+      const priceLabel = isSeries
+        ? `${booking.seriesPriceFormatted || booking.priceFormatted} · ${booking.seriesOccurrences.length} sessions`
+        : booking.priceFormatted;
+      const timeHtml = isSeries
+        ? `<div class="receipt-series-list">${booking.seriesOccurrences.map((occ, idx) => `<span>${idx + 1}. ${escHtml(new Date(occ.startUtc).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</span>`).join('')}</div>`
+        : escHtml(dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }));
       manageSummaryGrid.innerHTML = `
         <div class="receipt-cell"><span class="receipt-label">Client &amp; Reference</span><span class="receipt-val">${escHtml(booking.clientName)} · ${escHtml(booking.referenceCode)}</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escHtml(booking.sessionTitle)} (${escHtml(booking.priceFormatted)})</span></div>
-        <div class="receipt-cell"><span class="receipt-label">Scheduled Time</span><span class="receipt-val">${escHtml(dt.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }))}</span></div>
+        <div class="receipt-cell"><span class="receipt-label">Session</span><span class="receipt-val">${escHtml(booking.sessionTitle)} (${escHtml(priceLabel)})</span></div>
+        <div class="receipt-cell"><span class="receipt-label">${isSeries ? 'Series Dates' : 'Scheduled Time'}</span><span class="receipt-val">${timeHtml}</span></div>
         <div class="receipt-cell"><span class="receipt-label">Setting &amp; Coordinates</span><span class="receipt-val">${escHtml(settingLine)}</span></div>
       `;
     }
