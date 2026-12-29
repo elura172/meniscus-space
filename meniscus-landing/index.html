@@ -1013,6 +1013,8 @@
                     <button type="button" class="note-action note-release" id="nejang-timer-start">Start 30m warm-up timer</button>
                     <span class="action-sep" aria-hidden="true">·</span>
                     <button type="button" class="note-action" id="nejang-timer-reset">Reset</button>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <button type="button" class="note-action" id="nejang-timer-chime" aria-pressed="true">Chime: on</button>
                   </div>
                   <div class="timer-ring-readout">
                     <svg class="timer-ring-svg" viewBox="0 0 40 40" width="32" height="32" aria-hidden="true">
@@ -1233,6 +1235,7 @@
       <button type="button" class="breath-chip" data-breath-cadence="coherence" aria-pressed="false">5–5 Coherence</button>
     </div>
     <div class="breath-tone-bar" id="breath-tone-bar" role="group" aria-label="Vocal resonance tone">
+      <button type="button" class="el-seed el-seed-auto is-playable" data-breath-tone="auto" aria-pressed="false" aria-label="Bind phase-adaptive Auto tones (LAM inhale, YAM hold, BAM exhale)">Auto</button>
       <button type="button" class="el-seed el-seed-space is-playable" data-breath-tone="space" aria-pressed="false" aria-label="Bind E space tone (216 Hz)">E</button>
       <button type="button" class="el-seed el-seed-wind is-playable" data-breath-tone="wind" aria-pressed="false" aria-label="Bind YAM wind tone (192 Hz)">YAM</button>
       <button type="button" class="el-seed el-seed-fire is-playable" data-breath-tone="fire" aria-pressed="false" aria-label="Bind RAM fire tone (160 Hz)">RAM</button>
