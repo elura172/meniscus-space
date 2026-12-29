@@ -900,7 +900,9 @@ body.is-instant .surface-epigraph {
 }
 .ledger-drawer-inner {
   overflow: hidden;
-  padding: 0 0 0 calc(var(--ledger-idx-w) + var(--ledger-gap));
+  min-height: 0;
+  padding: 6px 6px 6px calc(var(--ledger-idx-w) + var(--ledger-gap));
+  margin: -6px -6px -6px 0;
 }
 
 .specimen-body,
@@ -2988,7 +2990,8 @@ body.is-tension-hold .water-hold-cue::before {
     grid-row: 1;
   }
   .ledger-drawer-inner {
-    padding-left: 0;
+    padding-left: 6px;
+    margin-left: -6px;
   }
   .stage-footer,
   .stage-footer-split {
