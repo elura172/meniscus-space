@@ -1,4 +1,5 @@
 import { handleApiRequest } from './router.js';
+import { processScheduledReminders } from './reminders.js';
 
 function withApiSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -34,5 +35,14 @@ export default {
       return env.ASSETS.fetch(request);
     }
     return withApiSecurityHeaders(new Response('Not found', { status: 404 }));
+  },
+  async scheduled(
+    controller: ScheduledController,
+    env: Record<string, unknown>,
+    _ctx: ExecutionContext
+  ): Promise<void> {
+    await processScheduledReminders(env, {
+      nowMs: typeof controller?.scheduledTime === 'number' ? controller.scheduledTime : Date.now()
+    });
   }
 };

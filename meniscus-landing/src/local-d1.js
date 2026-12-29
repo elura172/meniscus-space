@@ -23,7 +23,19 @@ export function createLocalD1(dbPath, migrationSqlPath) {
       // Column already exists
     }
     try {
+      sqlite.exec(`ALTER TABLE bookings ADD COLUMN reminder_24h_sent_at TEXT;`);
+    } catch {
+      // Column already exists
+    }
+    try {
+      sqlite.exec(`ALTER TABLE bookings ADD COLUMN reminder_1h_sent_at TEXT;`);
+    } catch {
+      // Column already exists
+    }
+    try {
       sqlite.exec(`
+        CREATE INDEX IF NOT EXISTS idx_bookings_reminders
+          ON bookings (status, start_utc, reminder_24h_sent_at, reminder_1h_sent_at);
         CREATE INDEX IF NOT EXISTS idx_matrix_messages_pinned
           ON matrix_messages (thread_id, created_at DESC)
           WHERE is_pinned = 1 OR msg_type = 'prescription';

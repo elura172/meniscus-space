@@ -1225,6 +1225,8 @@ export async function handleApiRequest(request, env, ctx = null) {
                end_utc = ?2,
                ics_sequence = ?3,
                client_timezone = ?4,
+               reminder_24h_sent_at = NULL,
+               reminder_1h_sent_at = NULL,
                updated_at = ?5
            WHERE id = ?6 AND status = 'confirmed'`
         )

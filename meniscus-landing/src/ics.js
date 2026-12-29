@@ -399,6 +399,22 @@ export function buildBookingIcs({
       ? `Cancelled: ${booking.session_title} (${organizerName})`
       : `${booking.session_title} · ${organizerName}`;
 
+  const alarmLines =
+    upperMethod === 'REQUEST'
+      ? [
+          'BEGIN:VALARM',
+          'ACTION:DISPLAY',
+          'TRIGGER:-P1D',
+          `DESCRIPTION:${escapeIcsText(`Reminder: ${booking.session_title} with ${organizerName} in 24 hours`)}`,
+          'END:VALARM',
+          'BEGIN:VALARM',
+          'ACTION:DISPLAY',
+          'TRIGGER:-PT1H',
+          `DESCRIPTION:${escapeIcsText(`Reminder: ${booking.session_title} with ${organizerName} in 1 hour`)}`,
+          'END:VALARM'
+        ]
+      : [];
+
   const rawLines = [
     'BEGIN:VCALENDAR',
     'PRODID:-//Meniscus Sanctuary//Booking Ledger 1.0//EN',
@@ -418,6 +434,7 @@ export function buildBookingIcs({
     `DESCRIPTION:${escapeIcsText(descriptionText)}`,
     `ORGANIZER;CN=${escapeIcsParamValue(organizerName)}:mailto:${sanitizeIcsEmail(organizerEmail)}`,
     `ATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=ACCEPTED;RSVP=FALSE;CN=${escapeIcsParamValue(booking.client_name)}:mailto:${sanitizeIcsEmail(booking.client_email)}`,
+    ...alarmLines,
     'END:VEVENT',
     'END:VCALENDAR'
   ];

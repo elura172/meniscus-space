@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' };
 
 export default defineConfig({
@@ -12,6 +12,9 @@ export default defineConfig({
     },
     workersDev: true,
     domains: ['air.meniscus.space'],
+    triggers: [
+      triggers.scheduled({ schedule: '*/15 * * * *' })
+    ],
     observability: {
       enabled: true,
       logs: { enabled: true },
