@@ -115,7 +115,7 @@ button {
   border: 0;
   padding: 0;
   text-align: left;
-  transition: color 180ms ease, opacity 180ms ease, transform 160ms ease-out;
+  transition: opacity 180ms ease, transform 160ms ease-out;
   user-select: none;
   -webkit-user-select: none;
 }
@@ -241,7 +241,7 @@ summary:focus-visible,
   height: 100%;
   object-fit: contain;
   filter: invert(1) brightness(1.06);
-  transition: transform 520ms var(--ease-water), filter 260ms ease;
+  transition: transform 520ms var(--ease-water);
 }
 .masthead-mark:active {
   transform: scale(0.955);
@@ -322,14 +322,10 @@ summary:focus-visible,
   color: var(--muted);
   user-select: none;
 }
-.datum-label {
-  transition: color 240ms ease;
-}
 .datum-rule {
   width: var(--space-md);
   height: 1px;
   background: var(--hairline-strong);
-  transition: background-color 240ms ease;
 }
 .horizon-datum.is-pulsed .datum-label,
 body.is-tension-hold .datum-label {
@@ -351,7 +347,6 @@ body.is-tension-hold .datum-rule {
   letter-spacing: 0.03em;
   color: var(--muted);
   white-space: nowrap;
-  transition: color 180ms ease;
 }
 
 /* Row 3: Directory & Main Stage */
@@ -378,7 +373,7 @@ body.is-tension-hold .datum-rule {
   font-size: var(--text-base);
   line-height: 1.382;
   color: var(--ink-mid);
-  transition: color 180ms ease, transform 220ms var(--ease-water);
+  transition: transform 220ms var(--ease-water);
 }
 .index-links a.is-active {
   color: var(--ink);
@@ -389,7 +384,6 @@ body.is-tension-hold .datum-rule {
   font-size: var(--text-2xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  transition: color 180ms ease;
 }
 .index-links a.is-active .nav-idx {
   color: var(--cerulean);
@@ -407,8 +401,7 @@ body.is-tension-hold .datum-rule {
   transform: translate3d(0, 0, 0);
   transform-origin: left bottom;
   transition: transform 280ms var(--ease-water),
-              opacity 200ms ease,
-              background-color 200ms ease;
+              opacity 200ms ease;
   z-index: 2;
 }
 .rail-indicator.is-preview {
@@ -440,7 +433,7 @@ body.is-tension-hold .datum-rule {
   font-size: var(--text-2xs);
   letter-spacing: 0.02em;
   color: var(--ink-mid);
-  transition: color 180ms ease, border-color 180ms ease, background-color 180ms ease, transform 140ms ease-out;
+  transition: transform 140ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .bench-dock-toggle {
@@ -459,7 +452,7 @@ body.is-tension-hold .datum-rule {
   border-radius: 50%;
   background: var(--sig-shader);
   flex-shrink: 0;
-  transition: transform 220ms var(--ease-water), box-shadow 220ms ease;
+  transition: transform 220ms var(--ease-water);
 }
 .bench-dock-toggle[aria-expanded="true"] .bench-toggle-dot {
   transform: scale(1.18);
@@ -468,7 +461,7 @@ body.is-tension-hold .datum-rule {
 .bench-toggle-chevron {
   font-family: var(--mono);
   color: var(--muted);
-  transition: transform 220ms var(--ease-water), color 180ms ease;
+  transition: transform 220ms var(--ease-water);
 }
 .bench-dock-toggle[aria-expanded="true"] .bench-toggle-chevron {
   transform: rotate(45deg);
@@ -653,7 +646,6 @@ body.is-tension-hold .surface-epigraph {
   gap: var(--space-xs);
   font-size: var(--text-sm);
   color: var(--ink);
-  transition: color 180ms ease;
 }
 .epigraph-enter-idx {
   font-family: var(--mono);
@@ -804,7 +796,6 @@ body.is-instant .surface-epigraph {
   font-size: var(--text-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-  transition: color 200ms ease;
 }
 .ledger-item.is-expanded .ledger-idx {
   color: var(--cerulean);
@@ -815,7 +806,6 @@ body.is-instant .surface-epigraph {
   color: var(--ink);
   letter-spacing: -0.014em;
   line-height: 1.272;
-  transition: color 240ms ease;
 }
 .work-ledger:has(.is-expanded) .ledger-item:not(.is-expanded):not(:hover) .ledger-title {
   color: var(--ink-mid);
@@ -837,26 +827,22 @@ body.is-instant .surface-epigraph {
   font-size: var(--text-base);
   color: var(--muted);
   text-align: right;
-  transition: transform 260ms var(--ease-water), color 180ms ease;
+  transition: transform 260ms var(--ease-water);
 }
 .ledger-item.is-expanded .ledger-toggle-icon {
   transform: rotate(45deg);
   color: var(--ink);
 }
 
-/* Asymmetric Accordion Breath */
+/* Asymmetric Accordion Breath: instant container reveal, compositor-only content entrance */
 .ledger-drawer {
   display: grid;
   grid-template-rows: 0fr;
   visibility: hidden;
-  transition: grid-template-rows 360ms var(--ease-settle),
-              visibility 0s linear 360ms;
 }
 .ledger-item.is-expanded .ledger-drawer {
   grid-template-rows: 1fr;
   visibility: visible;
-  transition: grid-template-rows 400ms var(--ease-water),
-              visibility 0s linear 0s;
 }
 .ledger-drawer-inner {
   overflow: hidden;
@@ -924,7 +910,6 @@ body.is-instant .surface-epigraph {
   border: 1px solid var(--hairline);
   background: oklch(0.14 0.020 248 / 0.48);
   letter-spacing: 0.015em;
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease;
 }
 .spec-tag-btn:hover,
 .spec-tag-btn.is-active {
@@ -961,7 +946,7 @@ body.is-instant .surface-epigraph {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--ink-mid);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 130ms ease-out;
+  transition: transform 130ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .work-filter-chip {
@@ -1013,7 +998,7 @@ body.is-instant .surface-epigraph {
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   background: oklch(0.10 0.018 248 / 0.86);
-  transition: border-color 180ms ease, transform 180ms var(--ease-water);
+  transition: transform 180ms var(--ease-water);
 }
 .work-preview-card img {
   display: block;
@@ -1032,7 +1017,6 @@ body.is-instant .surface-epigraph {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted);
-  transition: color 180ms ease;
 }
 .work-preview-card:hover {
   border-color: var(--cerulean);
@@ -1161,7 +1145,7 @@ body.is-instant .surface-epigraph {
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   background: var(--glass-fill-solid);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 130ms ease-out;
+  transition: transform 130ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .bench-pill {
@@ -1266,7 +1250,6 @@ body.is-instant .surface-epigraph {
   height: auto;
   max-height: 82px;
   overflow: visible;
-  transition: filter 260ms var(--ease-water);
 }
 .specimen-plate.is-sounding svg,
 .specimen-plate.is-scrubbing svg,
@@ -1303,7 +1286,6 @@ body.is-instant .surface-epigraph {
   color: var(--muted);
   text-align: right;
   letter-spacing: 0.01em;
-  transition: color 200ms ease;
 }
 .specimen-plate.is-sounding .plate-caption,
 .specimen-plate.is-scrubbing .plate-caption,
@@ -1502,7 +1484,6 @@ textarea {
   font-size: var(--text-base);
   line-height: 1.5;
   letter-spacing: 0.003em;
-  transition: border-color 180ms ease, background-color 180ms ease, box-shadow 180ms ease;
 }
 @supports (backdrop-filter: blur(1px)) {
   input[type="text"],
@@ -1564,7 +1545,7 @@ textarea:focus {
   border-top-color: var(--glass-rim-top);
   background: var(--glass-fill-solid);
   color: var(--ink-mid);
-  transition: border-color 160ms ease, color 160ms ease, background-color 160ms ease, transform 140ms ease-out;
+  transition: transform 140ms ease-out;
 }
 @supports (backdrop-filter: blur(1px)) {
   .signal-pill {
@@ -1708,7 +1689,7 @@ textarea:focus {
   display: inline;
   color: inherit;
   cursor: pointer;
-  transition: color 150ms ease, opacity 150ms ease;
+  transition: opacity 150ms ease;
 }
 
 /* Row 5: Colophon */
@@ -1750,10 +1731,6 @@ textarea:focus {
   font-size: var(--text-2xs);
   letter-spacing: 0.05em;
   color: var(--muted);
-  transition: color 200ms ease;
-}
-.shortcut-hint span {
-  transition: color 200ms ease;
 }
 .shortcut-hint span.is-pressed {
   color: var(--cerulean);
@@ -1765,7 +1742,6 @@ textarea:focus {
   font-family: var(--mono);
   font-size: var(--text-2xs);
   color: var(--muted);
-  transition: color 200ms ease;
 }
 .water-hold-cue::before {
   content: '';
@@ -1773,7 +1749,6 @@ textarea:focus {
   height: 6px;
   border-radius: 50%;
   border: 1px solid var(--cerulean);
-  transition: background-color 180ms ease;
 }
 body.is-tension-hold .water-hold-cue {
   color: var(--cerulean);
