@@ -453,3 +453,43 @@ test('3a00b9eb: signed HMAC email approval/decline links, safe GET inspection, d
     env.DB.close();
   }
 });
+
+test('error recovery, deferred Matrix composer clearing, and collapsible booking Policies & FAQ contracts', () => {
+  // 1. #manage error recovery markup: hidden bar with Retry, #booking link, and mailto fallback
+  assert.match(html, /id="manage-error-recovery"[^>]*hidden/);
+  assert.match(html, /id="manage-retry-btn"/);
+  assert.match(html, /id="manage-back-to-booking-link"[^>]*href="#booking"/);
+  assert.match(html, /id="manage-contact-fallback-link"[^>]*href="mailto:hello@meniscus\.space/);
+
+  // 2. openManagePortalWithToken toggles recovery bar and guards retry on activeManageToken
+  const manageFnMatch = /async function openManagePortalWithToken\(rawToken\)\{[\s\S]*?\n  \}/.exec(appJs);
+  assert.ok(manageFnMatch, 'Expected openManagePortalWithToken in meniscus-landing/app.js');
+  assert.match(manageFnMatch[0], /manageErrorRecovery\.hidden = true/);
+  assert.match(manageFnMatch[0], /manageErrorRecovery\.hidden = false/);
+  assert.match(appJs, /manageRetryBtn\?\.addEventListener\('click',[\s\S]*?if\(!activeManageToken\) return;[\s\S]*?openManagePortalWithToken\(activeManageToken\)/);
+
+  // 3. Matrix composers clear input only inside if(res.ok) and disable submit button with finally
+  const inquiryFormMatch = /document\.querySelector\('#inquiry-matrix-form'\)\?\.addEventListener\('submit',[\s\S]*?\n  \}\);/.exec(appJs);
+  assert.ok(inquiryFormMatch, 'Expected #inquiry-matrix-form submit handler');
+  assert.doesNotMatch(inquiryFormMatch[0], /inquiryComposeInput\.value = '';[\s\S]*?fetch\('\/api\/matrix\/thread\/message'/);
+  assert.match(inquiryFormMatch[0], /if\(res\.ok\)\{[\s\S]*?inquiryComposeInput\.value = '';/);
+  assert.match(inquiryFormMatch[0], /submitBtn\.disabled = true[\s\S]*?finally\s*\{[\s\S]*?submitBtn\.disabled = false/);
+
+  const manageFormMatch = /document\.querySelector\('#manage-matrix-form'\)\?\.addEventListener\('submit',[\s\S]*?\n  \}\);/.exec(appJs);
+  assert.ok(manageFormMatch, 'Expected #manage-matrix-form submit handler');
+  assert.doesNotMatch(manageFormMatch[0], /manageComposeInput\.value = '';[\s\S]*?fetch\('\/api\/matrix\/thread\/message'/);
+  assert.match(manageFormMatch[0], /if\(res\.ok\)\{[\s\S]*?manageComposeInput\.value = '';/);
+  assert.match(manageFormMatch[0], /submitBtn\.disabled = true[\s\S]*?finally\s*\{[\s\S]*?submitBtn\.disabled = false/);
+
+  // 4. Booking Policies & FAQ ledger item with native <details>/<summary>
+  const faqMatch = /id="booking-faq-ledger-item"[\s\S]*?<\/article>/.exec(html);
+  assert.ok(faqMatch, 'Expected #booking-faq-ledger-item in meniscus-landing/index.html');
+  assert.match(faqMatch[0], /<details\b[^>]*>[\s\S]*?<summary>/);
+  assert.match(faqMatch[0], /24[- ]hour/i);
+  assert.match(faqMatch[0], /cancellation/i);
+  assert.match(faqMatch[0], /refund/i);
+  assert.match(faqMatch[0], /receipt/i);
+  assert.match(faqMatch[0], /sliding-scale/i);
+  assert.match(faqMatch[0], /online/i);
+});
+

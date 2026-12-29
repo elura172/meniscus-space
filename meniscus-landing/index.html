@@ -387,6 +387,15 @@
             <div class="ledger-drawer-inner">
               <div class="booking-flow" id="manage-flow-body">
                 <p class="ledger-desc" id="manage-loading-msg">Loading reservation details...</p>
+                <div class="ledger-footer-bar manage-error-recovery" id="manage-error-recovery" hidden>
+                  <div class="brief-actions">
+                    <button type="button" class="note-action note-release" id="manage-retry-btn">Retry</button>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <a class="note-action" id="manage-back-to-booking-link" href="#booking">Back to booking</a>
+                    <span class="action-sep" aria-hidden="true">·</span>
+                    <a class="note-action" id="manage-contact-fallback-link" href="mailto:hello@meniscus.space?subject=Reservation%20Assistance%20%C2%B7%20Meniscus%20%2F%20air">Email hello@meniscus.space</a>
+                  </div>
+                </div>
                 <div id="manage-details-wrap" hidden>
                   <div class="receipt-ledger" id="manage-summary-grid"></div>
                   <div class="session-prep-card" id="manage-prep-card" hidden></div>
@@ -899,6 +908,43 @@
                     <button type="button" class="note-action" id="inquiry-connect-matrix-btn">Connect</button>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- 03 · Policies & Frequently Asked Questions -->
+        <article class="ledger-item" id="booking-faq-ledger-item" role="listitem">
+          <button type="button" class="ledger-trigger" id="booking-trig-3" aria-expanded="false" aria-controls="booking-panel-3">
+            <span class="ledger-idx">03</span>
+            <span class="ledger-title">Policies &amp; FAQ</span>
+            <span class="ledger-domain">Rescheduling, Cancellations, Receipts &amp; Online Setup</span>
+            <span class="ledger-year">Guide</span>
+            <span class="ledger-toggle-icon" aria-hidden="true">+</span>
+          </button>
+          <div class="ledger-drawer" id="booking-panel-3" role="region" aria-labelledby="booking-trig-3">
+            <div class="ledger-drawer-inner">
+              <div class="faq-list" id="booking-faq-list">
+                <details class="faq-item">
+                  <summary>How does 24-hour rescheduling work?</summary>
+                  <p>Every confirmation email includes a private self-serve link where you can move your session to any open time up to 24 hours before your scheduled start—no account or password needed.</p>
+                </details>
+                <details class="faq-item">
+                  <summary>What is the cancellation and refund policy?</summary>
+                  <p>Cancellations made with at least 24 hours' notice are refunded in full or credited toward a future session. Within 24 hours, sessions may be transferred once in case of sudden illness or emergency; otherwise the session fee is retained.</p>
+                </details>
+                <details class="faq-item">
+                  <summary>How are payment and receipts handled?</summary>
+                  <p>Once your requested time is confirmed by email from hello@meniscus.space, reciprocity is settled via Interac e-Transfer or secure card link. An itemized receipt is sent automatically after payment for your personal records.</p>
+                </details>
+                <details class="faq-item">
+                  <summary>Is sliding-scale access available?</summary>
+                  <p>Yes—a dedicated portion of monthly one-to-one hours is held for sliding-scale reciprocity for students, artists, and people navigating financial strain. Mention this in your intake note or write directly before booking.</p>
+                </details>
+                <details class="faq-item">
+                  <summary>What do I need for an online session?</summary>
+                  <p>Your private video room link arrives by email once your request is approved—no downloads required. Join from a quiet spot with a stable connection, warm water or tea nearby, and enough floor or chair space to breathe and move comfortably.</p>
+                </details>
               </div>
             </div>
           </div>

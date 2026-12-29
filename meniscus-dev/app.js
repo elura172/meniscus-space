@@ -927,6 +927,92 @@ function syncNoteControls() {
   }
 }
 
+const DEV_BRIEF_DRAFT_KEY = 'meniscus.dev.brief';
+
+function getSelectedBudget() {
+  return document.querySelector('#budget-pill-bar [data-budget].is-selected')?.dataset.budget || '';
+}
+
+function saveBriefDraft() {
+  try {
+    const draft = {
+      name: nameField?.value || '',
+      email: emailField?.value || '',
+      scopes: [...selectedScopes],
+      budget: getSelectedBudget(),
+      timeline: timelineField?.value || '',
+      referenceUrl: refUrlField?.value || '',
+      message: noteField?.value || '',
+      savedAt: Date.now()
+    };
+    const hasContent = Boolean(
+      draft.name.trim() ||
+      draft.email.trim() ||
+      draft.scopes.length ||
+      draft.budget ||
+      draft.timeline.trim() ||
+      draft.referenceUrl.trim() ||
+      draft.message.trim()
+    );
+    if (!hasContent) {
+      sessionStorage.removeItem(DEV_BRIEF_DRAFT_KEY);
+      return;
+    }
+    sessionStorage.setItem(DEV_BRIEF_DRAFT_KEY, JSON.stringify(draft));
+  } catch {}
+}
+
+function restoreBriefDraft() {
+  try {
+    const raw = sessionStorage.getItem(DEV_BRIEF_DRAFT_KEY);
+    if (!raw) return;
+    let draft = null;
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        draft = parsed;
+      }
+    } catch {
+      draft = null;
+    }
+    if (!draft) {
+      if (noteField) noteField.value = raw;
+      syncNoteControls();
+      return;
+    }
+    if (nameField && typeof draft.name === 'string') nameField.value = draft.name;
+    if (emailField && typeof draft.email === 'string') emailField.value = draft.email;
+    if (timelineField && typeof draft.timeline === 'string') timelineField.value = draft.timeline;
+    if (refUrlField && typeof draft.referenceUrl === 'string') refUrlField.value = draft.referenceUrl;
+    if (noteField && typeof draft.message === 'string') noteField.value = draft.message;
+
+    selectedScopes.clear();
+    const scopeSet = new Set(Array.isArray(draft.scopes) ? draft.scopes : []);
+    document.querySelectorAll('#scope-pill-bar [data-scope]').forEach(pill => {
+      const active = scopeSet.has(pill.dataset.scope);
+      if (active) selectedScopes.add(pill.dataset.scope);
+      pill.classList.toggle('is-selected', active);
+      pill.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    const budgetVal = typeof draft.budget === 'string' ? draft.budget : '';
+    const budgetPills = [...document.querySelectorAll('#budget-pill-bar [data-budget]')];
+    let matchedBudget = false;
+    budgetPills.forEach(pill => {
+      const active = Boolean(budgetVal) && pill.dataset.budget === budgetVal;
+      if (active) matchedBudget = true;
+      pill.classList.toggle('is-selected', active);
+      pill.setAttribute('aria-checked', active ? 'true' : 'false');
+      pill.tabIndex = active ? 0 : -1;
+    });
+    if (!matchedBudget && budgetPills[0]) {
+      budgetPills[0].tabIndex = 0;
+    }
+
+    syncNoteControls();
+  } catch {}
+}
+
 function selectScopePill(scopeId, forceOn = false) {
   const pill = document.querySelector(`#scope-pill-bar [data-scope="${scopeId}"]`);
   if (!pill) return;
@@ -936,33 +1022,30 @@ function selectScopePill(scopeId, forceOn = false) {
   pill.classList.toggle('is-selected', next);
   pill.setAttribute('aria-pressed', next ? 'true' : 'false');
   syncNoteControls();
+  saveBriefDraft();
 }
 
-try {
-  const savedDraft = sessionStorage.getItem('meniscus.dev.brief');
-  if (savedDraft && noteField) {
-    noteField.value = savedDraft;
-    syncNoteControls();
-  }
-} catch {}
+restoreBriefDraft();
 
 [nameField, timelineField].forEach(el => {
-  el?.addEventListener('input', () => syncNoteControls());
+  el?.addEventListener('input', () => {
+    syncNoteControls();
+    saveBriefDraft();
+  });
 });
 
 [emailField, refUrlField].forEach(el => {
   el?.addEventListener('input', () => {
     clearFieldError(el);
     syncNoteControls();
+    saveBriefDraft();
   });
 });
 
 noteField?.addEventListener('input', () => {
   clearFieldError(noteField);
   syncNoteControls();
-  try {
-    sessionStorage.setItem('meniscus.dev.brief', noteField.value);
-  } catch {}
+  saveBriefDraft();
 });
 
 noteField?.addEventListener('keydown', event => {
@@ -1267,6 +1350,7 @@ document.addEventListener('click', async event => {
       p.tabIndex = active || (wasSelected && idx === 0) ? 0 : -1;
     });
     syncNoteControls();
+    saveBriefDraft();
     dropFromElement(budgetPill, 0.34);
     return;
   }
@@ -1434,6 +1518,7 @@ budgetGroupEl?.addEventListener('keydown', event => {
   });
   pills[next].focus();
   syncNoteControls();
+  saveBriefDraft();
   dropFromElement(pills[next], 0.34);
 });
 
