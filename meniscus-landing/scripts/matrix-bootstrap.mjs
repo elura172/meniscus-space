@@ -22,7 +22,10 @@ import path from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const rootDir = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..'
+);
 const devVarsPath = path.join(rootDir, '.dev.vars');
 
 function parseArgs(argv) {
@@ -53,7 +56,10 @@ function readDevVars() {
     const eq = trimmed.indexOf('=');
     if (eq > 0) {
       const k = trimmed.slice(0, eq).trim();
-      const v = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+      const v = trimmed
+        .slice(eq + 1)
+        .trim()
+        .replace(/^['"]|['"]$/g, '');
       vars[k] = v;
     }
   }
@@ -61,7 +67,9 @@ function readDevVars() {
 }
 
 function upsertDevVars(updates) {
-  let content = fs.existsSync(devVarsPath) ? fs.readFileSync(devVarsPath, 'utf-8') : '';
+  let content = fs.existsSync(devVarsPath)
+    ? fs.readFileSync(devVarsPath, 'utf-8')
+    : '';
   for (const [key, value] of Object.entries(updates)) {
     if (value === undefined || value === null) continue;
     const regex = new RegExp(`^${key}=.*$`, 'm');
@@ -74,7 +82,13 @@ function upsertDevVars(updates) {
   fs.writeFileSync(devVarsPath, content, 'utf-8');
 }
 
-async function matrixApi(homeserver, accessToken, method, endpoint, body = null) {
+async function matrixApi(
+  homeserver,
+  accessToken,
+  method,
+  endpoint,
+  body = null
+) {
   const url = `${homeserver.replace(/\/+$/, '')}${endpoint}`;
   const headers = {
     Accept: 'application/json',
@@ -90,7 +104,9 @@ async function matrixApi(homeserver, accessToken, method, endpoint, body = null)
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(`Matrix API ${method} ${endpoint} failed (${res.status}): ${data.error || JSON.stringify(data)}`);
+    throw new Error(
+      `Matrix API ${method} ${endpoint} failed (${res.status}): ${data.error || JSON.stringify(data)}`
+    );
   }
   return data;
 }
@@ -99,9 +115,17 @@ async function main() {
   const args = parseArgs(process.argv);
   const envVars = readDevVars();
 
-  const homeserver = (args.homeserver || envVars.MATRIX_HOMESERVER || 'https://matrix.org').replace(/\/+$/, '');
+  const homeserver = (
+    args.homeserver ||
+    envVars.MATRIX_HOMESERVER ||
+    'https://matrix.org'
+  ).replace(/\/+$/, '');
   let accessToken = (args.token || envVars.MATRIX_ACCESS_TOKEN || '').trim();
-  let practitionerId = (args.practitioner || envVars.MATRIX_PRACTITIONER_USER_ID || '').trim();
+  let practitionerId = (
+    args.practitioner ||
+    envVars.MATRIX_PRACTITIONER_USER_ID ||
+    ''
+  ).trim();
 
   console.log('\n──────────────────────────────────────────────────────────');
   console.log('  Meniscus · Matrix (Element) Two-Room Bootstrap');
@@ -117,41 +141,70 @@ async function main() {
     if (!accessToken) {
       if (args.user && args.password) {
         console.log(`Logging into ${homeserver} as ${args.user}...`);
-        const loginData = await matrixApi(homeserver, null, 'POST', '/_matrix/client/v3/login', {
-          type: 'm.login.password',
-          identifier: { type: 'm.id.user', user: args.user },
-          password: args.password,
-          initial_device_display_name: 'Meniscus Cloudflare Worker Bridge'
-        });
+        const loginData = await matrixApi(
+          homeserver,
+          null,
+          'POST',
+          '/_matrix/client/v3/login',
+          {
+            type: 'm.login.password',
+            identifier: { type: 'm.id.user', user: args.user },
+            password: args.password,
+            initial_device_display_name: 'Meniscus Cloudflare Worker Bridge'
+          }
+        );
         accessToken = loginData.access_token;
       } else {
         console.log('To authenticate, either paste your Element Access Token');
-        console.log('  (Element -> Settings -> Help & About -> Advanced -> Access Token)');
-        console.log('or press Enter to log in with your Matrix username & password.\n');
+        console.log(
+          '  (Element -> Settings -> Help & About -> Advanced -> Access Token)'
+        );
+        console.log(
+          'or press Enter to log in with your Matrix username & password.\n'
+        );
 
-        const tokenInput = (await rl.question('Element Access Token (syt_... or press Enter for username/password): ')).trim();
+        const tokenInput = (
+          await rl.question(
+            'Element Access Token (syt_... or press Enter for username/password): '
+          )
+        ).trim();
         if (tokenInput) {
           accessToken = tokenInput;
         } else {
-          const user = (await rl.question('Matrix Username (e.g. @elura172:matrix.org): ')).trim();
+          const user = (
+            await rl.question('Matrix Username (e.g. @elura172:matrix.org): ')
+          ).trim();
           const password = (await rl.question('Matrix Password: ')).trim();
           if (!user || !password) {
-            throw new Error('Matrix Access Token or username/password is required.');
+            throw new Error(
+              'Matrix Access Token or username/password is required.'
+            );
           }
           console.log(`Logging into ${homeserver} as ${user}...`);
-          const loginData = await matrixApi(homeserver, null, 'POST', '/_matrix/client/v3/login', {
-            type: 'm.login.password',
-            identifier: { type: 'm.id.user', user },
-            password,
-            initial_device_display_name: 'Meniscus Cloudflare Worker Bridge'
-          });
+          const loginData = await matrixApi(
+            homeserver,
+            null,
+            'POST',
+            '/_matrix/client/v3/login',
+            {
+              type: 'm.login.password',
+              identifier: { type: 'm.id.user', user },
+              password,
+              initial_device_display_name: 'Meniscus Cloudflare Worker Bridge'
+            }
+          );
           accessToken = loginData.access_token;
         }
       }
     }
 
     // 1. Verify whoami
-    const whoami = await matrixApi(homeserver, accessToken, 'GET', '/_matrix/client/v3/account/whoami');
+    const whoami = await matrixApi(
+      homeserver,
+      accessToken,
+      'GET',
+      '/_matrix/client/v3/account/whoami'
+    );
     const authenticatedUserId = whoami.user_id;
     console.log(`✓ Authenticated as: ${authenticatedUserId}`);
 
@@ -167,29 +220,47 @@ async function main() {
     }
 
     const inviteList =
-      practitionerId && practitionerId !== authenticatedUserId ? [practitionerId] : [];
+      practitionerId && practitionerId !== authenticatedUserId
+        ? [practitionerId]
+        : [];
 
     // 2. Create Private Practitioner Control Room (unencrypted so Cloudflare Worker can read/write events)
     console.log('\nCreating Room 1/2: Meniscus · Practitioner Control Room...');
-    const controlRoom = await matrixApi(homeserver, accessToken, 'POST', '/_matrix/client/v3/createRoom', {
-      name: 'Meniscus · Practitioner Control Room',
-      topic: '1:1 Client Bookings, Inquiries & Practitioner Commands (!rx, #ngakso, #nejang, #horme, #lha, !block, !broadcast)',
-      preset: 'private_chat',
-      visibility: 'private',
-      invite: inviteList
-    });
+    const controlRoom = await matrixApi(
+      homeserver,
+      accessToken,
+      'POST',
+      '/_matrix/client/v3/createRoom',
+      {
+        name: 'Meniscus · Practitioner Control Room',
+        topic:
+          '1:1 Client Bookings, Inquiries & Practitioner Commands (!rx, #ngakso, #nejang, #horme, #lha, !block, !broadcast)',
+        preset: 'private_chat',
+        visibility: 'private',
+        invite: inviteList
+      }
+    );
     const controlRoomId = controlRoom.room_id;
     console.log(`✓ Created Control Room: ${controlRoomId}`);
 
     // 3. Create Public/Circle Né-Jang & Bumpachen Sanctuary Room
-    console.log('Creating Room 2/2: Meniscus · Né-Jang & Bumpachen Sanctuary...');
-    const sanctuaryRoom = await matrixApi(homeserver, accessToken, 'POST', '/_matrix/client/v3/createRoom', {
-      name: 'Meniscus · Né-Jang & Bumpachen Sanctuary',
-      topic: '04 / Sanctuary · Daily 1:00 PM Né-Jang Circle, Pinned Sowa Rigpa Prescriptions & Ngakso Mantra Audio',
-      preset: 'private_chat',
-      visibility: 'private',
-      invite: inviteList
-    });
+    console.log(
+      'Creating Room 2/2: Meniscus · Né-Jang & Bumpachen Sanctuary...'
+    );
+    const sanctuaryRoom = await matrixApi(
+      homeserver,
+      accessToken,
+      'POST',
+      '/_matrix/client/v3/createRoom',
+      {
+        name: 'Meniscus · Né-Jang & Bumpachen Sanctuary',
+        topic:
+          '04 / Sanctuary · Daily 1:00 PM Né-Jang Circle, Pinned Sowa Rigpa Prescriptions & Ngakso Mantra Audio',
+        preset: 'private_chat',
+        visibility: 'private',
+        invite: inviteList
+      }
+    );
     const sanctuaryRoomId = sanctuaryRoom.room_id;
     console.log(`✓ Created Sanctuary Room: ${sanctuaryRoomId}`);
 
@@ -253,7 +324,7 @@ async function main() {
   }
 }
 
-main().catch(err => {
+main().catch((err) => {
   console.error('\n✗ Matrix bootstrap error:', err.message || err);
   process.exit(1);
 });

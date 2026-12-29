@@ -1,8 +1,8 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -22,7 +22,10 @@ test('CSS preserves high-contrast selected calendar dates on hover and focus and
   // .note-action and .note-release disabled styling comes after .note-release and disables hover/active highlight
   const releaseIdx = css.indexOf('.note-release {');
   const disabledIdx = css.indexOf('.note-action:disabled,');
-  assert.ok(releaseIdx !== -1 && disabledIdx > releaseIdx, '.note-action:disabled must follow .note-release');
+  assert.ok(
+    releaseIdx !== -1 && disabledIdx > releaseIdx,
+    '.note-action:disabled must follow .note-release'
+  );
   assert.match(
     css,
     /\.note-action:disabled,\s*\.note-release:disabled\s*\{[^}]*opacity:\s*0\.\d+;[^}]*color:\s*var\(--muted\);[^}]*cursor:\s*default;[^}]*text-decoration:\s*none;/s
@@ -53,10 +56,23 @@ test('HTML includes inline slot recovery containers and default disabled previou
 
 test('app.js unifies booking and reschedule calendars via shared controller and centralizes step eligibility', () => {
   // Single shared controller factory used for both Booking Step II and Self-Serve Rescheduling
-  const factoryCalls = appJs.match(/=\s*createAvailabilityCalendarController\s*\(/g) || [];
-  assert.equal(factoryCalls.length, 2, 'Expected createAvailabilityCalendarController to be instantiated twice (booking + reschedule)');
-  assert.equal(appJs.includes('function loadMonthAvailability'), false, 'Legacy duplicated loadMonthAvailability should be removed');
-  assert.equal(appJs.includes('function loadReschedMonth'), false, 'Legacy duplicated loadReschedMonth should be removed');
+  const factoryCalls =
+    appJs.match(/=\s*createAvailabilityCalendarController\s*\(/g) || [];
+  assert.equal(
+    factoryCalls.length,
+    2,
+    'Expected createAvailabilityCalendarController to be instantiated twice (booking + reschedule)'
+  );
+  assert.equal(
+    appJs.includes('function loadMonthAvailability'),
+    false,
+    'Legacy duplicated loadMonthAvailability should be removed'
+  );
+  assert.equal(
+    appJs.includes('function loadReschedMonth'),
+    false,
+    'Legacy duplicated loadReschedMonth should be removed'
+  );
 
   // Explicit state tracking and AbortController cancellation
   assert.match(appJs, /state\s*=\s*'loading'/);
@@ -68,6 +84,9 @@ test('app.js unifies booking and reschedule calendars via shared controller and 
 
   // Centralized step-eligibility state machine and goToStep guards
   assert.match(appJs, /function syncBookingStepState\(\)/);
-  assert.match(appJs, /if\(stepNum === 3 && !eligible\[3\]\) return false;/);
-  assert.match(appJs, /if\(stepNum === 4 && !eligible\[4\] && !allowRedirectConfirm\) return false;/);
+  assert.match(appJs, /if\s*\(stepNum === 3 && !eligible\[3\]\) return false;/);
+  assert.match(
+    appJs,
+    /if\s*\(stepNum === 4 && !eligible\[4\] && !allowRedirectConfirm\) return false;/
+  );
 });

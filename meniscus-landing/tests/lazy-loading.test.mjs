@@ -1,8 +1,8 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -30,8 +30,16 @@ function createMockElement(tagName = 'div', id = '') {
     scrollTop: 0,
     offsetParent: null,
     classList: {
-      add: (...names) => names.forEach(n => classes.add(n)),
-      remove: (...names) => names.forEach(n => classes.delete(n)),
+      add: (...names) => {
+        names.forEach((n) => {
+          classes.add(n);
+        });
+      },
+      remove: (...names) => {
+        names.forEach((n) => {
+          classes.delete(n);
+        });
+      },
       toggle: (name, force) => {
         if (force === undefined) {
           if (classes.has(name)) {
@@ -45,31 +53,43 @@ function createMockElement(tagName = 'div', id = '') {
         else classes.delete(name);
         return Boolean(force);
       },
-      contains: name => classes.has(name)
+      contains: (name) => classes.has(name)
     },
     setAttribute: (k, v) => attrs.set(k, String(v)),
-    getAttribute: k => (attrs.has(k) ? attrs.get(k) : null),
-    removeAttribute: k => attrs.delete(k),
+    getAttribute: (k) => (attrs.has(k) ? attrs.get(k) : null),
+    removeAttribute: (k) => attrs.delete(k),
     addEventListener: (type, fn) => {
       if (!listeners.has(type)) listeners.set(type, []);
       listeners.get(type).push(fn);
     },
-    dispatchEvent: event => {
+    dispatchEvent: (event) => {
       const handlers = listeners.get(event.type) || [];
-      for (const fn of handlers) fn({ currentTarget: el, target: el, preventDefault() {}, ...event });
+      for (const fn of handlers)
+        fn({ currentTarget: el, target: el, preventDefault() {}, ...event });
     },
     querySelector: () => null,
     querySelectorAll: () => [],
     closest: () => null,
-    appendChild: child => child,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 100, height: 40, right: 100, bottom: 40 }),
+    appendChild: (child) => child,
+    getBoundingClientRect: () => ({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 40,
+      right: 100,
+      bottom: 40
+    }),
     focus: () => {},
     getContext: () => null
   };
   return el;
 }
 
-function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData = {}, fetchImpl = null } = {}) {
+function bootLandingApp({
+  url = 'https://air.meniscus.space/',
+  localStorageData = {},
+  fetchImpl = null
+} = {}) {
   const parsedUrl = new URL(url);
   const requests = [];
 
@@ -102,14 +122,16 @@ function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData 
     'step-4-label',
     'submit-intake-btn',
     'confirm-payment-btn'
-  ].forEach(id => ensureEl(id));
+  ].forEach((id) => {
+    ensureEl(id);
+  });
 
   const storageMap = new Map(Object.entries(localStorageData));
   const sessionMap = new Map();
-  const makeStorage = map => ({
-    getItem: k => (map.has(k) ? map.get(k) : null),
+  const makeStorage = (map) => ({
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => map.set(k, String(v)),
-    removeItem: k => map.delete(k)
+    removeItem: (k) => map.delete(k)
   });
 
   const windowListeners = new Map();
@@ -155,35 +177,54 @@ function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData 
 
     if (reqUrl.startsWith('/api/config')) {
       return new Response(
-        JSON.stringify({ payment: { mode: 'request' }, matrix: { mode: 'matrix_live' } }),
+        JSON.stringify({
+          payment: { mode: 'request' },
+          matrix: { mode: 'matrix_live' }
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
     if (reqUrl.startsWith('/api/matrix/sanctuary')) {
       return new Response(
-        JSON.stringify({ thread: { bridgeMode: 'matrix_live' }, pinnedPrescriptions: [], messages: [] }),
+        JSON.stringify({
+          thread: { bridgeMode: 'matrix_live' },
+          pinnedPrescriptions: [],
+          messages: []
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
     if (reqUrl.startsWith('/api/matrix/thread')) {
       return new Response(
-        JSON.stringify({ thread: { bridgeMode: 'matrix_live' }, pinnedPrescriptions: [], messages: [] }),
+        JSON.stringify({
+          thread: { bridgeMode: 'matrix_live' },
+          pinnedPrescriptions: [],
+          messages: []
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
     if (reqUrl.startsWith('/api/bookings/manage')) {
       return new Response(
-        JSON.stringify({ booking: { id: 'bk_1', status: 'confirmed', referenceCode: 'MN-1' }, matrix: null }),
+        JSON.stringify({
+          booking: { id: 'bk_1', status: 'confirmed', referenceCode: 'MN-1' },
+          matrix: null
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
     if (reqUrl.startsWith('/api/bookings/confirm')) {
       return new Response(
-        JSON.stringify({ booking: { id: 'bk_1', status: 'confirmed', referenceCode: 'MN-1' } }),
+        JSON.stringify({
+          booking: { id: 'bk_1', status: 'confirmed', referenceCode: 'MN-1' }
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
-    return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
   };
 
   const documentObj = {
@@ -194,14 +235,18 @@ function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData 
     hidden: false,
     activeElement: null,
     fonts: { ready: Promise.resolve() },
-    querySelector: sel => {
-      if (typeof sel === 'string' && sel.startsWith('#') && !sel.includes(' ')) {
+    querySelector: (sel) => {
+      if (
+        typeof sel === 'string' &&
+        sel.startsWith('#') &&
+        !sel.includes(' ')
+      ) {
         return elementsById.get(sel.slice(1)) || null;
       }
       return null;
     },
     querySelectorAll: () => [],
-    createElement: tag => createMockElement(tag),
+    createElement: (tag) => createMockElement(tag),
     addEventListener: () => {}
   };
 
@@ -249,7 +294,7 @@ function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData 
       if (!windowListeners.has(type)) windowListeners.set(type, []);
       windowListeners.get(type).push(fn);
     },
-    dispatchEvent: event => {
+    dispatchEvent: (event) => {
       const handlers = windowListeners.get(event.type) || [];
       for (const fn of handlers) fn(event);
     }
@@ -261,10 +306,15 @@ function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData 
   // Strip the two browser ESM imports at the top of app.js so we can execute it in vm
   const runnableSource = appJsSource
     .replace(/^import\s+['"]number-flow['"];?\s*$/m, '')
-    .replace(/^import\s+\{\s*fragment\s*\}\s+from\s+['"]\.\/meniscus-shader\.js['"];?\s*$/m, 'const fragment = "";');
+    .replace(
+      /^import\s+\{\s*fragment\s*\}\s+from\s+['"]\.\/meniscus-shader\.js['"];?\s*$/m,
+      'const fragment = "";'
+    );
 
   const context = vm.createContext(windowObj);
-  vm.runInContext(runnableSource, context, { filename: 'meniscus-landing/app.js' });
+  vm.runInContext(runnableSource, context, {
+    filename: 'meniscus-landing/app.js'
+  });
 
   return {
     window: windowObj,
@@ -278,7 +328,11 @@ function bootLandingApp({ url = 'https://air.meniscus.space/', localStorageData 
 }
 
 test('index.html does not preload unused practice.config.js and keeps hidden views hidden', () => {
-  assert.equal(indexHtml.includes('practice.config.js'), false, 'index.html must not reference or preload practice.config.js');
+  assert.equal(
+    indexHtml.includes('practice.config.js'),
+    false,
+    'index.html must not reference or preload practice.config.js'
+  );
   assert.match(indexHtml, /<section[^>]*id="booking-view"[^>]*hidden/);
   assert.match(indexHtml, /<section[^>]*id="sanctuary-view"[^>]*hidden/);
 });
@@ -304,30 +358,50 @@ test('Navigating to #booking and #sanctuary lazy-loads once and deduplicates rep
 
   // First activation of #booking -> /api/config + saved inquiry thread once each
   app.navigateHash('#booking');
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(app.requests.filter(r => r.url === '/api/config').length, 1);
-  assert.equal(app.requests.filter(r => r.url === '/api/matrix/thread?channel=inquiry').length, 1);
-  assert.equal(app.requests.filter(r => r.url === '/api/matrix/sanctuary').length, 0);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(app.requests.filter((r) => r.url === '/api/config').length, 1);
+  assert.equal(
+    app.requests.filter((r) => r.url === '/api/matrix/thread?channel=inquiry')
+      .length,
+    1
+  );
+  assert.equal(
+    app.requests.filter((r) => r.url === '/api/matrix/sanctuary').length,
+    0
+  );
 
   // Repeated switches to #sessions -> #contact -> #booking do not re-fetch
   app.navigateHash('#sessions');
   app.navigateHash('#contact');
   app.navigateHash('#booking');
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(app.requests.filter(r => r.url === '/api/config').length, 1);
-  assert.equal(app.requests.filter(r => r.url === '/api/matrix/thread?channel=inquiry').length, 1);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(app.requests.filter((r) => r.url === '/api/config').length, 1);
+  assert.equal(
+    app.requests.filter((r) => r.url === '/api/matrix/thread?channel=inquiry')
+      .length,
+    1
+  );
 
   // Manual refresh button bypasses one-time boot guard
-  app.elementsById.get('inquiry-refresh-thread-btn').dispatchEvent({ type: 'click' });
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(app.requests.filter(r => r.url === '/api/matrix/thread?channel=inquiry').length, 2);
+  app.elementsById
+    .get('inquiry-refresh-thread-btn')
+    .dispatchEvent({ type: 'click' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(
+    app.requests.filter((r) => r.url === '/api/matrix/thread?channel=inquiry')
+      .length,
+    2
+  );
 
   // First activation of #sanctuary (via #nejang alias) -> /api/matrix/sanctuary once
   app.navigateHash('#nejang');
   app.navigateHash('#sessions');
   app.navigateHash('#sanctuary');
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(app.requests.filter(r => r.url === '/api/matrix/sanctuary').length, 1);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(
+    app.requests.filter((r) => r.url === '/api/matrix/sanctuary').length,
+    1
+  );
 });
 
 test('Deep link #inquiry?token=... skips saved localStorage inquiry fetch (no duplicate thread request)', async () => {
@@ -335,14 +409,22 @@ test('Deep link #inquiry?token=... skips saved localStorage inquiry fetch (no du
     url: 'https://air.meniscus.space/#inquiry?token=explicit_tok_99',
     localStorageData: { 'meniscus.inquiry_token': 'stale_saved_tok_1' }
   });
-  await new Promise(r => setTimeout(r, 10));
+  await new Promise((r) => setTimeout(r, 10));
 
-  const configCalls = app.requests.filter(r => r.url === '/api/config');
-  const threadCalls = app.requests.filter(r => r.url === '/api/matrix/thread?channel=inquiry');
-  const sanctuaryCalls = app.requests.filter(r => r.url === '/api/matrix/sanctuary');
+  const configCalls = app.requests.filter((r) => r.url === '/api/config');
+  const threadCalls = app.requests.filter(
+    (r) => r.url === '/api/matrix/thread?channel=inquiry'
+  );
+  const sanctuaryCalls = app.requests.filter(
+    (r) => r.url === '/api/matrix/sanctuary'
+  );
 
   assert.equal(configCalls.length, 1);
-  assert.equal(threadCalls.length, 1, 'Expected exactly one inquiry thread fetch for #inquiry?token=...');
+  assert.equal(
+    threadCalls.length,
+    1,
+    'Expected exactly one inquiry thread fetch for #inquiry?token=...'
+  );
   assert.equal(threadCalls[0].headers.Authorization, 'Bearer explicit_tok_99');
   assert.equal(sanctuaryCalls.length, 0);
 });
@@ -351,20 +433,43 @@ test('Deep link #manage?token=... and Stripe redirect hydrate booking without du
   const manageApp = bootLandingApp({
     url: 'https://air.meniscus.space/#manage?token=manage_tok_42'
   });
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(manageApp.requests.filter(r => r.url === '/api/config').length, 1);
-  assert.equal(manageApp.requests.filter(r => r.url === '/api/bookings/manage').length, 1);
-  assert.equal(manageApp.requests.filter(r => r.url === '/api/matrix/sanctuary').length, 0);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(
+    manageApp.requests.filter((r) => r.url === '/api/config').length,
+    1
+  );
+  assert.equal(
+    manageApp.requests.filter((r) => r.url === '/api/bookings/manage').length,
+    1
+  );
+  assert.equal(
+    manageApp.requests.filter((r) => r.url === '/api/matrix/sanctuary').length,
+    0
+  );
 
   const stripeApp = bootLandingApp({
     url: 'https://air.meniscus.space/?booking_id=bk_77&manage_token=mt_77&payment_intent=pi_77',
     localStorageData: { 'meniscus.inquiry_token': 'saved_inq_stripe' }
   });
-  await new Promise(r => setTimeout(r, 10));
-  assert.equal(stripeApp.requests.filter(r => r.url === '/api/config').length, 1);
-  assert.equal(stripeApp.requests.filter(r => r.url === '/api/bookings/confirm').length, 1);
-  assert.equal(stripeApp.requests.filter(r => r.url === '/api/matrix/thread?channel=inquiry').length, 1);
-  assert.equal(stripeApp.requests.filter(r => r.url === '/api/matrix/sanctuary').length, 0);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(
+    stripeApp.requests.filter((r) => r.url === '/api/config').length,
+    1
+  );
+  assert.equal(
+    stripeApp.requests.filter((r) => r.url === '/api/bookings/confirm').length,
+    1
+  );
+  assert.equal(
+    stripeApp.requests.filter(
+      (r) => r.url === '/api/matrix/thread?channel=inquiry'
+    ).length,
+    1
+  );
+  assert.equal(
+    stripeApp.requests.filter((r) => r.url === '/api/matrix/sanctuary').length,
+    0
+  );
 });
 
 test('In-flight promise deduplication prevents duplicate concurrent inquiry refreshes', async () => {
@@ -374,21 +479,31 @@ test('In-flight promise deduplication prevents duplicate concurrent inquiry refr
     localStorageData: { 'meniscus.inquiry_token': 'dedup_tok_1' },
     fetchImpl: (reqUrl) => {
       if (reqUrl.startsWith('/api/matrix/thread')) {
-        return new Promise(resolve => {
+        return new Promise((resolve) => {
           resolveFetch = () =>
             resolve(
               new Response(
-                JSON.stringify({ thread: { bridgeMode: 'matrix_live' }, pinnedPrescriptions: [], messages: [] }),
+                JSON.stringify({
+                  thread: { bridgeMode: 'matrix_live' },
+                  pinnedPrescriptions: [],
+                  messages: []
+                }),
                 { status: 200, headers: { 'Content-Type': 'application/json' } }
               )
             );
         });
       }
       return Promise.resolve(
-        new Response(JSON.stringify({ payment: { mode: 'request' }, matrix: { mode: 'matrix_live' } }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' }
-        })
+        new Response(
+          JSON.stringify({
+            payment: { mode: 'request' },
+            matrix: { mode: 'matrix_live' }
+          }),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' }
+          }
+        )
       );
     }
   });
@@ -397,11 +512,19 @@ test('In-flight promise deduplication prevents duplicate concurrent inquiry refr
   const refreshBtn = app.elementsById.get('inquiry-refresh-thread-btn');
   refreshBtn.dispatchEvent({ type: 'click' });
   refreshBtn.dispatchEvent({ type: 'click' });
-  assert.equal(app.requests.filter(r => r.url === '/api/matrix/thread?channel=inquiry').length, 1);
+  assert.equal(
+    app.requests.filter((r) => r.url === '/api/matrix/thread?channel=inquiry')
+      .length,
+    1
+  );
 
   // Once settled, a subsequent manual refresh triggers a fresh request
   resolveFetch();
-  await new Promise(r => setTimeout(r, 10));
+  await new Promise((r) => setTimeout(r, 10));
   refreshBtn.dispatchEvent({ type: 'click' });
-  assert.equal(app.requests.filter(r => r.url === '/api/matrix/thread?channel=inquiry').length, 2);
+  assert.equal(
+    app.requests.filter((r) => r.url === '/api/matrix/thread?channel=inquiry')
+      .length,
+    2
+  );
 });

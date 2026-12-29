@@ -13,7 +13,10 @@ const LEGACY_AIR_API_PREFIXES = [
 function withApiSecurityHeaders(response: Response): Response {
   const headers = new Headers(response.headers);
   if (!headers.has('Strict-Transport-Security')) {
-    headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    headers.set(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains'
+    );
   }
   if (!headers.has('X-Content-Type-Options')) {
     headers.set('X-Content-Type-Options', 'nosniff');
@@ -25,7 +28,10 @@ function withApiSecurityHeaders(response: Response): Response {
     headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   }
   if (!headers.has('Content-Security-Policy')) {
-    headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    headers.set(
+      'Content-Security-Policy',
+      "default-src 'none'; frame-ancestors 'none'"
+    );
   }
   return new Response(response.body, {
     status: response.status,
@@ -44,10 +50,16 @@ export default {
 
     // Canonical apex redirect: www.meniscus.space -> https://meniscus.space
     if (hostname === 'www.meniscus.space') {
-      return Response.redirect(`https://meniscus.space${pathname}${search}`, 301);
+      return Response.redirect(
+        `https://meniscus.space${pathname}${search}`,
+        301
+      );
     }
 
-    if (pathname === '/api/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (
+      pathname === '/api/health' &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
       return withApiSecurityHeaders(
         new Response(
           JSON.stringify({
@@ -68,13 +80,23 @@ export default {
       );
     }
 
-    if ((pathname === '/api/og' || pathname === '/api/og.svg') && (request.method === 'GET' || request.method === 'HEAD')) {
+    if (
+      (pathname === '/api/og' || pathname === '/api/og.svg') &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
       return withApiSecurityHeaders(handleOgImageRequest());
     }
 
     // Preserve any legacy booking, .ics download, or Matrix API links by forwarding to air.meniscus.space
-    if (LEGACY_AIR_API_PREFIXES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`))) {
-      return Response.redirect(`https://air.meniscus.space${pathname}${search}`, 307);
+    if (
+      LEGACY_AIR_API_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+      )
+    ) {
+      return Response.redirect(
+        `https://air.meniscus.space${pathname}${search}`,
+        307
+      );
     }
 
     if (env.ASSETS && typeof env.ASSETS.fetch === 'function') {

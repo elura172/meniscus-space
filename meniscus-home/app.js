@@ -1,8 +1,17 @@
 import { fragment } from './meniscus-shader.js';
 
 // Forward any legacy meniscus.space booking/manage hash routes cleanly to air.meniscus.space
-const LEGACY_AIR_HASHES = new Set(['manage', 'booking', 'sessions', 'practice', 'sanctuary']);
-const initialHashKey = location.hash.replace(/^#/, '').split('?')[0].toLowerCase();
+const LEGACY_AIR_HASHES = new Set([
+  'manage',
+  'booking',
+  'sessions',
+  'practice',
+  'sanctuary'
+]);
+const initialHashKey = location.hash
+  .replace(/^#/, '')
+  .split('?')[0]
+  .toLowerCase();
 if (LEGACY_AIR_HASHES.has(initialHashKey)) {
   location.replace(`https://air.meniscus.space/${location.hash}`);
 }
@@ -41,15 +50,15 @@ let targetMouse = [1000, 1000];
 let trailEnergy = 0;
 let pointerActive = false;
 
-let currentSwell = PHI;
+const currentSwell = PHI;
 let currentOptics = [1.0, 1.0];
 let targetOptics = [1.0, 1.0];
 let currentEclipse = 0;
 let targetEclipse = 0;
-let portalOrigin = [0.0, -0.14];
+const portalOrigin = [0.0, -0.14];
 let polarityLeaveTimer = 0;
 let markPulseTimer = 0;
-let rippleOrigin = [0, 0];
+const rippleOrigin = [0, 0];
 let rippleRadius = 0;
 let rippleAmp = 0;
 let tensionHold = false;
@@ -59,12 +68,17 @@ let downY = 0;
 let datumPulseTimer = 0;
 
 function uvSpan() {
-  return innerHeight * (1 - INV_PHI) + Math.min(innerWidth, innerHeight) * INV_PHI;
+  return (
+    innerHeight * (1 - INV_PHI) + Math.min(innerWidth, innerHeight) * INV_PHI
+  );
 }
 
 function toUV(clientX, clientY) {
   const span = Math.max(1, uvSpan());
-  return [(clientX - innerWidth / 2) / span, (innerHeight / 2 - clientY) / span];
+  return [
+    (clientX - innerWidth / 2) / span,
+    (innerHeight / 2 - clientY) / span
+  ];
 }
 
 function resetTrail(x = 1000, y = 1000) {
@@ -109,7 +123,7 @@ function syncPolarityDom(isObsidian) {
   } else if (document.documentElement.dataset.polarity) {
     delete document.documentElement.dataset.polarity;
   }
-  document.querySelectorAll('[data-polarity-set]').forEach(btn => {
+  document.querySelectorAll('[data-polarity-set]').forEach((btn) => {
     const active = (btn.dataset.polaritySet === 'dev') === isObsidian;
     btn.classList.toggle('is-selected', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
@@ -124,7 +138,12 @@ function loop(now) {
     Math.abs(targetOptics[0] - currentOptics[0]) > 0.005 ||
     Math.abs(targetOptics[1] - currentOptics[1]) > 0.005;
   const eclipseSettling = Math.abs(targetEclipse - currentEclipse) > 0.004;
-  const activeFluid = trailEnergy > 0.012 || Math.abs(rippleAmp) > 0.004 || tensionHold || opticsSettling || eclipseSettling;
+  const activeFluid =
+    trailEnergy > 0.012 ||
+    Math.abs(rippleAmp) > 0.004 ||
+    tensionHold ||
+    opticsSettling ||
+    eclipseSettling;
   const minInterval = activeFluid ? 0 : 66.6;
   const elapsed = lastDraw ? now - lastDraw : 0;
   if (lastDraw && minInterval > 0 && elapsed < minInterval - 4) return;
@@ -157,7 +176,7 @@ function loop(now) {
   }
 
   if (pointerActive && targetMouse[0] < 900) {
-    const follow = 1 - Math.pow(1 - INV_PHI2, dt * 26);
+    const follow = 1 - (1 - INV_PHI2) ** (dt * 26);
     if (trail[0] > 900) {
       resetTrail(targetMouse[0], targetMouse[1]);
     } else {
@@ -196,7 +215,10 @@ function loop(now) {
   }
 
   if (eclipseSettling) {
-    const eStep = Math.min(1, dt * (targetEclipse > currentEclipse ? 3.4 : 4.2));
+    const eStep = Math.min(
+      1,
+      dt * (targetEclipse > currentEclipse ? 3.4 : 4.2)
+    );
     currentEclipse += (targetEclipse - currentEclipse) * eStep;
   } else {
     currentEclipse = targetEclipse;
@@ -225,7 +247,11 @@ function resize(paint = true) {
   const w = Math.max(1, innerWidth);
   const h = Math.max(1, innerHeight);
   const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-  const baseScale = Math.min(dpr, 1180 / Math.max(w, h), Math.sqrt(620000 / (w * h)));
+  const baseScale = Math.min(
+    dpr,
+    1180 / Math.max(w, h),
+    Math.sqrt(620000 / (w * h))
+  );
   const scale = Math.max(0.35, baseScale * resScale);
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
@@ -255,7 +281,10 @@ function setup() {
     }
     return shader;
   }
-  const vertex = compile(gl.VERTEX_SHADER, 'attribute vec2 aPos;void main(){gl_Position=vec4(aPos,0.0,1.0);}');
+  const vertex = compile(
+    gl.VERTEX_SHADER,
+    'attribute vec2 aPos;void main(){gl_Position=vec4(aPos,0.0,1.0);}'
+  );
   const pixel = compile(gl.FRAGMENT_SHADER, fragment);
   const program = gl.createProgram();
   gl.attachShader(program, vertex);
@@ -264,20 +293,32 @@ function setup() {
   gl.linkProgram(program);
   gl.deleteShader(vertex);
   gl.deleteShader(pixel);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+    throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
 
   const buffer = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  gl.bufferData(
+    gl.ARRAY_BUFFER,
+    new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]),
+    gl.STATIC_DRAW
+  );
   gl.enableVertexAttribArray(0);
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
   const u = Object.fromEntries(
-    ['uRes', 'uTime', 'uTrail[0]', 'uTrailEnergy', 'uSwell', 'uRipple', 'uOptics', 'uEclipse', 'uPortalOrigin'].map(n => [
-      n,
-      gl.getUniformLocation(program, n)
-    ])
+    [
+      'uRes',
+      'uTime',
+      'uTrail[0]',
+      'uTrailEnergy',
+      'uSwell',
+      'uRipple',
+      'uOptics',
+      'uEclipse',
+      'uPortalOrigin'
+    ].map((n) => [n, gl.getUniformLocation(program, n)])
   );
 
   syncViewport = () => {
@@ -290,7 +331,13 @@ function setup() {
     gl.uniform2fv(u['uTrail[0]'], trail);
     gl.uniform1f(u.uTrailEnergy, trailEnergy);
     gl.uniform1f(u.uSwell, currentSwell);
-    gl.uniform4f(u.uRipple, rippleOrigin[0], rippleOrigin[1], rippleRadius, rippleAmp);
+    gl.uniform4f(
+      u.uRipple,
+      rippleOrigin[0],
+      rippleOrigin[1],
+      rippleRadius,
+      rippleAmp
+    );
     gl.uniform2f(u.uOptics, currentOptics[0], currentOptics[1]);
     gl.uniform1f(u.uEclipse, currentEclipse);
     gl.uniform2f(u.uPortalOrigin, portalOrigin[0], portalOrigin[1]);
@@ -340,7 +387,7 @@ function sync() {
   start();
 }
 
-canvas?.addEventListener('webglcontextlost', e => {
+canvas?.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
   lost = true;
   stop();
@@ -356,9 +403,13 @@ canvas?.addEventListener('webglcontextrestored', () => {
   }
 });
 window.addEventListener('resize', scheduleResize, { passive: true });
-window.addEventListener('scroll', () => {
-  cachedLedgerRect = null;
-}, { passive: true });
+window.addEventListener(
+  'scroll',
+  () => {
+    cachedLedgerRect = null;
+  },
+  { passive: true }
+);
 reduced.addEventListener('change', sync);
 
 function feedTracer(clientX, clientY, boost = 0) {
@@ -368,13 +419,20 @@ function feedTracer(clientX, clientY, boost = 0) {
   targetMouse[0] = nx;
   targetMouse[1] = ny;
   pointerActive = true;
-  trailEnergy = Math.min(1, Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost));
+  trailEnergy = Math.min(
+    1,
+    Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost)
+  );
 }
 
 window.addEventListener(
   'pointermove',
-  e => {
-    if (holdTimer && !tensionHold && Math.hypot(e.clientX - downX, e.clientY - downY) > 10) {
+  (e) => {
+    if (
+      holdTimer &&
+      !tensionHold &&
+      Math.hypot(e.clientX - downX, e.clientY - downY) > 10
+    ) {
       clearTimeout(holdTimer);
       holdTimer = 0;
       document.body.classList.remove('is-tension-holding');
@@ -386,7 +444,7 @@ window.addEventListener(
 
 window.addEventListener(
   'pointerdown',
-  e => {
+  (e) => {
     if (reduced.matches || document.hidden) return;
     downX = e.clientX;
     downY = e.clientY;
@@ -406,7 +464,7 @@ window.addEventListener(
 
 window.addEventListener(
   'pointerup',
-  e => {
+  (e) => {
     releaseTensionHold(true);
     if (e.pointerType === 'touch') {
       pointerActive = false;
@@ -415,7 +473,9 @@ window.addEventListener(
   },
   { passive: true }
 );
-window.addEventListener('pointercancel', () => releaseTensionHold(false), { passive: true });
+window.addEventListener('pointercancel', () => releaseTensionHold(false), {
+  passive: true
+});
 document.documentElement.addEventListener('pointerleave', () => {
   releaseTensionHold(false);
   pointerActive = false;
@@ -451,7 +511,7 @@ ledger?.addEventListener(
 
 ledger?.addEventListener(
   'pointerdown',
-  e => {
+  (e) => {
     cachedLedgerRect = null;
     getLedgerBounds();
     if (e.pointerType !== 'mouse') {
@@ -464,7 +524,7 @@ ledger?.addEventListener(
 
 ledger?.addEventListener(
   'pointermove',
-  e => {
+  (e) => {
     const b = getLedgerBounds();
     if (!b) return;
     if (e.pointerType !== 'mouse') {
@@ -506,7 +566,10 @@ function applyExplicitPolarity(wing, sourceEl) {
   targetEclipse = lockedPolarity === 'dev' ? 1 : 0;
   const statusEl = document.querySelector('#polarity-status');
   if (statusEl) {
-    statusEl.textContent = lockedPolarity === 'dev' ? 'Obsidian surface active.' : 'Daylight surface active.';
+    statusEl.textContent =
+      lockedPolarity === 'dev'
+        ? 'Obsidian surface active.'
+        : 'Daylight surface active.';
   }
   if (reduced.matches) {
     currentOptics = [...targetOptics];
@@ -514,14 +577,18 @@ function applyExplicitPolarity(wing, sourceEl) {
     syncPolarityDom(lockedPolarity === 'dev');
     paintStaticIfReduced();
   } else {
-    document.querySelectorAll('[data-polarity-set]').forEach(btn => {
+    document.querySelectorAll('[data-polarity-set]').forEach((btn) => {
       const active = btn.dataset.polaritySet === lockedPolarity;
       btn.classList.toggle('is-selected', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     if (sourceEl) {
       const r = sourceEl.getBoundingClientRect();
-      triggerCapillaryDrop(r.left + r.width * 0.5, r.top + r.height * 0.5, 0.54);
+      triggerCapillaryDrop(
+        r.left + r.width * 0.5,
+        r.top + r.height * 0.5,
+        0.54
+      );
     }
   }
 }
@@ -564,15 +631,15 @@ function clearWingPreview() {
   }, 75);
 }
 
-document.querySelectorAll('[data-wing], [data-wing-nav]').forEach(el => {
+document.querySelectorAll('[data-wing], [data-wing-nav]').forEach((el) => {
   const wing = el.dataset.wing || el.dataset.wingNav;
-  el.addEventListener('pointerenter', e => {
+  el.addEventListener('pointerenter', (e) => {
     if (e.pointerType === 'touch') return;
     setWingPreview(wing, el);
     const r = el.getBoundingClientRect();
     triggerCapillaryDrop(r.left + r.width * 0.22, r.top + r.height * 0.5, 0.34);
   });
-  el.addEventListener('pointerleave', e => {
+  el.addEventListener('pointerleave', (e) => {
     if (e.pointerType === 'touch') return;
     clearWingPreview();
   });
@@ -596,7 +663,7 @@ function updateEasternClock() {
 updateEasternClock();
 setInterval(updateEasternClock, 30000);
 
-document.addEventListener('click', async e => {
+document.addEventListener('click', async (e) => {
   const polarityBtn = e.target.closest('[data-polarity-set]');
   if (polarityBtn) {
     e.preventDefault();
@@ -611,11 +678,18 @@ document.addEventListener('click', async e => {
       time = (time + 1.4) % 10240.0;
       paintStaticIfReduced();
     } else {
-      triggerCapillaryDrop(e.clientX || innerWidth * 0.12, e.clientY || 64, 0.68);
+      triggerCapillaryDrop(
+        e.clientX || innerWidth * 0.12,
+        e.clientY || 64,
+        0.68
+      );
     }
     homeMark.classList.add('is-pulsed');
     clearTimeout(markPulseTimer);
-    markPulseTimer = setTimeout(() => homeMark.classList.remove('is-pulsed'), 520);
+    markPulseTimer = setTimeout(
+      () => homeMark.classList.remove('is-pulsed'),
+      520
+    );
     return;
   }
 
@@ -630,7 +704,10 @@ document.addEventListener('click', async e => {
     }
     datumBtn.classList.add('is-pulsed');
     clearTimeout(datumPulseTimer);
-    datumPulseTimer = setTimeout(() => datumBtn.classList.remove('is-pulsed'), 620);
+    datumPulseTimer = setTimeout(
+      () => datumBtn.classList.remove('is-pulsed'),
+      620
+    );
     return;
   }
 
@@ -638,7 +715,7 @@ document.addEventListener('click', async e => {
   if (copyBtn) {
     e.preventDefault();
     const statusEl = document.querySelector('#copy-email-status');
-    const announceCopyStatus = msg => {
+    const announceCopyStatus = (msg) => {
       if (!statusEl) return;
       statusEl.textContent = '';
       requestAnimationFrame(() => {
@@ -650,10 +727,16 @@ document.addEventListener('click', async e => {
       await navigator.clipboard.writeText('hello@meniscus.space');
       copyBtn.textContent = 'Copied';
       announceCopyStatus('Email address copied to clipboard.');
-      triggerCapillaryDrop(e.clientX || innerWidth * 0.4, e.clientY || innerHeight * 0.75, 0.45);
+      triggerCapillaryDrop(
+        e.clientX || innerWidth * 0.4,
+        e.clientY || innerHeight * 0.75,
+        0.45
+      );
     } catch {
       copyBtn.textContent = 'Copy failed';
-      announceCopyStatus('Copy failed. Use the mailto link for hello@meniscus.space.');
+      announceCopyStatus(
+        'Copy failed. Use the mailto link for hello@meniscus.space.'
+      );
     }
     copyResetTimer = setTimeout(() => {
       copyBtn.textContent = 'Copy';
@@ -663,17 +746,22 @@ document.addEventListener('click', async e => {
 });
 
 // Modifier-gated global shortcuts (Alt+Shift + physical key code, WCAG 2.2 SC 2.1.4)
-window.addEventListener('keydown', e => {
+window.addEventListener('keydown', (e) => {
   if (e.isComposing) return;
-  if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.target?.closest?.('input, textarea, select, [contenteditable="true"]'))
+    return;
   if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
   if (e.code === 'KeyA') {
     e.preventDefault();
-    document.querySelector('.shortcut-hint [data-key="a"]')?.classList.add('is-pressed');
+    document
+      .querySelector('.shortcut-hint [data-key="a"]')
+      ?.classList.add('is-pressed');
     window.location.href = 'https://air.meniscus.space';
   } else if (e.code === 'KeyD') {
     e.preventDefault();
-    document.querySelector('.shortcut-hint [data-key="d"]')?.classList.add('is-pressed');
+    document
+      .querySelector('.shortcut-hint [data-key="d"]')
+      ?.classList.add('is-pressed');
     window.location.href = 'https://dev.meniscus.space';
   }
 });

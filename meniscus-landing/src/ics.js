@@ -1,4 +1,8 @@
-import { isValidTimeZone, zonedDateTimeToUtcMs, getZonedParts } from './time.js';
+import {
+  getZonedParts,
+  isValidTimeZone,
+  zonedDateTimeToUtcMs
+} from './time.js';
 
 const MAX_ICS_BYTES = 2 * 1024 * 1024; // 2 MiB safety cap per Workers best practices
 const BYDAY_INDEX = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
@@ -20,7 +24,8 @@ function parseIcsParams(rawKey) {
 
 function parseIcsTimestamp(val, params, fallbackTz = 'UTC') {
   const clean = String(val || '').trim();
-  const tz = params?.TZID && isValidTimeZone(params.TZID) ? params.TZID : fallbackTz;
+  const tz =
+    params?.TZID && isValidTimeZone(params.TZID) ? params.TZID : fallbackTz;
 
   // All-day date: YYYYMMDD
   if (/^\d{8}$/.test(clean) || params?.VALUE === 'DATE') {
@@ -36,7 +41,9 @@ function parseIcsTimestamp(val, params, fallbackTz = 'UTC') {
   }
 
   // Date-time: YYYYMMDDTHHMMSS(Z)?
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/i.exec(clean);
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(Z)?$/i.exec(
+    clean
+  );
   if (!match) return null;
   const y = Number(match[1]);
   const m = Number(match[2]);
@@ -64,7 +71,10 @@ function parseIcsTimestamp(val, params, fallbackTz = 'UTC') {
 }
 
 function parseIsoDurationMs(dur) {
-  const m = /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(String(dur || '').trim());
+  const m =
+    /^P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/i.exec(
+      String(dur || '').trim()
+    );
   if (!m) return 0;
   const weeks = Number(m[1] || 0);
   const days = Number(m[2] || 0);
@@ -88,7 +98,12 @@ function parseRrule(rruleStr) {
 /**
  * Parse busy intervals [startMs, endMs] from a Proton Calendar ICS feed.
  */
-export function parseIcsBusyWindows(icsText, rangeStartMs, rangeEndMs, fallbackTz = 'America/Toronto') {
+export function parseIcsBusyWindows(
+  icsText,
+  rangeStartMs,
+  rangeEndMs,
+  fallbackTz = 'America/Toronto'
+) {
   if (!icsText || typeof icsText !== 'string') return [];
 
   const unfolded = icsText.replace(/\r?\n[ \t]/g, '');
@@ -128,23 +143,37 @@ export function parseIcsBusyWindows(icsText, rangeStartMs, rangeEndMs, fallbackT
 }
 
 function expandEventBusy(props, rangeStartMs, rangeEndMs, fallbackTz, out) {
-  const status = props.find(p => p.name === 'STATUS')?.value?.trim().toUpperCase();
+  const status = props
+    .find((p) => p.name === 'STATUS')
+    ?.value?.trim()
+    .toUpperCase();
   if (status === 'CANCELLED') return;
 
-  const transp = props.find(p => p.name === 'TRANSPARENT' || p.name === 'TRANSP')?.value?.trim().toUpperCase();
+  const transp = props
+    .find((p) => p.name === 'TRANSPARENT' || p.name === 'TRANSP')
+    ?.value?.trim()
+    .toUpperCase();
   if (transp === 'TRANSPARENT') return;
 
-  const dtStartProp = props.find(p => p.name === 'DTSTART');
+  const dtStartProp = props.find((p) => p.name === 'DTSTART');
   if (!dtStartProp) return;
-  const startInfo = parseIcsTimestamp(dtStartProp.value, dtStartProp.params, fallbackTz);
+  const startInfo = parseIcsTimestamp(
+    dtStartProp.value,
+    dtStartProp.params,
+    fallbackTz
+  );
   if (!startInfo) return;
 
-  const dtEndProp = props.find(p => p.name === 'DTEND');
-  const durationProp = props.find(p => p.name === 'DURATION');
+  const dtEndProp = props.find((p) => p.name === 'DTEND');
+  const durationProp = props.find((p) => p.name === 'DURATION');
   let durationMs = 0;
 
   if (dtEndProp) {
-    const endInfo = parseIcsTimestamp(dtEndProp.value, dtEndProp.params, startInfo.tz || fallbackTz);
+    const endInfo = parseIcsTimestamp(
+      dtEndProp.value,
+      dtEndProp.params,
+      startInfo.tz || fallbackTz
+    );
     if (endInfo && endInfo.utcMs > startInfo.utcMs) {
       durationMs = endInfo.utcMs - startInfo.utcMs;
     }
@@ -160,16 +189,24 @@ function expandEventBusy(props, rangeStartMs, rangeEndMs, fallbackTz, out) {
   for (const p of props) {
     if (p.name === 'EXDATE') {
       for (const token of p.value.split(',')) {
-        const parsed = parseIcsTimestamp(token, p.params, startInfo.tz || fallbackTz);
+        const parsed = parseIcsTimestamp(
+          token,
+          p.params,
+          startInfo.tz || fallbackTz
+        );
         if (parsed) excludedStartMs.add(parsed.utcMs);
       }
     }
   }
 
-  const rruleProp = props.find(p => p.name === 'RRULE');
+  const rruleProp = props.find((p) => p.name === 'RRULE');
   if (!rruleProp) {
     const endMs = startInfo.utcMs + durationMs;
-    if (!excludedStartMs.has(startInfo.utcMs) && endMs > rangeStartMs && startInfo.utcMs < rangeEndMs) {
+    if (
+      !excludedStartMs.has(startInfo.utcMs) &&
+      endMs > rangeStartMs &&
+      startInfo.utcMs < rangeEndMs
+    ) {
       out.push({ startMs: startInfo.utcMs, endMs });
     }
     return;
@@ -179,22 +216,33 @@ function expandEventBusy(props, rangeStartMs, rangeEndMs, fallbackTz, out) {
   const freq = rule.FREQ?.toUpperCase();
   const interval = Math.max(1, Number(rule.INTERVAL || 1));
   const maxCount = rule.COUNT ? Number(rule.COUNT) : Infinity;
-  const untilInfo = rule.UNTIL ? parseIcsTimestamp(rule.UNTIL, {}, startInfo.tz || fallbackTz) : null;
+  const untilInfo = rule.UNTIL
+    ? parseIcsTimestamp(rule.UNTIL, {}, startInfo.tz || fallbackTz)
+    : null;
   const untilMs = untilInfo ? untilInfo.utcMs : rangeEndMs;
   const effectiveEndLimit = Math.min(untilMs, rangeEndMs);
 
-  if (startInfo.utcMs > effectiveEndLimit || effectiveEndLimit + durationMs <= rangeStartMs) return;
+  if (
+    startInfo.utcMs > effectiveEndLimit ||
+    effectiveEndLimit + durationMs <= rangeStartMs
+  )
+    return;
 
   const tz = startInfo.tz || fallbackTz;
   const { wall } = startInfo;
   const targetStartMs = rangeStartMs - durationMs;
 
   if (freq === 'DAILY') {
-    const daysBehind = Math.floor((targetStartMs - startInfo.utcMs) / 86_400_000) - 2;
+    const daysBehind =
+      Math.floor((targetStartMs - startInfo.utcMs) / 86_400_000) - 2;
     const startStep = daysBehind > 0 ? Math.floor(daysBehind / interval) : 0;
     if (startStep >= maxCount) return;
     let emitted = startStep;
-    for (let step = startStep; step < startStep + 1000 && emitted < maxCount; step++) {
+    for (
+      let step = startStep;
+      step < startStep + 1000 && emitted < maxCount;
+      step++
+    ) {
       const occStart = zonedDateTimeToUtcMs(
         wall.y,
         wall.m,
@@ -216,22 +264,31 @@ function expandEventBusy(props, rangeStartMs, rangeEndMs, fallbackTz, out) {
   } else if (freq === 'WEEKLY') {
     const startDow = getZonedParts(startInfo.utcMs, tz).weekday;
     const byDays = rule.BYDAY
-      ? [...new Set(
-          rule.BYDAY.split(',')
-            .map(tok => BYDAY_INDEX[tok.trim().slice(-2).toUpperCase()])
-            .filter(v => v !== undefined)
-        )].sort((a, b) => a - b)
+      ? [
+          ...new Set(
+            rule.BYDAY.split(',')
+              .map((tok) => BYDAY_INDEX[tok.trim().slice(-2).toUpperCase()])
+              .filter((v) => v !== undefined)
+          )
+        ].sort((a, b) => a - b)
       : [startDow];
 
     if (!byDays.length) return;
 
-    const daysBehind = Math.floor((targetStartMs - startInfo.utcMs) / 86_400_000) - 8;
-    const startWeek = daysBehind > 0 ? Math.floor(daysBehind / (interval * 7)) : 0;
-    const week0Count = byDays.filter(dow => dow >= startDow).length;
-    let emitted = startWeek > 0 ? week0Count + (startWeek - 1) * byDays.length : 0;
+    const daysBehind =
+      Math.floor((targetStartMs - startInfo.utcMs) / 86_400_000) - 8;
+    const startWeek =
+      daysBehind > 0 ? Math.floor(daysBehind / (interval * 7)) : 0;
+    const week0Count = byDays.filter((dow) => dow >= startDow).length;
+    let emitted =
+      startWeek > 0 ? week0Count + (startWeek - 1) * byDays.length : 0;
     if (emitted >= maxCount) return;
 
-    for (let week = startWeek; week < startWeek + 260 && emitted < maxCount; week++) {
+    for (
+      let week = startWeek;
+      week < startWeek + 260 && emitted < maxCount;
+      week++
+    ) {
       for (const targetDow of byDays) {
         const dayDelta = week * interval * 7 + (targetDow - startDow);
         const occStart = zonedDateTimeToUtcMs(
@@ -258,7 +315,11 @@ function expandEventBusy(props, rangeStartMs, rangeEndMs, fallbackTz, out) {
   } else {
     // Fallback for uncommon recurrence frequencies: include base occurrence
     const endMs = startInfo.utcMs + durationMs;
-    if (!excludedStartMs.has(startInfo.utcMs) && endMs > rangeStartMs && startInfo.utcMs < rangeEndMs) {
+    if (
+      !excludedStartMs.has(startInfo.utcMs) &&
+      endMs > rangeStartMs &&
+      startInfo.utcMs < rangeEndMs
+    ) {
       out.push({ startMs: startInfo.utcMs, endMs });
     }
   }
@@ -303,7 +364,12 @@ async function readBoundedText(response, maxBytes = MAX_ICS_BYTES) {
   return result;
 }
 
-export async function fetchProtonBusyWindows(protonIcsUrl, rangeStartMs, rangeEndMs, fallbackTz) {
+export async function fetchProtonBusyWindows(
+  protonIcsUrl,
+  rangeStartMs,
+  rangeEndMs,
+  fallbackTz
+) {
   const url = String(protonIcsUrl || '').trim();
   if (!url) {
     return { busy: [], source: 'unconfigured' };
@@ -319,7 +385,12 @@ export async function fetchProtonBusyWindows(protonIcsUrl, rangeStartMs, rangeEn
   }
 
   const icsText = await readBoundedText(res);
-  const busy = parseIcsBusyWindows(icsText, rangeStartMs, rangeEndMs, fallbackTz);
+  const busy = parseIcsBusyWindows(
+    icsText,
+    rangeStartMs,
+    rangeEndMs,
+    fallbackTz
+  );
   return { busy, source: 'proton_ics' };
 }
 
@@ -333,19 +404,21 @@ function escapeIcsText(value) {
 
 function escapeIcsParamValue(value) {
   const clean = String(value || '')
-    .replace(/[\x00-\x1f\x7f]+/g, ' ')
+    .replace(/\p{Cc}+/gu, ' ')
     .replace(/"/g, '')
     .trim();
   return `"${clean}"`;
 }
 
 function sanitizeIcsEmail(email) {
-  return String(email || '').replace(/[\r\n\x00-\x1f\x7f\s]+/g, '').trim();
+  return String(email || '')
+    .replace(/[\r\n\p{Cc}\s]+/gu, '')
+    .trim();
 }
 
 function formatIcsUtc(isoOrDate) {
   const d = new Date(isoOrDate);
-  const pad = n => String(n).padStart(2, '0');
+  const pad = (n) => String(n).padStart(2, '0');
   return (
     `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T` +
     `${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`

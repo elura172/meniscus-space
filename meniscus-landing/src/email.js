@@ -1,7 +1,7 @@
-import { PRACTICE_CONFIG, getSessionPrep } from '../practice.config.js';
+import { getSessionPrep, PRACTICE_CONFIG } from '../practice.config.js';
+import { signPractitionerActionToken } from './crypto.js';
 import { buildBookingIcs, utf8ToBase64 } from './ics.js';
 import { formatReadableDateTime } from './time.js';
-import { signPractitionerActionToken } from './crypto.js';
 
 function escapeHtml(str) {
   return String(str || '')
@@ -13,7 +13,7 @@ function escapeHtml(str) {
 
 export function sanitizeHeaderText(str) {
   return String(str || '')
-    .replace(/[\r\n\x00-\x1f\x7f]+/g, ' ')
+    .replace(/[\r\n\p{Cc}]+/gu, ' ')
     .trim();
 }
 
@@ -21,14 +21,18 @@ export function resolvePublicSettingDetails(mode) {
   if (mode === 'online') {
     return {
       heading: 'Private Online Room',
-      locationLine: 'Private Online Room · Room link shared upon confirmation from hello@meniscus.space',
-      arrivalNote: 'Once your time is confirmed, you will receive your private online room link and gentle preparation notes.'
+      locationLine:
+        'Private Online Room · Room link shared upon confirmation from hello@meniscus.space',
+      arrivalNote:
+        'Once your time is confirmed, you will receive your private online room link and gentle preparation notes.'
     };
   }
   return {
     heading: 'In-Person Studio',
-    locationLine: 'Quiet Studio · Exact street arrival & entry notes shared upon confirmation from hello@meniscus.space',
-    arrivalNote: 'Once your time is confirmed, you will receive the studio address and arrival notes.'
+    locationLine:
+      'Quiet Studio · Exact street arrival & entry notes shared upon confirmation from hello@meniscus.space',
+    arrivalNote:
+      'Once your time is confirmed, you will receive the studio address and arrival notes.'
   };
 }
 
@@ -40,7 +44,8 @@ export function resolvePrivateSettingDetails(env, mode) {
     return {
       heading: 'Private Online Room',
       locationLine: roomUrl,
-      arrivalNote: 'Please enter a few moments before our start time from a quiet, unhurried space with warm water or tea (and your warm herbal oil compress if applicable) nearby.'
+      arrivalNote:
+        'Please enter a few moments before our start time from a quiet, unhurried space with warm water or tea (and your warm herbal oil compress if applicable) nearby.'
     };
   }
 
@@ -50,13 +55,24 @@ export function resolvePrivateSettingDetails(env, mode) {
   return {
     heading: 'In-Person Studio',
     locationLine: sanctuaryAddress,
-    arrivalNote: 'Please arrive 5 minutes early so your breath can settle before we begin. Warm herbal oil compresses (Hor-mé) and tea are prepared for your arrival.'
+    arrivalNote:
+      'Please arrive 5 minutes early so your breath can settle before we begin. Warm herbal oil compresses (Hor-mé) and tea are prepared for your arrival.'
   };
 }
 
-export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawManageToken = null, method = 'REQUEST' }) {
-  const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
-  const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
+export function buildBookingCalendarArtifact({
+  booking,
+  env,
+  siteOrigin,
+  rawManageToken = null,
+  method = 'REQUEST'
+}) {
+  const organizerEmail = String(
+    env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail
+  ).trim();
+  const organizerName = String(
+    env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName
+  ).trim();
   const isConfirmed = booking?.status === 'confirmed';
   const setting = isConfirmed
     ? resolvePrivateSettingDetails(env, booking.mode)
@@ -102,17 +118,28 @@ export function buildBookingCalendarArtifact({ booking, env, siteOrigin, rawMana
 }
 
 async function dispatchSingleEmail(env, message) {
-  const configuredProvider = String(env?.EMAIL_PROVIDER || 'auto').trim().toLowerCase();
-  const fromAddress = sanitizeHeaderText(env?.EMAIL_FROM || 'bookings@meniscus.space');
+  const configuredProvider = String(env?.EMAIL_PROVIDER || 'auto')
+    .trim()
+    .toLowerCase();
+  const fromAddress = sanitizeHeaderText(
+    env?.EMAIL_FROM || 'bookings@meniscus.space'
+  );
   const resendKey = String(env?.RESEND_API_KEY || '').trim();
-  const hasCfEmailBinding = Boolean(env?.EMAIL && typeof env.EMAIL.send === 'function');
+  const hasCfEmailBinding = Boolean(
+    env?.EMAIL && typeof env.EMAIL.send === 'function'
+  );
   const safeSubject = sanitizeHeaderText(message.subject);
-  const safeFromName = sanitizeHeaderText(message.fromName) || PRACTICE_CONFIG.practiceName;
+  const safeFromName =
+    sanitizeHeaderText(message.fromName) || PRACTICE_CONFIG.practiceName;
   const safeTo = sanitizeHeaderText(message.to);
   const safeReplyTo = sanitizeHeaderText(message.replyTo || fromAddress);
 
   // 1. Native Cloudflare Email Service Workers Binding (default when bound & EMAIL_FROM is set)
-  if ((configuredProvider === 'cloudflare' || configuredProvider === 'auto') && hasCfEmailBinding && fromAddress) {
+  if (
+    (configuredProvider === 'cloudflare' || configuredProvider === 'auto') &&
+    hasCfEmailBinding &&
+    fromAddress
+  ) {
     const result = await env.EMAIL.send({
       to: safeTo,
       from: { email: fromAddress, name: safeFromName },
@@ -120,18 +147,26 @@ async function dispatchSingleEmail(env, message) {
       subject: safeSubject,
       text: message.text,
       html: message.html,
-      attachments: message.attachments.map(att => ({
+      attachments: message.attachments.map((att) => ({
         content: att.base64Content,
         filename: att.filename,
         type: att.mimeType,
         disposition: 'attachment'
       }))
     });
-    return { delivered: true, provider: 'cloudflare', messageId: result?.messageId || null };
+    return {
+      delivered: true,
+      provider: 'cloudflare',
+      messageId: result?.messageId || null
+    };
   }
 
   // 2. Optional Resend HTTP API Fallback
-  if ((configuredProvider === 'resend' || configuredProvider === 'auto') && resendKey && fromAddress) {
+  if (
+    (configuredProvider === 'resend' || configuredProvider === 'auto') &&
+    resendKey &&
+    fromAddress
+  ) {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: {
@@ -145,7 +180,7 @@ async function dispatchSingleEmail(env, message) {
         subject: safeSubject,
         text: message.text,
         html: message.html,
-        attachments: message.attachments.map(att => ({
+        attachments: message.attachments.map((att) => ({
           filename: att.filename,
           content: att.base64Content,
           content_type: att.mimeType
@@ -165,7 +200,7 @@ async function dispatchSingleEmail(env, message) {
       event: 'sandbox_email_simulated',
       to: safeTo,
       subject: safeSubject,
-      attachments: message.attachments.map(a => a.filename)
+      attachments: message.attachments.map((a) => a.filename)
     })
   );
   return { delivered: false, provider: 'sandbox_log', messageId: null };
@@ -192,12 +227,17 @@ export async function sendBookingNotifications({
     method
   });
   const prep = getSessionPrep(booking.session_id);
-  const cleanDeclineReason = String(declineReason || '').trim().slice(0, 600);
+  const cleanDeclineReason = String(declineReason || '')
+    .trim()
+    .slice(0, 600);
 
   const practiceTz = PRACTICE_CONFIG.timezone;
   const clientTz = booking.client_timezone || practiceTz;
   const timeInClientTz = formatReadableDateTime(booking.start_utc, clientTz);
-  const timeInPracticeTz = formatReadableDateTime(booking.start_utc, practiceTz);
+  const timeInPracticeTz = formatReadableDateTime(
+    booking.start_utc,
+    practiceTz
+  );
   const amountDollars = `$${(booking.amount_cents / 100).toFixed(0)} ${booking.currency}`;
   const mimeType = `text/calendar; method=${method}; charset=UTF-8`;
   const icsFilename = `meniscus-${booking.reference_code.toLowerCase()}.ics`;
@@ -218,10 +258,12 @@ export async function sendBookingNotifications({
 
   const prepChecklistText =
     eventKind !== 'cancelled'
-      ? `\n${prep.title}\n${prep.body}\n${(prep.checklist || []).map(item => `- ${item}`).join('\n')}`
+      ? `\n${prep.title}\n${prep.body}\n${(prep.checklist || []).map((item) => `- ${item}`).join('\n')}`
       : '';
 
-  const clientSubject = sanitizeHeaderText(`${actionHeading} · ${booking.session_title} (${booking.reference_code})`);
+  const clientSubject = sanitizeHeaderText(
+    `${actionHeading} · ${booking.session_title} (${booking.reference_code})`
+  );
   const clientTextLines = [
     `${PRACTICE_CONFIG.practiceName} · ${actionHeading}`,
     '',
@@ -229,12 +271,16 @@ export async function sendBookingNotifications({
     `Reference: ${booking.reference_code}`,
     `When: ${timeInClientTz}${clientTz !== practiceTz ? ` (${timeInPracticeTz})` : ''}`,
     `Setting: ${artifact.setting.heading}`,
-    eventKind === 'cancelled' ? '' : `Location / Room: ${artifact.setting.locationLine}`,
+    eventKind === 'cancelled'
+      ? ''
+      : `Location / Room: ${artifact.setting.locationLine}`,
     `Reciprocity: ${amountDollars}`,
     '',
     requestPaymentNote,
     eventKind === 'cancelled'
-      ? (cleanDeclineReason ? `Note from practitioner: ${cleanDeclineReason}\n\nThis session has been cancelled and removed from the schedule.` : 'This session has been cancelled and removed from the schedule.')
+      ? cleanDeclineReason
+        ? `Note from practitioner: ${cleanDeclineReason}\n\nThis session has been cancelled and removed from the schedule.`
+        : 'This session has been cancelled and removed from the schedule.'
       : artifact.setting.arrivalNote,
     prepChecklistText,
     rawManageToken && eventKind !== 'cancelled'
@@ -252,7 +298,7 @@ export async function sendBookingNotifications({
           </p>
           <p style="font-size: 13px; color: #2f3e4b; margin: 0 0 8px 0;">${escapeHtml(prep.body)}</p>
           <ul style="margin: 0; padding-left: 18px; font-size: 13px; color: #2f3e4b;">
-            ${(prep.checklist || []).map(item => `<li style="margin: 0 0 4px 0;">${escapeHtml(item)}</li>`).join('')}
+            ${(prep.checklist || []).map((item) => `<li style="margin: 0 0 4px 0;">${escapeHtml(item)}</li>`).join('')}
           </ul>
         </div>`
       : '';
@@ -325,13 +371,27 @@ export async function sendBookingNotifications({
   if (booking.status === 'pending_approval' && eventKind !== 'cancelled') {
     const secret = String(env?.PRACTITIONER_SECRET || '').trim();
     if (secret) {
-      const expMs = booking.hold_expires_at ? Date.parse(booking.hold_expires_at) : Date.now() + 48 * 3_600_000;
+      const expMs = booking.hold_expires_at
+        ? Date.parse(booking.hold_expires_at)
+        : Date.now() + 48 * 3_600_000;
       const [approveTok, declineTok] = await Promise.all([
-        signPractitionerActionToken({ bookingId: booking.id, action: 'approve', expMs, secret }),
-        signPractitionerActionToken({ bookingId: booking.id, action: 'decline', expMs, secret })
+        signPractitionerActionToken({
+          bookingId: booking.id,
+          action: 'approve',
+          expMs,
+          secret
+        }),
+        signPractitionerActionToken({
+          bookingId: booking.id,
+          action: 'decline',
+          expMs,
+          secret
+        })
       ]);
-      if (approveTok) approveLink = `${siteOrigin}/#practitioner?action_token=${encodeURIComponent(approveTok)}`;
-      if (declineTok) declineLink = `${siteOrigin}/#practitioner?action_token=${encodeURIComponent(declineTok)}`;
+      if (approveTok)
+        approveLink = `${siteOrigin}/#practitioner?action_token=${encodeURIComponent(approveTok)}`;
+      if (declineTok)
+        declineLink = `${siteOrigin}/#practitioner?action_token=${encodeURIComponent(declineTok)}`;
     }
   }
 
@@ -353,13 +413,19 @@ export async function sendBookingNotifications({
     '',
     'CARE & NERVOUS SYSTEM NOTES:',
     booking.intake_care_notes || '(None shared)',
-    approveLink ? `\nAPPROVE THIS REQUEST (opens confirmation step):\n${approveLink}` : null,
-    declineLink ? `\nDECLINE THIS REQUEST (opens confirmation step):\n${declineLink}` : null,
-    booking.status === 'pending_approval' ? `\nPRACTITIONER QUEUE:\n${queueLink}` : null,
+    approveLink
+      ? `\nAPPROVE THIS REQUEST (opens confirmation step):\n${approveLink}`
+      : null,
+    declineLink
+      ? `\nDECLINE THIS REQUEST (opens confirmation step):\n${declineLink}`
+      : null,
+    booking.status === 'pending_approval'
+      ? `\nPRACTITIONER QUEUE:\n${queueLink}`
+      : null,
     '',
     'Open the attached .ics invite in Proton Mail to add or update this session on Proton Calendar.'
   ]
-    .filter(v => v !== null)
+    .filter((v) => v !== null)
     .join('\n');
 
   const practitionerActionsHtml =
@@ -428,8 +494,10 @@ export async function sendBookingNotifications({
     })
   ]);
 
-  const clientDelivered = clientRes.status === 'fulfilled' && clientRes.value.delivered;
-  const pracDelivered = pracRes.status === 'fulfilled' && pracRes.value.delivered;
+  const clientDelivered =
+    clientRes.status === 'fulfilled' && clientRes.value.delivered;
+  const pracDelivered =
+    pracRes.status === 'fulfilled' && pracRes.value.delivered;
   const provider =
     clientRes.status === 'fulfilled'
       ? clientRes.value.provider
@@ -438,14 +506,27 @@ export async function sendBookingNotifications({
         : 'error';
 
   return {
-    status: clientDelivered && pracDelivered ? `sent:${provider}` : provider === 'sandbox_log' ? 'sandbox_simulated' : 'partial_or_failed',
+    status:
+      clientDelivered && pracDelivered
+        ? `sent:${provider}`
+        : provider === 'sandbox_log'
+          ? 'sandbox_simulated'
+          : 'partial_or_failed',
     artifact
   };
 }
 
-export async function sendInquiryNotification({ env, senderName, senderEmail, message }) {
-  const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
-  const subjectName = sanitizeHeaderText(senderName || senderEmail) || 'Visitor';
+export async function sendInquiryNotification({
+  env,
+  senderName,
+  senderEmail,
+  message
+}) {
+  const organizerEmail = String(
+    env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail
+  ).trim();
+  const subjectName =
+    sanitizeHeaderText(senderName || senderEmail) || 'Visitor';
   const text = [
     `Correspondence via ${PRACTICE_CONFIG.practiceName}`,
     senderName ? `From: ${senderName}` : null,
@@ -453,7 +534,7 @@ export async function sendInquiryNotification({ env, senderName, senderEmail, me
     '',
     message
   ]
-    .filter(v => v !== null)
+    .filter((v) => v !== null)
     .join('\n');
 
   const html = `
@@ -478,22 +559,34 @@ export async function sendInquiryNotification({ env, senderName, senderEmail, me
   });
 }
 
-export async function sendWaitlistNotifications({ env, entry, sessionTitle, modeLabel, siteOrigin }) {
-  const organizerEmail = String(env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail).trim();
-  const organizerName = String(env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName).trim();
+export async function sendWaitlistNotifications({
+  env,
+  entry,
+  sessionTitle,
+  modeLabel,
+  siteOrigin
+}) {
+  const organizerEmail = String(
+    env?.PRACTITIONER_EMAIL || PRACTICE_CONFIG.defaultPractitionerEmail
+  ).trim();
+  const organizerName = String(
+    env?.PRACTITIONER_NAME || PRACTICE_CONFIG.practitionerName
+  ).trim();
 
   const clientText = [
     `${PRACTICE_CONFIG.practiceName} · 1:1 Waitlist Request Received`,
     '',
     `Session: ${sessionTitle} (${modeLabel})`,
     entry.preferred_days ? `Preferred days: ${entry.preferred_days}` : null,
-    entry.preferred_time ? `Preferred time of day: ${entry.preferred_time}` : null,
+    entry.preferred_time
+      ? `Preferred time of day: ${entry.preferred_time}`
+      : null,
     entry.date_window ? `Window: ${entry.date_window}` : null,
     '',
     'Thank you for leaving your preferred windows. If an opening or cancellation matches, you will receive a personal note from hello@meniscus.space.',
     `You can also revisit live availability anytime at ${siteOrigin}/#booking.`
   ]
-    .filter(v => v !== null)
+    .filter((v) => v !== null)
     .join('\n');
 
   const clientHtml = `
@@ -524,7 +617,7 @@ export async function sendWaitlistNotifications({ env, entry, sessionTitle, mode
     entry.date_window ? `Date window: ${entry.date_window}` : null,
     entry.notes ? `\nNotes:\n${entry.notes}` : null
   ]
-    .filter(v => v !== null)
+    .filter((v) => v !== null)
     .join('\n');
 
   const pracHtml = `

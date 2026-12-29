@@ -1,8 +1,8 @@
-import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(__dirname, '..');
@@ -20,7 +20,11 @@ test('opaline glass tokens, WCAG AA disabled booking stepper, and radial breath 
   // Disabled stepper buttons must NOT drop to opacity: 0.45 (2.21:1 WCAG AA fail)
   const stepDisabledRule = css.match(/\.step-btn:disabled\s*\{[^}]*\}/);
   assert.ok(stepDisabledRule, 'Expected .step-btn:disabled rule');
-  assert.equal(/opacity:\s*0\.45/.test(stepDisabledRule[0]), false, '.step-btn:disabled must not use opacity: 0.45');
+  assert.equal(
+    /opacity:\s*0\.45/.test(stepDisabledRule[0]),
+    false,
+    '.step-btn:disabled must not use opacity: 0.45'
+  );
 
   // Native breath <dialog> uses transparent-center radial aperture instead of uniform opaque veil
   assert.match(html, /<dialog id="breath-overlay" class="breath-overlay"/);
@@ -49,7 +53,10 @@ test('GPU-composited animations, 60fps WebGL pacing, unified optical bench, and 
   // Zero layout height animations on rail-indicator and swiss-wave-bar
   assert.match(appJs, /scaleY\(1\.8\)/);
   assert.doesNotMatch(appJs, /\{\s*height:\s*'2\.25px'/);
-  assert.match(css, /\.swiss-wave-bar\s*\{[^}]*transform:\s*scaleY\(var\(--bar-scale/s);
+  assert.match(
+    css,
+    /\.swiss-wave-bar\s*\{[^}]*transform:\s*scaleY\(var\(--bar-scale/s
+  );
   assert.doesNotMatch(css, /\.swiss-wave-bar\s*\{[^}]*height\s+180ms/s);
 
   // Booking progress track + directional transitions + calendar shimmer
@@ -63,11 +70,17 @@ test('GPU-composited animations, 60fps WebGL pacing, unified optical bench, and 
   assert.match(appJs, /function scheduleResize\(\)/);
   assert.match(css, /touch-action:\s*pan-y/);
   assert.match(css, /\.ledger-item\.is-scrubbing::after/);
-  assert.doesNotMatch(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/);
+  assert.doesNotMatch(
+    css,
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*transition-duration:\s*0\.01ms/
+  );
 });
 
 test('session optical regimes, pitch-coupled vocal tone cymatics, silent previews, arrival bloom, and datum whisper', () => {
-  const shaderJs = readFileSync(path.join(pkgRoot, 'meniscus-shader.js'), 'utf8');
+  const shaderJs = readFileSync(
+    path.join(pkgRoot, 'meniscus-shader.js'),
+    'utf8'
+  );
 
   // Shader exposes the three compact vec4 uniforms and guards cymatic standing waves when silent
   assert.match(shaderJs, /uniform vec4 uRegime;/);
@@ -84,9 +97,15 @@ test('session optical regimes, pitch-coupled vocal tone cymatics, silent preview
   assert.match(css, /\.horizon-datum\[data-optical-regime="warmth"\]/);
 
   // App maps all 3 sessions across Sessions, Approach, and Booking + 40% silent hover/focus previews
-  assert.match(appJs, /const SESSION_TO_STUDY = \{[\s\S]*ongoing:\s*'proportion'[\s\S]*initial:\s*'refraction'[\s\S]*immersion:\s*'archive'/);
-  assert.match(appJs, /const OPTICAL_REGIMES = \{[\s\S]*datum:\s*'vessel'[\s\S]*datum:\s*'resonance'[\s\S]*datum:\s*'warmth'/);
-  assert.match(appJs, /const PREVIEW_BLEND = 0\.40;/);
+  assert.match(
+    appJs,
+    /const SESSION_TO_STUDY = \{[\s\S]*ongoing:\s*'proportion'[\s\S]*initial:\s*'refraction'[\s\S]*immersion:\s*'archive'/
+  );
+  assert.match(
+    appJs,
+    /const OPTICAL_REGIMES = \{[\s\S]*datum:\s*'vessel'[\s\S]*datum:\s*'resonance'[\s\S]*datum:\s*'warmth'/
+  );
+  assert.match(appJs, /const PREVIEW_BLEND = 0\.40?;/);
   assert.match(appJs, /bookingSelectedSession = sId;/);
   assert.match(appJs, /function syncDatumWhisper\(\)/);
   assert.match(appJs, /function triggerToneCymatics\(/);
@@ -94,15 +113,38 @@ test('session optical regimes, pitch-coupled vocal tone cymatics, silent preview
   assert.match(appJs, /function scheduleArrivalBloom\(\)/);
 
   // Hover/focus preview handlers stay strictly silent (never invoke playResonantTone)
-  const previewBlock = appJs.match(/document\.addEventListener\('pointerover'[\s\S]*?document\.addEventListener\('focusout'[\s\S]*?\}\);/);
-  assert.ok(previewBlock, 'Expected silent hover/focus optical preview handlers');
-  assert.equal(/playResonantTone/.test(previewBlock[0]), false, 'Hover/focus previews must remain silent');
+  const previewBlock = appJs.match(
+    /document\.addEventListener\(\s*'pointerover'[\s\S]*?document\.addEventListener\(\s*'focusout'[\s\S]*?\}\);/
+  );
+  assert.ok(
+    previewBlock,
+    'Expected silent hover/focus optical preview handlers'
+  );
+  assert.equal(
+    /playResonantTone/.test(previewBlock[0]),
+    false,
+    'Hover/focus previews must remain silent'
+  );
 
   // Pitch-coupled wave frequencies scale monotonically across the 5 tones (128 Hz -> 216 Hz)
-  assert.match(appJs, /earth:[\s\S]*datum:\s*'LAM 128 Hz'[\s\S]*waveFreq:\s*22\.0/);
-  assert.match(appJs, /water:[\s\S]*datum:\s*'BAM 144 Hz'[\s\S]*waveFreq:\s*25\.5/);
-  assert.match(appJs, /fire:[\s\S]*datum:\s*'RAM 160 Hz'[\s\S]*waveFreq:\s*29\.0/);
-  assert.match(appJs, /wind:[\s\S]*datum:\s*'YAM 192 Hz'[\s\S]*waveFreq:\s*33\.5/);
-  assert.match(appJs, /space:[\s\S]*datum:\s*'E 216 Hz'[\s\S]*waveFreq:\s*38\.0/);
+  assert.match(
+    appJs,
+    /earth:[\s\S]*datum:\s*'LAM 128 Hz'[\s\S]*waveFreq:\s*22\.0/
+  );
+  assert.match(
+    appJs,
+    /water:[\s\S]*datum:\s*'BAM 144 Hz'[\s\S]*waveFreq:\s*25\.5/
+  );
+  assert.match(
+    appJs,
+    /fire:[\s\S]*datum:\s*'RAM 160 Hz'[\s\S]*waveFreq:\s*29\.0/
+  );
+  assert.match(
+    appJs,
+    /wind:[\s\S]*datum:\s*'YAM 192 Hz'[\s\S]*waveFreq:\s*33\.5/
+  );
+  assert.match(
+    appJs,
+    /space:[\s\S]*datum:\s*'E 216 Hz'[\s\S]*waveFreq:\s*38\.0/
+  );
 });
-

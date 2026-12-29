@@ -1,6 +1,6 @@
-import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 /**
  * Lightweight Cloudflare D1-compatible adapter backed by Node 22 built-in node:sqlite.
@@ -50,7 +50,7 @@ export function createLocalD1(dbPath, migrationSqlPath) {
     }
     return {
       sql,
-      params: boundValues.map(v => (v === undefined ? null : v))
+      params: boundValues.map((v) => (v === undefined ? null : v))
     };
   }
 
