@@ -23,6 +23,16 @@ export function createLocalD1(dbPath, migrationSqlPath) {
       // Column already exists
     }
     try {
+      sqlite.exec(`ALTER TABLE matrix_threads ADD COLUMN client_last_read_at TEXT;`);
+    } catch {
+      // Column already exists
+    }
+    try {
+      sqlite.exec(`ALTER TABLE matrix_threads ADD COLUMN client_last_notified_at TEXT;`);
+    } catch {
+      // Column already exists
+    }
+    try {
       sqlite.exec(`
         CREATE INDEX IF NOT EXISTS idx_matrix_messages_pinned
           ON matrix_messages (thread_id, created_at DESC)

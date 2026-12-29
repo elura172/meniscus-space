@@ -431,10 +431,14 @@
                     </div>
                   </div>
 
-                  <!-- Optional 1:1 Matrix UI Wrapper (only surfaced when Matrix bridge is live) -->
+                  <!-- 1:1 Practice Thread (D1-first in portal mode; live-bridged when Matrix is configured) -->
                   <div class="matrix-sanctuary-shell" id="manage-matrix-wrapper" hidden>
                     <div class="matrix-shell-header">
-                      <span class="matrix-badge" id="manage-matrix-badge">Practice Thread · Bridged</span>
+                      <div class="matrix-header-meta">
+                        <span class="matrix-badge" id="manage-matrix-badge">Practice Thread · Portal</span>
+                        <span class="matrix-unread-badge" id="manage-unread-badge" hidden>0 unread</span>
+                        <span class="matrix-sync-status" id="manage-sync-status">Auto-sync active</span>
+                      </div>
                       <div class="brief-actions">
                         <a class="note-action note-release" id="manage-audio-room-link" href="https://meet.jit.si/meniscus-private-sanctuary#config.startWithVideoMuted=true&amp;config.startAudioOnly=true" target="_blank" rel="noopener noreferrer">Audio Room ↗</a>
                         <span class="action-sep" aria-hidden="true">·</span>
@@ -450,7 +454,10 @@
                     </div>
 
                     <div class="matrix-feed-section">
-                      <div class="matrix-subkicker">Direct Notes</div>
+                      <div class="matrix-feed-head">
+                        <div class="matrix-subkicker">Direct Notes</div>
+                        <span class="matrix-msg-count" id="manage-msg-count"></span>
+                      </div>
                       <div class="matrix-message-feed" id="manage-matrix-feed" role="log" aria-live="polite"></div>
 
                       <form class="matrix-compose-form" id="manage-matrix-form" novalidate>
@@ -458,15 +465,25 @@
                         <input type="text" id="manage-matrix-input" class="matrix-compose-input" placeholder="Write a note or reflection to your practitioner..." required>
                         <button type="submit" class="note-action note-release">Send</button>
                       </form>
+                      <p class="matrix-email-caption">Email alerts are sent automatically when new replies arrive.</p>
                       <span class="form-status" id="manage-matrix-status" role="status" aria-live="polite"></span>
                     </div>
 
-                    <div class="matrix-id-bar">
-                      <span class="matrix-id-status" id="manage-matrix-id-status" role="status" aria-live="polite">Optional: connect your Element ID</span>
-                      <div class="matrix-id-form">
-                        <label class="sr-only" for="manage-matrix-id-input">Element Matrix user ID</label>
-                        <input type="text" id="manage-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
-                        <button type="button" class="note-action" id="manage-connect-matrix-btn">Connect</button>
+                    <div class="matrix-disclosure-wrap">
+                      <button type="button" class="matrix-disclosure-btn" id="manage-matrix-disclosure-btn" aria-expanded="false" aria-controls="manage-matrix-disclosure-panel">
+                        <span>Optional: link an Element Matrix ID (not required for browser messaging)</span>
+                        <span class="matrix-disclosure-caret" aria-hidden="true">▸</span>
+                      </button>
+                      <div class="matrix-disclosure-panel" id="manage-matrix-disclosure-panel" hidden>
+                        <p class="matrix-disclosure-note">Browser messaging works right here with no external app required. Link an optional Element Matrix ID only if you also want a Matrix room invite.</p>
+                        <div class="matrix-id-bar">
+                          <span class="matrix-id-status" id="manage-matrix-id-status" role="status" aria-live="polite">Optional: link your Element ID</span>
+                          <div class="matrix-id-form">
+                            <label class="sr-only" for="manage-matrix-id-input">Element Matrix user ID</label>
+                            <input type="text" id="manage-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
+                            <button type="button" class="note-action" id="manage-connect-matrix-btn">Link ID</button>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -869,11 +886,15 @@
                 </div>
               </form>
 
-              <!-- Optional Matrix Correspondence Thread (only surfaced when Matrix bridge is live) -->
+              <!-- Correspondence Practice Thread (D1-first in portal mode; live-bridged when Matrix is configured) -->
               <div class="matrix-sanctuary-shell" id="inquiry-matrix-wrapper" hidden>
                 <div class="matrix-shell-header">
-                  <span class="matrix-badge" id="inquiry-matrix-badge">Correspondence · Active Thread</span>
-                  <button type="button" class="note-action" id="inquiry-refresh-thread-btn">Sync replies</button>
+                  <div class="matrix-header-meta">
+                    <span class="matrix-badge" id="inquiry-matrix-badge">Practice Thread · Portal</span>
+                    <span class="matrix-unread-badge" id="inquiry-unread-badge" hidden>0 unread</span>
+                    <span class="matrix-sync-status" id="inquiry-sync-status">Auto-sync active</span>
+                  </div>
+                  <button type="button" class="note-action" id="inquiry-refresh-thread-btn">Sync</button>
                 </div>
 
                 <div class="matrix-rx-section" id="inquiry-rx-section" hidden>
@@ -882,21 +903,35 @@
                 </div>
 
                 <div class="matrix-feed-section">
+                  <div class="matrix-feed-head">
+                    <div class="matrix-subkicker">Direct Notes</div>
+                    <span class="matrix-msg-count" id="inquiry-msg-count"></span>
+                  </div>
                   <div class="matrix-message-feed" id="inquiry-matrix-feed" role="log" aria-live="polite"></div>
                   <form class="matrix-compose-form" id="inquiry-matrix-form" novalidate>
                     <label class="sr-only" for="inquiry-matrix-input">Reply to correspondence thread</label>
                     <input type="text" id="inquiry-matrix-input" class="matrix-compose-input" placeholder="Reply to this thread..." required>
                     <button type="submit" class="note-action note-release">Send reply</button>
                   </form>
+                  <p class="matrix-email-caption">Email alerts are sent automatically when new replies arrive.</p>
                   <span class="form-status" id="inquiry-matrix-status" role="status" aria-live="polite"></span>
                 </div>
 
-                <div class="matrix-id-bar">
-                  <span class="matrix-id-status" id="inquiry-matrix-id-status" role="status" aria-live="polite">Optional: connect your Element ID</span>
-                  <div class="matrix-id-form">
-                    <label class="sr-only" for="inquiry-matrix-id-input">Element Matrix user ID</label>
-                    <input type="text" id="inquiry-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
-                    <button type="button" class="note-action" id="inquiry-connect-matrix-btn">Connect</button>
+                <div class="matrix-disclosure-wrap">
+                  <button type="button" class="matrix-disclosure-btn" id="inquiry-matrix-disclosure-btn" aria-expanded="false" aria-controls="inquiry-matrix-disclosure-panel">
+                    <span>Optional: link an Element Matrix ID (not required for browser messaging)</span>
+                    <span class="matrix-disclosure-caret" aria-hidden="true">▸</span>
+                  </button>
+                  <div class="matrix-disclosure-panel" id="inquiry-matrix-disclosure-panel" hidden>
+                    <p class="matrix-disclosure-note">Browser messaging works right here with no external app required. Link an optional Element Matrix ID only if you also want a Matrix room invite.</p>
+                    <div class="matrix-id-bar">
+                      <span class="matrix-id-status" id="inquiry-matrix-id-status" role="status" aria-live="polite">Optional: link your Element ID</span>
+                      <div class="matrix-id-form">
+                        <label class="sr-only" for="inquiry-matrix-id-input">Element Matrix user ID</label>
+                        <input type="text" id="inquiry-matrix-id-input" class="matrix-id-input" placeholder="@yourname:matrix.org">
+                        <button type="button" class="note-action" id="inquiry-connect-matrix-btn">Link ID</button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>

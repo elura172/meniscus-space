@@ -1,5 +1,17 @@
 import { PRACTICE_CONFIG, getSessionPrep } from '../practice.config.js';
 import { sha256Hex, generateSecureToken } from './crypto.js';
+import { sendThreadReplyNotification } from './email.js';
+
+const CLIENT_REPLY_NOTIFY_COOLDOWN_MS = 60_000;
+
+function canNotifyClientReply(thread, nowMs = Date.now()) {
+  if (!thread || thread.channel_type === 'sanctuary') return false;
+  if (!String(thread.participant_email || '').trim()) return false;
+  if (!thread.client_last_notified_at) return true;
+  const lastMs = Date.parse(thread.client_last_notified_at);
+  if (!Number.isFinite(lastMs)) return true;
+  return nowMs - lastMs >= CLIENT_REPLY_NOTIFY_COOLDOWN_MS;
+}
 
 let schemaEnsured = false;
 
@@ -26,11 +38,24 @@ export async function ensureMatrixTables(db) {
           live_room_slug TEXT NOT NULL DEFAULT '',
           diagnosis_json TEXT NOT NULL DEFAULT '',
           last_synced_at TEXT,
+          client_last_read_at TEXT,
+          client_last_notified_at TEXT,
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL
         )`
       )
       .run();
+
+    try {
+      await db.prepare(`ALTER TABLE matrix_threads ADD COLUMN client_last_read_at TEXT`).run();
+    } catch {
+      // Column already exists
+    }
+    try {
+      await db.prepare(`ALTER TABLE matrix_threads ADD COLUMN client_last_notified_at TEXT`).run();
+    } catch {
+      // Column already exists
+    }
 
     await db
       .prepare(
@@ -251,12 +276,16 @@ export function buildLiveSanctuaryLinks(thread, env) {
 /**
  * Serialize a message row for the frontend Meniscus UI wrapper.
  */
-function serializeMatrixMessage(row) {
+function serializeMatrixMessage(row, clientLastReadAt = null, trackUnread = false) {
   let mediaUrl = row.media_url || '';
   if (mediaUrl.startsWith('mxc://')) {
     mediaUrl = `/api/matrix/media?mxc=${encodeURIComponent(mediaUrl)}`;
   }
   const catMeta = RX_CATEGORY_META[row.rx_category] || null;
+  const isUnread =
+    trackUnread &&
+    row.sender_role === 'practitioner' &&
+    (!clientLastReadAt || String(row.created_at || '') > String(clientLastReadAt));
   return {
     id: row.id,
     threadId: row.thread_id,
@@ -274,6 +303,7 @@ function serializeMatrixMessage(row) {
     mediaMime: row.media_mime || null,
     mediaDurationMs: Number(row.media_duration_ms || 0),
     isPinned: Boolean(row.is_pinned),
+    isUnread,
     createdAt: row.created_at
   };
 }
@@ -896,15 +926,73 @@ export async function syncThreadFromHomeserver(db, env, thread, force = false) {
       const built = buildPractitionerCommandStatement(db, c.parsed, c.eventId, sanctuaryThreadId);
       if (built) stmts.push(built.stmt);
     }
+
+    const practitionerInsertEntries = [];
     for (const ev of allThreadEvents) {
-      stmts.push(...buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadId));
+      const builtStmts = buildMatrixEventStatements(db, cfg, thread, ev, sanctuaryThreadId);
+      if (builtStmts.length > 0) {
+        const senderMatrixId = String(ev?.sender || '');
+        const isPractitioner =
+          Boolean(cfg.practitionerUserId) && senderMatrixId === cfg.practitionerUserId;
+        const rawBody = String(ev?.content?.body || '').trim();
+        const isAudio =
+          ev?.content?.msgtype === 'm.audio' ||
+          (ev?.content?.url && String(ev?.content?.info?.mimetype || '').startsWith('audio/'));
+        if (isPractitioner && thread.channel_type !== 'sanctuary') {
+          const parsed = isAudio ? null : parsePractitionerElementMessage(rawBody);
+          if (isAudio || (parsed && !parsed.command)) {
+            const createdIso = ev?.origin_server_ts
+              ? new Date(Number(ev.origin_server_ts)).toISOString()
+              : new Date().toISOString();
+            practitionerInsertEntries.push({
+              stmtIdx: stmts.length,
+              createdIso,
+              body: isAudio ? (rawBody || 'New voice transmission') : (parsed?.body || rawBody)
+            });
+          }
+        }
+        stmts.push(...builtStmts);
+      }
     }
 
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const eligibleForNotify =
+      canNotifyClientReply(thread, nowMs) &&
+      practitionerInsertEntries.some(
+        e => !thread.client_last_notified_at || e.createdIso > thread.client_last_notified_at
+      );
+
     stmts.push(
-      db.prepare(`UPDATE matrix_threads SET last_synced_at = ?1 WHERE id = ?2`).bind(nowIso, thread.id)
+      db
+        .prepare(
+          `UPDATE matrix_threads
+           SET last_synced_at = ?1,
+               client_last_notified_at = COALESCE(?2, client_last_notified_at)
+           WHERE id = ?3`
+        )
+        .bind(nowIso, eligibleForNotify ? nowIso : null, thread.id)
     );
-    await db.batch(stmts);
+    const batchResults = await db.batch(stmts);
+
+    if (eligibleForNotify) {
+      const newlyInserted = practitionerInsertEntries.filter(
+        e => Number(batchResults?.[e.stmtIdx]?.meta?.changes || 0) > 0
+      );
+      if (newlyInserted.length > 0) {
+        thread.client_last_notified_at = nowIso;
+        const latest = newlyInserted[newlyInserted.length - 1];
+        await sendThreadReplyNotification({
+          env,
+          thread,
+          senderRole: 'practitioner',
+          senderName: PRACTICE_CONFIG.practitionerName,
+          messageBody: latest.body
+        }).catch(err => {
+          console.warn('Practitioner reply email warning:', err?.message || String(err));
+        });
+      }
+    }
   } catch (err) {
     console.warn('Matrix sync warning:', err?.message || String(err));
   }
@@ -1020,10 +1108,35 @@ export async function postMessageToMatrixThread({
     )
     .run();
 
-  await db
-    .prepare(`UPDATE matrix_threads SET updated_at = ?1 WHERE id = ?2`)
-    .bind(nowIso, thread.id)
-    .run();
+  const shouldNotifyClient =
+    senderRole === 'practitioner' && canNotifyClientReply(thread, Date.now());
+
+  if (shouldNotifyClient) {
+    await db
+      .prepare(
+        `UPDATE matrix_threads
+         SET updated_at = ?1,
+             client_last_notified_at = ?1
+         WHERE id = ?2`
+      )
+      .bind(nowIso, thread.id)
+      .run();
+    thread.client_last_notified_at = nowIso;
+    await sendThreadReplyNotification({
+      env,
+      thread,
+      senderRole: 'practitioner',
+      senderName: cleanName,
+      messageBody: finalBody
+    }).catch(err => {
+      console.warn('Practitioner post email warning:', err?.message || String(err));
+    });
+  } else {
+    await db
+      .prepare(`UPDATE matrix_threads SET updated_at = ?1 WHERE id = ?2`)
+      .bind(nowIso, thread.id)
+      .run();
+  }
 
   const row = await db.prepare(`SELECT * FROM matrix_messages WHERE id = ?1`).bind(msgId).first();
   return { message: row };
@@ -1046,7 +1159,8 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
   const cfg = getMatrixConfig(env);
   const nowIso = new Date().toISOString();
   let dedicatedRoomId = thread.dedicated_matrix_room_id || '';
-  let inviteMode = 'sandbox';
+  let inviteMode = 'linked_on_portal';
+  let inviteSucceeded = false;
 
   if (thread.channel_type === 'sanctuary' && (!cfg.sanctuaryRoomId || cfg.sanctuaryRoomId === cfg.controlRoomId)) {
     console.warn('Matrix sanctuary invite refused: MATRIX_SANCTUARY_ROOM_ID is unset or matches MATRIX_CONTROL_ROOM_ID');
@@ -1066,6 +1180,7 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
         );
         dedicatedRoomId = cfg.sanctuaryRoomId;
         inviteMode = 'live_invited';
+        inviteSucceeded = true;
       } else {
         const inviteList = [cleanId];
         if (cfg.practitionerUserId && cfg.practitionerUserId !== cleanId) {
@@ -1081,16 +1196,20 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
         if (created?.room_id) {
           dedicatedRoomId = String(created.room_id);
           inviteMode = 'live_room_created';
+          inviteSucceeded = true;
+        } else {
+          inviteMode = 'linked_on_portal';
+          inviteSucceeded = false;
         }
       }
     } catch (err) {
       console.warn('Matrix room invite fallback:', err?.message || String(err));
       inviteMode = 'linked_on_portal';
+      inviteSucceeded = false;
     }
   } else {
-    dedicatedRoomId = thread.channel_type === 'sanctuary'
-      ? cfg.sanctuaryRoomId
-      : `!meniscus_${thread.id.slice(0, 10)}:matrix.org`;
+    inviteMode = 'linked_on_portal';
+    inviteSucceeded = false;
   }
 
   // Keep client_matrix_id scoped strictly to 1:1 booking/inquiry threads; never overwrite shared sanctuary state
@@ -1112,6 +1231,10 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
       .run();
   }
 
+  const systemNote = inviteSucceeded
+    ? `Connected personal Matrix identity ${cleanId}. You may continue right here inside the Meniscus Sanctuary UI or open the room in Element.`
+    : `Saved Matrix identity ${cleanId} on this portal, but the Element room invite could not be completed right now. Continue messaging right here in your browser.`;
+
   await db
     .prepare(
       `INSERT INTO matrix_messages (
@@ -1124,7 +1247,7 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
       thread.id,
       `sys_connect_${Date.now()}`,
       cleanId,
-      `Connected personal Matrix identity ${cleanId}. You may continue right here inside the Meniscus Sanctuary UI or open the room in Element.`,
+      systemNote,
       nowIso
     )
     .run();
@@ -1134,7 +1257,29 @@ export async function connectClientMatrixId({ db, env, thread, matrixUserId }) {
     thread: updated,
     matrixUserId: cleanId,
     dedicatedRoomId,
-    inviteMode
+    inviteMode,
+    inviteSucceeded
+  };
+}
+
+/**
+ * Mark a 1:1 client thread as read at the current timestamp.
+ */
+export async function markMatrixThreadRead(db, threadId) {
+  await ensureMatrixTables(db);
+  const nowIso = new Date().toISOString();
+  await db
+    .prepare(
+      `UPDATE matrix_threads
+       SET client_last_read_at = ?1,
+           updated_at = ?1
+       WHERE id = ?2`
+    )
+    .bind(nowIso, threadId)
+    .run();
+  return {
+    clientLastReadAt: nowIso,
+    unreadCount: 0
   };
 }
 
@@ -1165,7 +1310,10 @@ export async function loadSerializedThreadState(db, env, thread, _rawToken = '')
   await ensureMatrixTables(db);
   await syncThreadFromHomeserver(db, env, thread);
 
-  const [streamRes, pinnedRes] = await Promise.all([
+  const lastReadAt = thread.client_last_read_at || null;
+  const trackUnread = thread.channel_type !== 'sanctuary';
+
+  const [streamRes, pinnedRes, unreadRow] = await Promise.all([
     db
       .prepare(
         `SELECT ${MESSAGE_COLUMNS}
@@ -1185,13 +1333,26 @@ export async function loadSerializedThreadState(db, env, thread, _rawToken = '')
          LIMIT ?2`
       )
       .bind(thread.id, MAX_PINNED_MESSAGES)
-      .all()
+      .all(),
+    trackUnread
+      ? db
+          .prepare(
+            `SELECT COUNT(*) AS unread_count
+             FROM matrix_messages
+             WHERE thread_id = ?1
+               AND sender_role = 'practitioner'
+               AND (?2 IS NULL OR created_at > ?2)`
+          )
+          .bind(thread.id, lastReadAt)
+          .first()
+      : Promise.resolve({ unread_count: 0 })
   ]);
 
   const streamRows = [...(streamRes?.results || [])].reverse();
   const pinnedRows = [...(pinnedRes?.results || [])].reverse();
-  const messages = streamRows.map(r => serializeMatrixMessage(r));
-  const pinnedPrescriptions = pinnedRows.map(r => serializeMatrixMessage(r));
+  const messages = streamRows.map(r => serializeMatrixMessage(r, lastReadAt, trackUnread));
+  const pinnedPrescriptions = pinnedRows.map(r => serializeMatrixMessage(r, lastReadAt, trackUnread));
+  const unreadCount = Number(unreadRow?.unread_count || 0);
   const cfg = getMatrixConfig(env);
 
   let diagnosis = null;
@@ -1214,9 +1375,11 @@ export async function loadSerializedThreadState(db, env, thread, _rawToken = '')
       bridgeMode: cfg.isLive ? 'matrix_live' : 'edge_sandbox',
       homeserver: cfg.homeserver,
       requiresPasscode: thread.channel_type === 'sanctuary' && Boolean(cfg.sanctuaryPasscode),
+      clientLastReadAt: lastReadAt,
       liveSanctuary: buildLiveSanctuaryLinks(thread, env),
       diagnosis
     },
+    unreadCount,
     pinnedPrescriptions,
     messages
   };

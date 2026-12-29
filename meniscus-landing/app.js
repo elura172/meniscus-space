@@ -4340,10 +4340,93 @@ function initMatrixUiWrapper(){
     mountSwissAudioPlayers(gridEl);
   }
 
-  function renderMatrixFeed(feedEl, messages = [], authChannel = 'sanctuary'){
+  function formatBridgeModeLabel(bridgeMode){
+    return bridgeMode === 'matrix_live' ? 'Practice Thread · Bridged' : 'Practice Thread · Portal';
+  }
+
+  function updateUnreadBadge(badgeEl, unreadCount = 0){
+    if(!badgeEl) return;
+    const count = Number(unreadCount || 0);
+    if(count > 0){
+      badgeEl.hidden = false;
+      badgeEl.textContent = `${count} unread`;
+    } else {
+      badgeEl.hidden = true;
+      badgeEl.textContent = '0 unread';
+    }
+  }
+
+  function formatMatrixIdStatus(thread){
+    if(!thread?.clientMatrixId) return 'Optional: link your Element ID';
+    if(thread.hasDedicatedRoom && thread.matrixRoomId){
+      return `Connected to ${thread.clientMatrixId} · Room ${thread.matrixRoomId}`;
+    }
+    return `Saved ${thread.clientMatrixId} on portal (Element invite not sent — continue messaging here)`;
+  }
+
+  function formatConnectIdResponse(data){
+    if(data.inviteSucceeded && data.dedicatedRoomId){
+      return `Invited ${data.matrixUserId} to dedicated Matrix room ${data.dedicatedRoomId}`;
+    }
+    return `Saved ${data.matrixUserId} locally, but the Element room invite could not be completed. Continue messaging right here in your browser.`;
+  }
+
+  function bindDisclosureToggle(btnId, panelId){
+    const btn = document.querySelector(btnId);
+    const panel = document.querySelector(panelId);
+    if(!btn || !panel) return;
+    btn.addEventListener('click', () => {
+      const opening = panel.hidden;
+      panel.hidden = !opening;
+      btn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    });
+  }
+
+  bindDisclosureToggle('#manage-matrix-disclosure-btn', '#manage-matrix-disclosure-panel');
+  bindDisclosureToggle('#inquiry-matrix-disclosure-btn', '#inquiry-matrix-disclosure-panel');
+
+  const markReadTimers = { booking: null, inquiry: null };
+
+  function cancelMarkReadTimer(channel){
+    if(markReadTimers[channel]){
+      clearTimeout(markReadTimers[channel]);
+      markReadTimers[channel] = null;
+    }
+  }
+
+  function scheduleMarkThreadRead({ channel, rawToken, unreadCount, isVisibleFn, badgeEl, feedEl }){
+    cancelMarkReadTimer(channel);
+    if(!rawToken || Number(unreadCount || 0) <= 0 || document.hidden || !isVisibleFn()) return;
+    markReadTimers[channel] = setTimeout(async () => {
+      markReadTimers[channel] = null;
+      if(document.hidden || !isVisibleFn()) return;
+      try {
+        const res = await fetch('/api/matrix/thread/read', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${rawToken}`
+          },
+          body: JSON.stringify({ channel })
+        });
+        if(res.ok){
+          updateUnreadBadge(badgeEl, 0);
+          if(feedEl){
+            feedEl.querySelectorAll('.matrix-msg.is-unread').forEach(el => el.classList.remove('is-unread'));
+            feedEl.querySelectorAll('.matrix-new-tag').forEach(el => el.remove());
+          }
+        }
+      } catch {}
+    }, 3500);
+  }
+
+  function renderMatrixFeed(feedEl, messages = [], authChannel = 'sanctuary', countEl = null){
     if(!feedEl) return;
     const unpinned = (messages || []).filter(m => !m.isPinned && m.msgType !== 'prescription');
     const stream = unpinned.length > 0 ? unpinned : (messages || []);
+    if(countEl){
+      countEl.textContent = stream.length === 1 ? '1 message' : `${stream.length} messages`;
+    }
     if(stream.length === 0){
       feedEl.innerHTML = `<p class="ledger-desc" style="font-size:var(--text-xs);">Quiet thread · share a note or reflection below.</p>`;
       return;
@@ -4355,10 +4438,12 @@ function initMatrixUiWrapper(){
         ? `<div class="matrix-msg-title">${escHtml(m.rxTitle)}</div>`
         : '';
       const audioHtml = m.mediaUrl ? buildSwissAudioPlayerHtml(m.mediaUrl, m.mediaDurationMs, authChannel) : '';
+      const unreadClass = m.isUnread ? ' is-unread' : '';
+      const newBadge = m.isUnread ? `<span class="matrix-new-tag">New</span>` : '';
       return `
-        <div class="matrix-msg" data-role="${escHtml(role)}">
+        <div class="matrix-msg${unreadClass}" data-role="${escHtml(role)}">
           <div class="matrix-msg-meta">
-            <span class="matrix-msg-sender">${escHtml(m.senderName || 'Member')}${escHtml(roleTag)}</span>
+            <span class="matrix-msg-sender">${escHtml(m.senderName || 'Member')}${escHtml(roleTag)}${newBadge}</span>
             <span>${escHtml(fmtStamp(m.createdAt))}</span>
           </div>
           ${titleLine}
@@ -4380,9 +4465,9 @@ function initMatrixUiWrapper(){
   function applyNejangMatrixState(state){
     if(!state) return;
     const nejangWrapper = document.querySelector('#nejang-matrix-wrapper');
-    const isLive = state.thread?.bridgeMode === 'matrix_live';
-    if(nejangWrapper) nejangWrapper.hidden = !isLive;
-    if(!isLive) return;
+    const hasThread = Boolean(state.thread);
+    if(nejangWrapper) nejangWrapper.hidden = !hasThread;
+    if(!hasThread) return;
     const allPinned = state.pinnedPrescriptions || [];
     const audioPlate = allPinned.find(p => p.mediaUrl) || allPinned[allPinned.length - 1];
     renderPinnedRxPlates(nejangRxSection, nejangRxGrid, audioPlate ? [audioPlate] : [], 'sanctuary');
@@ -4412,6 +4497,10 @@ function initMatrixUiWrapper(){
   // B. 03 / BOOKING -> 02 CORRESPONDENCE LIVE MATRIX THREAD
   // --------------------------------------------------------------------------
   const inquiryWrapper = document.querySelector('#inquiry-matrix-wrapper');
+  const inquiryBadge = document.querySelector('#inquiry-matrix-badge');
+  const inquiryUnreadBadge = document.querySelector('#inquiry-unread-badge');
+  const inquirySyncStatus = document.querySelector('#inquiry-sync-status');
+  const inquiryMsgCount = document.querySelector('#inquiry-msg-count');
   const inquiryRxSection = document.querySelector('#inquiry-rx-section');
   const inquiryRxGrid = document.querySelector('#inquiry-rx-grid');
   const inquiryFeed = document.querySelector('#inquiry-matrix-feed');
@@ -4420,17 +4509,42 @@ function initMatrixUiWrapper(){
   const inquiryComposeStatus = document.querySelector('#inquiry-matrix-status');
   const inquiryIdInput = document.querySelector('#inquiry-matrix-id-input');
 
+  function isInquiryThreadVisible(){
+    const bookingView = document.querySelector('#booking-view');
+    const corrItem = document.querySelector('#correspondence-ledger-item');
+    return Boolean(
+      activeInquiryToken &&
+      inquiryWrapper &&
+      !inquiryWrapper.hidden &&
+      corrItem?.classList.contains('is-expanded') &&
+      bookingView &&
+      !bookingView.hidden
+    );
+  }
+
   function applyInquiryMatrixState(state, rawToken = activeInquiryToken){
     if(!state || !inquiryWrapper) return;
-    const isLive = state.thread?.bridgeMode === 'matrix_live';
-    inquiryWrapper.hidden = !isLive;
-    if(!isLive) return;
+    const hasThread = Boolean(state.thread);
+    inquiryWrapper.hidden = !hasThread;
+    if(!hasThread) return;
     if(rawToken) activeInquiryToken = rawToken;
-    if(inquiryIdStatus && state.thread?.clientMatrixId){
-      inquiryIdStatus.textContent = `Linked to ${state.thread.clientMatrixId} (${state.thread.matrixRoomId})`;
+    if(inquiryBadge) inquiryBadge.textContent = formatBridgeModeLabel(state.thread.bridgeMode);
+    updateUnreadBadge(inquiryUnreadBadge, state.unreadCount || 0);
+    if(inquirySyncStatus) inquirySyncStatus.textContent = 'Auto-sync active';
+    if(inquiryIdStatus && state.thread.clientMatrixId){
+      inquiryIdStatus.textContent = formatMatrixIdStatus(state.thread);
     }
     renderPinnedRxPlates(inquiryRxSection, inquiryRxGrid, state.pinnedPrescriptions || [], 'inquiry');
-    renderMatrixFeed(inquiryFeed, state.messages || [], 'inquiry');
+    renderMatrixFeed(inquiryFeed, state.messages || [], 'inquiry', inquiryMsgCount);
+    scheduleMarkThreadRead({
+      channel: 'inquiry',
+      rawToken: activeInquiryToken,
+      unreadCount: state.unreadCount || 0,
+      isVisibleFn: isInquiryThreadVisible,
+      badgeEl: inquiryUnreadBadge,
+      feedEl: inquiryFeed
+    });
+    ensureThreadPollingRunning();
   }
 
   window.__renderInquiryMatrixState = applyInquiryMatrixState;
@@ -4486,8 +4600,12 @@ function initMatrixUiWrapper(){
     } catch {}
   };
 
-  document.querySelector('#inquiry-refresh-thread-btn')?.addEventListener('click', event => {
-    if(activeInquiryToken) loadInquiryThreadByToken(activeInquiryToken);
+  document.querySelector('#inquiry-refresh-thread-btn')?.addEventListener('click', async event => {
+    if(activeInquiryToken){
+      if(inquirySyncStatus) inquirySyncStatus.textContent = 'Syncing...';
+      await loadInquiryThreadByToken(activeInquiryToken);
+      if(inquirySyncStatus) inquirySyncStatus.textContent = 'Auto-sync active';
+    }
     dropFromElement(event.currentTarget, 0.32);
   });
 
@@ -4574,7 +4692,7 @@ function initMatrixUiWrapper(){
       }
       if(data.matrix) applyInquiryMatrixState(data.matrix, activeInquiryToken);
       if(inquiryIdStatus){
-        inquiryIdStatus.textContent = `Connected ${data.matrixUserId} · Dedicated Matrix room ${data.dedicatedRoomId}`;
+        inquiryIdStatus.textContent = formatConnectIdResponse(data);
       }
       dropFromElement(event.currentTarget, 0.42);
     } catch {
@@ -4600,6 +4718,10 @@ function initMatrixUiWrapper(){
   const manageReschedSep = document.querySelector('#manage-resched-sep');
   const manageReschedBench = document.querySelector('#manage-reschedule-bench');
   const manageStatus = document.querySelector('#manage-status');
+  const manageBadge = document.querySelector('#manage-matrix-badge');
+  const manageUnreadBadge = document.querySelector('#manage-unread-badge');
+  const manageSyncStatus = document.querySelector('#manage-sync-status');
+  const manageMsgCount = document.querySelector('#manage-msg-count');
   const manageRxSection = document.querySelector('#manage-rx-section');
   const manageRxGrid = document.querySelector('#manage-rx-grid');
   const manageFeed = document.querySelector('#manage-matrix-feed');
@@ -4609,6 +4731,109 @@ function initMatrixUiWrapper(){
   const manageComposeInput = document.querySelector('#manage-matrix-input');
   const manageComposeStatus = document.querySelector('#manage-matrix-status');
   const manageIdInput = document.querySelector('#manage-matrix-id-input');
+
+  function isManageThreadVisible(){
+    const bookingView = document.querySelector('#booking-view');
+    const manageMatrixWrapper = document.querySelector('#manage-matrix-wrapper');
+    return Boolean(
+      activeManageToken &&
+      manageItem &&
+      !manageItem.hidden &&
+      manageItem.classList.contains('is-expanded') &&
+      manageMatrixWrapper &&
+      !manageMatrixWrapper.hidden &&
+      bookingView &&
+      !bookingView.hidden
+    );
+  }
+
+  function applyManageThreadState(matrixState){
+    if(!matrixState?.thread) return;
+    activeManageMatrixState = matrixState;
+    if(manageBadge) manageBadge.textContent = formatBridgeModeLabel(matrixState.thread.bridgeMode);
+    updateUnreadBadge(manageUnreadBadge, matrixState.unreadCount || 0);
+    if(manageSyncStatus) manageSyncStatus.textContent = 'Auto-sync active';
+    const ls = matrixState.thread.liveSanctuary;
+    if(ls){
+      if(manageAudioRoomLink && ls.audioMantraEmbedUrl) manageAudioRoomLink.href = ls.audioMantraEmbedUrl;
+      if(manageVideoRoomLink && ls.directRoomUrl) manageVideoRoomLink.href = ls.directRoomUrl;
+    }
+    renderPinnedRxPlates(manageRxSection, manageRxGrid, matrixState.pinnedPrescriptions || [], 'booking');
+    renderMatrixFeed(manageFeed, matrixState.messages || [], 'booking', manageMsgCount);
+    if(manageIdStatus && matrixState.thread.clientMatrixId){
+      manageIdStatus.textContent = formatMatrixIdStatus(matrixState.thread);
+    }
+    scheduleMarkThreadRead({
+      channel: 'booking',
+      rawToken: activeManageToken,
+      unreadCount: matrixState.unreadCount || 0,
+      isVisibleFn: isManageThreadVisible,
+      badgeEl: manageUnreadBadge,
+      feedEl: manageFeed
+    });
+    ensureThreadPollingRunning();
+  }
+
+  let manageThreadFetchPromise = null;
+  async function refreshManageThread(){
+    if(!activeManageToken) return null;
+    if(manageThreadFetchPromise) return manageThreadFetchPromise;
+    manageThreadFetchPromise = (async () => {
+      try {
+        const res = await fetch('/api/matrix/thread?channel=booking', {
+          headers: { Authorization: `Bearer ${activeManageToken}` }
+        });
+        if(res.ok){
+          const state = await res.json();
+          applyManageThreadState(state);
+          return state;
+        }
+      } catch {}
+      return null;
+    })().finally(() => {
+      manageThreadFetchPromise = null;
+    });
+    return manageThreadFetchPromise;
+  }
+
+  const THREAD_POLL_INTERVAL_MS = 25_000;
+  let threadPollIntervalId = null;
+
+  function stopThreadPolling(){
+    if(threadPollIntervalId !== null){
+      clearInterval(threadPollIntervalId);
+      threadPollIntervalId = null;
+    }
+    cancelMarkReadTimer('booking');
+    cancelMarkReadTimer('inquiry');
+  }
+
+  async function pollVisibleThreads(){
+    if(document.hidden) return;
+    const tasks = [];
+    if(isManageThreadVisible()) tasks.push(refreshManageThread());
+    if(isInquiryThreadVisible()) tasks.push(loadInquiryThreadByToken(activeInquiryToken));
+    if(tasks.length > 0){
+      await Promise.allSettled(tasks);
+    }
+  }
+
+  function ensureThreadPollingRunning(){
+    if(document.hidden || threadPollIntervalId !== null) return;
+    if(!activeManageToken && !activeInquiryToken) return;
+    threadPollIntervalId = setInterval(() => {
+      pollVisibleThreads();
+    }, THREAD_POLL_INTERVAL_MS);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if(document.hidden){
+      stopThreadPolling();
+    } else if(activeManageToken || activeInquiryToken){
+      ensureThreadPollingRunning();
+      pollVisibleThreads();
+    }
+  });
 
   manageIcsLink?.addEventListener('click', () => {
     downloadAuthenticatedIcs(activeManageToken, activeManagedBooking?.referenceCode || 'session', manageStatus);
@@ -4639,22 +4864,13 @@ function initMatrixUiWrapper(){
     const manageMatrixWrapper = document.querySelector('#manage-matrix-wrapper');
     const managePrintBtn = document.querySelector('#manage-print-rx-btn');
     const managePrintSep = document.querySelector('#manage-print-sep');
-    const isMatrixLive = matrixState?.thread?.bridgeMode === 'matrix_live';
-    if(manageMatrixWrapper) manageMatrixWrapper.hidden = !isMatrixLive;
-    if(managePrintBtn) managePrintBtn.hidden = !isMatrixLive;
-    if(managePrintSep) managePrintSep.hidden = !isMatrixLive;
+    const hasThread = Boolean(matrixState?.thread);
+    if(manageMatrixWrapper) manageMatrixWrapper.hidden = !hasThread;
+    if(managePrintBtn) managePrintBtn.hidden = !hasThread;
+    if(managePrintSep) managePrintSep.hidden = !hasThread;
 
-    if(isMatrixLive && matrixState){
-      const ls = matrixState.thread?.liveSanctuary;
-      if(ls){
-        if(manageAudioRoomLink && ls.audioMantraEmbedUrl) manageAudioRoomLink.href = ls.audioMantraEmbedUrl;
-        if(manageVideoRoomLink && ls.directRoomUrl) manageVideoRoomLink.href = ls.directRoomUrl;
-      }
-      renderPinnedRxPlates(manageRxSection, manageRxGrid, matrixState.pinnedPrescriptions || [], 'booking');
-      renderMatrixFeed(manageFeed, matrixState.messages || [], 'booking');
-      if(manageIdStatus && matrixState.thread?.clientMatrixId){
-        manageIdStatus.textContent = `Connected to ${matrixState.thread.clientMatrixId} · Room ${matrixState.thread.matrixRoomId}`;
-      }
+    if(hasThread){
+      applyManageThreadState(matrixState);
     }
   }
 
@@ -4698,17 +4914,9 @@ function initMatrixUiWrapper(){
 
   document.querySelector('#manage-refresh-thread-btn')?.addEventListener('click', async event => {
     if(!activeManageToken) return;
-    try {
-      const res = await fetch('/api/matrix/thread?channel=booking', {
-        headers: { Authorization: `Bearer ${activeManageToken}` }
-      });
-      if(res.ok){
-        const state = await res.json();
-        activeManageMatrixState = state;
-        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || [], 'booking');
-        renderMatrixFeed(manageFeed, state.messages || [], 'booking');
-      }
-    } catch {}
+    if(manageSyncStatus) manageSyncStatus.textContent = 'Syncing...';
+    await refreshManageThread();
+    if(manageSyncStatus) manageSyncStatus.textContent = 'Auto-sync active';
     dropFromElement(event.currentTarget, 0.32);
   });
 
@@ -4747,9 +4955,7 @@ function initMatrixUiWrapper(){
       });
       if(res.ok){
         const state = await res.json();
-        activeManageMatrixState = state;
-        renderPinnedRxPlates(manageRxSection, manageRxGrid, state.pinnedPrescriptions || [], 'booking');
-        renderMatrixFeed(manageFeed, state.messages || [], 'booking');
+        applyManageThreadState(state);
         if(manageComposeStatus){
           manageComposeStatus.classList.remove('is-error');
           manageComposeStatus.textContent = 'Message sent.';
@@ -4796,12 +5002,10 @@ function initMatrixUiWrapper(){
         return;
       }
       if(data.matrix){
-        activeManageMatrixState = data.matrix;
-        renderPinnedRxPlates(manageRxSection, manageRxGrid, data.matrix.pinnedPrescriptions || [], 'booking');
-        renderMatrixFeed(manageFeed, data.matrix.messages || [], 'booking');
+        applyManageThreadState(data.matrix);
       }
       if(manageIdStatus){
-        manageIdStatus.textContent = `Invited ${data.matrixUserId} to dedicated Matrix room ${data.dedicatedRoomId}`;
+        manageIdStatus.textContent = formatConnectIdResponse(data);
       }
       dropFromElement(event.currentTarget, 0.42);
     } catch {

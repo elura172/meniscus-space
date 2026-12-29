@@ -13,8 +13,10 @@ import {
   buildMatrixEventStatements,
   ensureSanctuaryThread,
   createInquiryMatrixThread,
+  postMessageToMatrixThread,
   connectClientMatrixId,
   syncControlRoomCommands,
+  syncThreadFromHomeserver,
   loadSerializedThreadState
 } from '../src/matrix.js';
 import { createBookingPaymentIntent } from '../src/stripe.js';
@@ -1651,4 +1653,300 @@ test('index.html exposes explicit Matrix labels, visible required/min-length ins
   const timerStatusTag = html.match(/<span[^>]+id="nejang-timer-status"[^>]*>/);
   assert.ok(timerStatusTag, 'Expected #nejang-timer-status element');
   assert.equal(/aria-live/.test(timerStatusTag[0]), false);
+});
+
+test('POST /api/matrix/connect-id reports linked_on_portal and inviteSucceeded=false when Matrix createRoom or invite fails', async () => {
+  const env = makeTestEnv({
+    MATRIX_ACCESS_TOKEN: 'mat_secret',
+    MATRIX_CONTROL_ROOM_ID: '!control:matrix.org',
+    MATRIX_SANCTUARY_ROOM_ID: '!sanctuary:matrix.org',
+    MATRIX_PRACTITIONER_USER_ID: '@practitioner:matrix.org',
+    SANCTUARY_PASSCODE: 'quiet-water-42'
+  });
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const urlStr = String(url);
+    if (urlStr.includes('/createRoom') || urlStr.includes('/invite')) {
+      return new Response(JSON.stringify({ errcode: 'M_UNKNOWN', error: 'Homeserver unavailable' }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({ chunk: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+
+  try {
+    // 1. 1:1 inquiry thread where createRoom fails
+    const { thread: inquiryThread, rawToken: inquiryToken } = await createInquiryMatrixThread({
+      db: env.DB,
+      env,
+      inquiryId: 'inq_fallback_1',
+      senderName: 'Maya',
+      senderEmail: 'maya@example.com',
+      message: 'Question about preparation.'
+    });
+
+    const connectRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.60' },
+        body: JSON.stringify({
+          channel: 'inquiry',
+          token: inquiryToken,
+          matrixUserId: '@maya:matrix.org'
+        })
+      }),
+      env
+    );
+    assert.equal(connectRes.status, 200);
+    const payload = await connectRes.json();
+    assert.equal(payload.ok, true);
+    assert.equal(payload.matrixUserId, '@maya:matrix.org');
+    assert.equal(payload.inviteMode, 'linked_on_portal');
+    assert.equal(payload.inviteSucceeded, false);
+    assert.equal(payload.dedicatedRoomId, '');
+
+    const sysMsg = (payload.matrix?.messages || []).find(m => m.senderRole === 'system');
+    assert.ok(sysMsg, 'Expected system fallback message in thread');
+    assert.match(sysMsg.body, /could not be completed/i);
+    assert.doesNotMatch(sysMsg.body, /open the room in Element/i);
+
+    const updatedRow = await env.DB
+      .prepare(`SELECT client_matrix_id, dedicated_matrix_room_id FROM matrix_threads WHERE id = ?1`)
+      .bind(inquiryThread.id)
+      .first();
+    assert.equal(updatedRow.client_matrix_id, '@maya:matrix.org');
+    assert.equal(updatedRow.dedicated_matrix_room_id, '');
+
+    // 2. Sanctuary invite failure still enforces SANCTUARY_PASSCODE and returns inviteSucceeded=false
+    const sanctuaryFailRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/connect-id', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.61' },
+        body: JSON.stringify({
+          channel: 'sanctuary',
+          matrixUserId: '@circle:matrix.org',
+          passcode: 'quiet-water-42'
+        })
+      }),
+      env
+    );
+    assert.equal(sanctuaryFailRes.status, 200);
+    const sanctuaryPayload = await sanctuaryFailRes.json();
+    assert.equal(sanctuaryPayload.inviteMode, 'linked_on_portal');
+    assert.equal(sanctuaryPayload.inviteSucceeded, false);
+    assert.equal(sanctuaryPayload.dedicatedRoomId, '');
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
+});
+
+test('Unread count transitions: practitioner replies increment unreadCount and POST /api/matrix/thread/read resets to zero', async () => {
+  const env = makeTestEnv();
+  try {
+    const { thread, rawToken } = await createInquiryMatrixThread({
+      db: env.DB,
+      env,
+      inquiryId: 'inq_unread_1',
+      senderName: 'Nadia',
+      senderEmail: 'nadia@example.com',
+      message: 'Initial question.'
+    });
+
+    // Initially 0 unread (only client message exists)
+    const initialRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/thread?channel=inquiry', {
+        headers: { Authorization: `Bearer ${rawToken}` }
+      }),
+      env
+    );
+    assert.equal(initialRes.status, 200);
+    const initialState = await initialRes.json();
+    assert.equal(initialState.unreadCount, 0);
+    assert.equal(initialState.thread.bridgeMode, 'edge_sandbox');
+
+    // Practitioner posts two replies
+    await postMessageToMatrixThread({
+      db: env.DB,
+      env,
+      thread,
+      senderRole: 'practitioner',
+      senderName: 'Practitioner',
+      body: 'First preparation note.'
+    });
+    await postMessageToMatrixThread({
+      db: env.DB,
+      env,
+      thread,
+      senderRole: 'practitioner',
+      senderName: 'Practitioner',
+      body: 'Second note: bring warm tea.'
+    });
+
+    const unreadRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/thread?channel=inquiry', {
+        headers: { Authorization: `Bearer ${rawToken}` }
+      }),
+      env
+    );
+    assert.equal(unreadRes.status, 200);
+    const unreadState = await unreadRes.json();
+    assert.equal(unreadState.unreadCount, 2);
+    assert.equal(unreadState.messages.filter(m => m.isUnread).length, 2);
+
+    // Unauthenticated read request is rejected
+    const unauthReadRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/thread/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.62' },
+        body: JSON.stringify({ channel: 'inquiry' })
+      }),
+      env
+    );
+    assert.equal(unauthReadRes.status, 401);
+
+    // Authenticated read request resets unreadCount to 0
+    const readRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/thread/read', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${rawToken}`,
+          'CF-Connecting-IP': '198.51.100.63'
+        },
+        body: JSON.stringify({ channel: 'inquiry' })
+      }),
+      env
+    );
+    assert.equal(readRes.status, 200);
+    const readPayload = await readRes.json();
+    assert.equal(readPayload.ok, true);
+    assert.equal(readPayload.unreadCount, 0);
+    assert.ok(readPayload.clientLastReadAt);
+
+    // Subsequent GET reports 0 unread
+    const afterReadRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/thread?channel=inquiry', {
+        headers: { Authorization: `Bearer ${rawToken}` }
+      }),
+      env
+    );
+    assert.equal(afterReadRes.status, 200);
+    const afterReadState = await afterReadRes.json();
+    assert.equal(afterReadState.unreadCount, 0);
+    assert.equal(afterReadState.messages.filter(m => m.isUnread).length, 0);
+  } finally {
+    env.DB.close();
+  }
+});
+
+test('Thread reply email alerts: client reply notifies practitioner, and synced practitioner reply notifies client once without duplicates', async () => {
+  const sentEmails = [];
+  const env = makeTestEnv({
+    EMAIL_PROVIDER: 'cloudflare',
+    EMAIL_FROM: 'bookings@meniscus.space',
+    PRACTITIONER_EMAIL: 'practitioner@meniscus.space',
+    EMAIL: {
+      async send(msg) {
+        sentEmails.push(msg);
+        return { messageId: `msg_${sentEmails.length}` };
+      }
+    },
+    MATRIX_HOMESERVER: 'https://matrix.example.test',
+    MATRIX_ACCESS_TOKEN: 'mat_live_token',
+    MATRIX_CONTROL_ROOM_ID: '!control:example.test',
+    MATRIX_PRACTITIONER_USER_ID: '@practitioner:example.test'
+  });
+
+  const practitionerEvents = [
+    {
+      type: 'm.room.message',
+      event_id: '$ev_prac_reply_1',
+      sender: '@practitioner:example.test',
+      origin_server_ts: Date.now() + 1000,
+      content: { msgtype: 'm.text', body: 'Please keep warm water nearby for our session.' }
+    }
+  ];
+
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async url => {
+    const urlStr = String(url);
+    if (urlStr.includes('/send/m.room.message/')) {
+      return new Response(JSON.stringify({ event_id: `$ev_sent_${Date.now()}` }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    if (urlStr.includes('/relations/')) {
+      return new Response(JSON.stringify({ chunk: practitionerEvents }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      });
+    }
+    return new Response(JSON.stringify({ chunk: [] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    });
+  };
+
+  try {
+    const { thread, rawToken } = await createInquiryMatrixThread({
+      db: env.DB,
+      env,
+      inquiryId: 'inq_email_1',
+      senderName: 'Clara',
+      senderEmail: 'clara@example.com',
+      message: 'Initial inquiry.'
+    });
+
+    // 1. Client reply triggers practitioner email alert
+    const msgRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/matrix/thread/message', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.64' },
+        body: JSON.stringify({
+          token: rawToken,
+          senderName: 'Clara',
+          message: 'Can we focus on lateral ribcage breathing?'
+        })
+      }),
+      env
+    );
+    assert.equal(msgRes.status, 201);
+    const pracAlerts = sentEmails.filter(e => e.to === 'practitioner@meniscus.space');
+    assert.equal(pracAlerts.length, 1);
+    assert.ok(pracAlerts[0].text.includes('Can we focus on lateral ribcage breathing?'));
+
+    // 2. First sync with practitioner reply sends exactly 1 client email without leaking rawToken
+    const freshThread = await env.DB.prepare(`SELECT * FROM matrix_threads WHERE id = ?1`).bind(thread.id).first();
+    await syncThreadFromHomeserver(env.DB, env, freshThread, true);
+
+    const clientAlertsAfterFirstSync = sentEmails.filter(e => e.to === 'clara@example.com');
+    assert.equal(clientAlertsAfterFirstSync.length, 1);
+    assert.ok(clientAlertsAfterFirstSync[0].text.includes('warm water nearby'));
+    assert.equal(clientAlertsAfterFirstSync[0].text.includes(rawToken), false, 'Email must never embed raw bearer token');
+
+    // 3. Repeated sync with same event + another rapid practitioner reply within cooldown sends 0 duplicate emails
+    practitionerEvents.push({
+      type: 'm.room.message',
+      event_id: '$ev_prac_reply_2',
+      sender: '@practitioner:example.test',
+      origin_server_ts: Date.now() + 2000,
+      content: { msgtype: 'm.text', body: 'Also bring a folded blanket.' }
+    });
+    const reloadedThread = await env.DB.prepare(`SELECT * FROM matrix_threads WHERE id = ?1`).bind(thread.id).first();
+    assert.ok(reloadedThread.client_last_notified_at, 'Expected client_last_notified_at to be persisted');
+    await syncThreadFromHomeserver(env.DB, env, reloadedThread, true);
+
+    const clientAlertsAfterSecondSync = sentEmails.filter(e => e.to === 'clara@example.com');
+    assert.equal(clientAlertsAfterSecondSync.length, 1, 'Expected deduplicated client reply email on repeated syncs');
+  } finally {
+    globalThis.fetch = origFetch;
+    env.DB.close();
+  }
 });
