@@ -208,3 +208,23 @@ test('7977cb45: parseWorkHash, project preview assets, capability filters, copy-
   assert.match(appJs, /navigator\.clipboard/);
 });
 
+test('adaptive surface tiering: no nested/full-stage backdrop-filter, 0.35 DPR floor, data-perf-tier, and datum layout isolation', () => {
+  const css = readFileSync(path.join(pkgRoot, 'style.css'), 'utf8');
+  const appJs = readFileSync(path.join(pkgRoot, 'app.js'), 'utf8');
+
+  assert.match(css, /--glass-stage-fill:/);
+  assert.doesNotMatch(css, /\.surface-epigraph::before\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.doesNotMatch(css, /\.stage-view::before\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.doesNotMatch(css, /\.work-filter-chip\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.doesNotMatch(css, /\.bench-pill\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.doesNotMatch(css, /\.signal-pill\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.match(css, /html\[data-perf-tier="reduced"\]\s+\.bench-dock-toggle/);
+  assert.match(css, /\.datum-label\s*\{[^}]*contain:\s*layout style/s);
+
+  assert.match(appJs, /resScale > 0\.35/);
+  assert.match(appJs, /Math\.max\(0\.35,/);
+  assert.match(appJs, /dataset\.perfTier\s*=\s*'reduced'/);
+  assert.match(appJs, /PERF_TIER_HYSTERESIS_MS/);
+  assert.match(appJs, /now - lastPointerMoveAt >= 180/);
+});
+

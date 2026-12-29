@@ -34,6 +34,7 @@
   --reading-scrim: oklch(0.984 0.008 236 / 0.58);
   --glass-fill: oklch(0.986 0.008 232 / 0.58);
   --glass-fill-solid: oklch(0.980 0.009 232 / 0.94);
+  --glass-stage-fill: linear-gradient(155deg, oklch(0.994 0.006 230 / 0.89) 0%, oklch(0.980 0.009 232 / 0.84) 55%, oklch(0.972 0.013 236 / 0.87) 100%);
   --glass-rim-top: oklch(0.998 0.004 232 / 0.90);
   --glass-rim-side: oklch(0.24 0.028 236 / 0.14);
   --glass-shadow: 0 18px 42px -28px oklch(0.22 0.030 236 / 0.22);
@@ -586,6 +587,13 @@ body.is-breathing .colophon {
     -webkit-backdrop-filter: blur(12px) saturate(118%);
   }
 }
+html[data-perf-tier="reduced"] .breath-readout,
+html[data-perf-tier="reduced"] .breath-cycle,
+html[data-perf-tier="reduced"] .breath-studio-panel {
+  background: var(--glass-fill-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 .breath-cadence-bar,
 .breath-tone-bar {
   display: flex;
@@ -643,19 +651,11 @@ body.is-breathing .colophon {
   z-index: -1;
   pointer-events: none;
   border-radius: 18px;
-  background: var(--glass-fill-solid);
+  background: var(--glass-stage-fill);
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
   border-left-color: var(--glass-rim-top);
   box-shadow: var(--glass-shadow);
-}
-@supports (backdrop-filter: blur(1px)) {
-  .surface-epigraph::before,
-  .stage-view::before {
-    background: var(--glass-fill);
-    backdrop-filter: blur(12px) saturate(116%);
-    -webkit-backdrop-filter: blur(12px) saturate(116%);
-  }
 }
 body.is-tension-hold .surface-epigraph {
   opacity: 0.42;
@@ -3469,6 +3469,7 @@ number-flow {
     --el-earth: oklch(0.30 0.11 82);
     --reading-scrim: oklch(0.99 0.004 236 / 0.80);
     --glass-fill: var(--glass-fill-solid);
+    --glass-stage-fill: var(--glass-fill-solid);
     --step-disabled-ink: var(--muted);
   }
   .surface-epigraph::before,

@@ -823,6 +823,10 @@ let resizeRaf = 0;
 let resScale = 1.0;
 let slowFrames = 0;
 let fastFrames = 0;
+let perfTier = 'full';
+let perfTierCooldownUntil = 0;
+const PERF_TIER_HYSTERESIS_MS = 4000;
+document.documentElement.dataset.perfTier = perfTier;
 
 const TRAIL_NODES = 6;
 const trail = new Float32Array(TRAIL_NODES * 2).fill(1000);
@@ -1288,23 +1292,37 @@ function loop(now){
   if(lastDraw) time = (time + dt) % 10240.0;
   lastDraw = now;
 
-  // Frame-time-guarded adaptive DPR resolution step-down when active frames exceed 18ms
+  // Frame-time-guarded adaptive DPR resolution step-down (down to 0.35) & perf-tier fallback when active frames exceed 18ms
   if(activeFluid && elapsed > 0){
     if(elapsed > 18){
       slowFrames++;
       fastFrames = 0;
-      if(slowFrames >= 8 && resScale > 0.58){
-        resScale = Math.max(0.58, resScale - 0.14);
-        slowFrames = 0;
-        resize(false);
+      if(slowFrames >= 6){
+        if(resScale > 0.35){
+          resScale = Math.max(0.35, Number((resScale - 0.17).toFixed(2)));
+          slowFrames = 0;
+          resize(false);
+        } else if(perfTier !== 'reduced' && now >= perfTierCooldownUntil){
+          perfTier = 'reduced';
+          document.documentElement.dataset.perfTier = 'reduced';
+          perfTierCooldownUntil = now + PERF_TIER_HYSTERESIS_MS;
+          slowFrames = 0;
+        }
       }
-    } else if(elapsed < 13 && resScale < 1.0){
+    } else if(elapsed < 13 && (resScale < 1.0 || perfTier === 'reduced')){
       fastFrames++;
       slowFrames = 0;
       if(fastFrames >= 45){
-        resScale = Math.min(1.0, resScale + 0.1);
-        fastFrames = 0;
-        resize(false);
+        if(perfTier === 'reduced' && resScale >= 0.7 && now >= perfTierCooldownUntil){
+          perfTier = 'full';
+          document.documentElement.dataset.perfTier = 'full';
+          perfTierCooldownUntil = now + PERF_TIER_HYSTERESIS_MS;
+          fastFrames = 0;
+        } else if(resScale < 1.0){
+          resScale = Math.min(1.0, Number((resScale + 0.1).toFixed(2)));
+          fastFrames = 0;
+          resize(false);
+        }
       }
     } else {
       slowFrames = Math.max(0, slowFrames - 1);
@@ -1439,10 +1457,12 @@ function resize(paint = true){
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
   if(syncViewport && !lost) syncViewport();
-  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
-  if(paint && draw && !lost) draw();
-  syncRailLock();
-  updateRailIndicators();
+  if(paint){
+    document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
+    if(draw && !lost) draw();
+    syncRailLock();
+    updateRailIndicators();
+  }
 }
 
 function scheduleResize(){

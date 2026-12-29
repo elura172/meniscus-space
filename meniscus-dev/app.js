@@ -29,11 +29,16 @@ let resizeRaf = 0;
 let resScale = 1.0;
 let slowFrames = 0;
 let fastFrames = 0;
+let perfTier = 'full';
+let perfTierCooldownUntil = 0;
+const PERF_TIER_HYSTERESIS_MS = 4000;
+document.documentElement.dataset.perfTier = perfTier;
 let benchManualOverride = false;
 const datumLabelEl = document.querySelector('#horizon-datum .datum-label');
 let pendingWavelengthNm = null;
 let lastFlushedWavelengthNm = null;
 let lastWavelengthFlushAt = 0;
+let lastPointerMoveAt = 0;
 let activePlateWavelengthEl = null;
 
 const TRAIL_NODES = 6;
@@ -138,23 +143,37 @@ function loop(now) {
   if (lastDraw) time = (time + dt) % 10240.0;
   lastDraw = now;
 
-  // Rolling frame-time monitor for DPR adaptive resolution step-down (>18ms active)
+  // Rolling frame-time monitor for DPR adaptive resolution step-down (down to 0.35) & perf-tier fallback (>18ms active)
   if (activeFluid && elapsed > 0) {
     if (elapsed > 18) {
       slowFrames++;
       fastFrames = 0;
-      if (slowFrames >= 8 && resScale > 0.58) {
-        resScale = Math.max(0.58, resScale - 0.14);
-        slowFrames = 0;
-        resize(false);
+      if (slowFrames >= 6) {
+        if (resScale > 0.35) {
+          resScale = Math.max(0.35, Number((resScale - 0.17).toFixed(2)));
+          slowFrames = 0;
+          resize(false);
+        } else if (perfTier !== 'reduced' && now >= perfTierCooldownUntil) {
+          perfTier = 'reduced';
+          document.documentElement.dataset.perfTier = 'reduced';
+          perfTierCooldownUntil = now + PERF_TIER_HYSTERESIS_MS;
+          slowFrames = 0;
+        }
       }
-    } else if (elapsed < 13 && resScale < 1.0) {
+    } else if (elapsed < 13 && (resScale < 1.0 || perfTier === 'reduced')) {
       fastFrames++;
       slowFrames = 0;
       if (fastFrames >= 45) {
-        resScale = Math.min(1.0, resScale + 0.1);
-        fastFrames = 0;
-        resize(false);
+        if (perfTier === 'reduced' && resScale >= 0.7 && now >= perfTierCooldownUntil) {
+          perfTier = 'full';
+          document.documentElement.dataset.perfTier = 'full';
+          perfTierCooldownUntil = now + PERF_TIER_HYSTERESIS_MS;
+          fastFrames = 0;
+        } else if (resScale < 1.0) {
+          resScale = Math.min(1.0, Number((resScale + 0.1).toFixed(2)));
+          fastFrames = 0;
+          resize(false);
+        }
       }
     } else {
       slowFrames = Math.max(0, slowFrames - 1);
@@ -212,8 +231,8 @@ function loop(now) {
     currentDispersion = targetDispersion;
   }
 
-  // Flush throttled spectral wavelength readout inside rAF (<= 10Hz, value-deduped)
-  if (pendingWavelengthNm !== null && now - lastWavelengthFlushAt >= 100) {
+  // Flush throttled spectral wavelength readout inside rAF once pointer sweep pauses (avoids layout thrash during sweeps)
+  if (pendingWavelengthNm !== null && now - lastWavelengthFlushAt >= 100 && now - lastPointerMoveAt >= 180) {
     if (pendingWavelengthNm !== lastFlushedWavelengthNm) {
       lastFlushedWavelengthNm = pendingWavelengthNm;
       if (datumLabelEl) datumLabelEl.textContent = `dev.meniscus.space · λ ${pendingWavelengthNm}nm`;
@@ -244,15 +263,17 @@ function resize(paint = true) {
   const scale = Math.max(0.35, baseScale * resScale);
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
-  const telemetryEl = document.querySelector('#shader-telemetry');
-  if (telemetryEl) {
-    const kpx = Math.round((canvas.width * canvas.height) / 1000);
-    telemetryEl.textContent = `${canvas.width}×${canvas.height} · ~${kpx}k px · 15–60fps`;
+  if (paint) {
+    const telemetryEl = document.querySelector('#shader-telemetry');
+    if (telemetryEl) {
+      const kpx = Math.round((canvas.width * canvas.height) / 1000);
+      telemetryEl.textContent = `${canvas.width}×${canvas.height} · ~${kpx}k px · 15–60fps`;
+    }
+    document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
   }
-  document.querySelectorAll('.work-ledger').forEach(l => ledgerBounds.delete(l));
   if (syncViewport && !lost) syncViewport();
   if (paint && draw && !lost) draw();
-  updateRailIndicators();
+  if (paint) updateRailIndicators();
 }
 
 function scheduleResize() {
@@ -394,6 +415,7 @@ function feedTracer(clientX, clientY, boost = 0) {
   targetMouse[0] = nx;
   targetMouse[1] = ny;
   pointerActive = true;
+  lastPointerMoveAt = performance.now();
   trailEnergy = Math.min(1, Math.max(trailEnergy, INV_PHI2 + Math.min(speed * 14, INV_PHI) + boost));
   queueSpectralWavelength(nx, ny);
 }
@@ -475,8 +497,8 @@ document.querySelectorAll('.work-ledger').forEach(ledger => {
       plateEl.style.setProperty('--seam-u', u.toFixed(3));
       const nm = Math.round(442 + clamped * 214);
       const wlEl = plateEl.querySelector('.plate-wavelength');
-      if (wlEl && !reduced.matches) wlEl.textContent = `λ ${nm}nm`;
       if (!reduced.matches) {
+        lastPointerMoveAt = performance.now();
         pendingWavelengthNm = nm;
         activePlateWavelengthEl = wlEl;
       }
