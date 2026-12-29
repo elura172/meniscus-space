@@ -1049,28 +1049,109 @@ body.is-instant .surface-epigraph {
   max-width: min(920px, 94vw);
   width: 100%;
   margin: auto;
+  opacity: 0;
+  transition:
+    opacity 180ms var(--ease-settle),
+    overlay 180ms var(--ease-settle) allow-discrete,
+    display 180ms var(--ease-settle) allow-discrete;
+}
+.work-lightbox[open] {
+  opacity: 1;
 }
 .work-lightbox::backdrop {
-  background: oklch(0.06 0.014 248 / 0.82);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  background: oklch(0.06 0.016 248 / 0.52);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  opacity: 0;
+  transition:
+    opacity 180ms var(--ease-settle),
+    overlay 180ms var(--ease-settle) allow-discrete,
+    display 180ms var(--ease-settle) allow-discrete;
+}
+.work-lightbox[open]::backdrop {
+  opacity: 1;
 }
 .work-lightbox-shell {
   padding: var(--space-md);
   border-radius: 14px;
   border: 1px solid var(--glass-rim-side);
   border-top-color: var(--glass-rim-top);
+  border-left-color: var(--glass-rim-top);
   background: var(--glass-fill-solid);
   box-shadow: var(--glass-shadow);
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
+  opacity: 0;
+  transform: translateY(5px);
+  transition:
+    opacity 200ms var(--ease-water),
+    transform 200ms var(--ease-water);
+}
+.work-lightbox[open] .work-lightbox-shell {
+  opacity: 1;
+  transform: translateY(0);
+}
+@starting-style {
+  .work-lightbox[open] {
+    opacity: 0;
+  }
+  .work-lightbox[open]::backdrop {
+    opacity: 0;
+  }
+  .work-lightbox[open] .work-lightbox-shell {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@supports (backdrop-filter: blur(1px)) {
+  .work-lightbox-shell {
+    background: var(--glass-fill);
+    -webkit-backdrop-filter: blur(14px) saturate(116%);
+    backdrop-filter: blur(14px) saturate(116%);
+  }
 }
 .work-lightbox-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-md);
+}
+.work-lightbox-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  flex-shrink: 0;
+}
+.work-lightbox-head .note-action {
+  padding: 5px 10px;
+  margin: 0;
+  border-radius: 8px;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .work-lightbox-head .note-action:hover {
+    background: oklch(0.96 0.008 242 / 0.06);
+  }
+}
+.work-lightbox-nav-sep {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  margin: 0 var(--space-3xs);
+  background: var(--hairline);
+}
+@media (max-width: 520px) {
+  .work-lightbox-head {
+    flex-wrap: wrap;
+    gap: var(--space-xs);
+  }
+  .work-lightbox-head > div {
+    flex: 1 1 100%;
+  }
+  .work-lightbox-nav {
+    margin-left: auto;
+  }
 }
 .work-lightbox-badge {
   display: block;
@@ -1895,10 +1976,18 @@ body.is-tension-hold .water-hold-cue::before {
   .work-filter-chip,
   .spec-tag-btn,
   .bench-slider,
-  .stage-footer .text-link {
+  .stage-footer .text-link,
+  .work-lightbox-foot .text-link {
     min-height: 44px;
     display: inline-flex;
     align-items: center;
+  }
+  .work-lightbox-head .note-action,
+  .work-lightbox-foot .note-action,
+  .work-lightbox-foot .text-link {
+    min-width: 44px;
+    min-height: 44px;
+    justify-content: center;
   }
   .specimen-plate {
     min-height: 44px;
@@ -2080,8 +2169,16 @@ body.is-tension-hold .water-hold-cue::before {
   .drawer-stack,
   .brief-form,
   .stage-view,
-  .surface-epigraph {
+  .surface-epigraph,
+  .work-preview-card,
+  .work-filter-chip,
+  .work-lightbox-shell {
     transform: none !important;
+  }
+  .work-lightbox,
+  .work-lightbox::backdrop,
+  .work-lightbox-shell {
+    transition: none !important;
   }
   a,
   button,
@@ -2114,13 +2211,20 @@ body.is-tension-hold .water-hold-cue::before {
   .bench-dock-toggle,
   .bench-pill,
   .signal-pill,
+  .work-filter-chip,
+  .work-lightbox-shell,
   input[type="text"],
   input[type="email"],
   input[type="url"],
   textarea {
     background: var(--glass-fill-solid) !important;
-    backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .work-lightbox::backdrop {
+    background: oklch(0.06 0.014 248 / 0.88) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 }
 
