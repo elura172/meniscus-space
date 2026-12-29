@@ -453,3 +453,218 @@ test('3a00b9eb: signed HMAC email approval/decline links, safe GET inspection, d
     env.DB.close();
   }
 });
+
+test('practitioner console queue controls: waitlist status API, confirmed cancel, inquiries tab, and action retry recovery', async () => {
+  // 1. Markup & client JS contracts
+  assert.match(html, /id="prac-status-tabs"[\s\S]*data-prac-tab="inquiries"/);
+  assert.match(html, /id="prac-inquiries-list"/);
+
+  assert.match(appJs, /function getWaitlistSessionTitle\(/);
+  assert.match(appJs, /entry\?\.session_title/);
+  assert.match(appJs, /\/api\/practitioner\/waitlist\/status/);
+  assert.match(appJs, /data-prac-waitlist-status=/);
+  assert.match(appJs, /data-prac-toggle-cancel=/);
+  assert.match(appJs, /data-prac-confirm-cancel=/);
+  assert.match(appJs, /Stripe Dashboard/);
+  assert.match(appJs, /cachedInquiries = data\.inquiries \|\| \[\]/);
+  assert.match(appJs, /escapeHtmlText\(inq\.sender_name/);
+  assert.match(appJs, /escapeHtmlText\(inq\.sender_email\)/);
+  assert.match(appJs, /escapeHtmlText\(inq\.message/);
+
+  // Verify #prac-action-confirm-btn re-enables on both non-OK HTTP response and network catch
+  const actionHandlerMatch = /actionConfirmBtn\?\.addEventListener\('click', async \(\) => \{([\s\S]*?)\n  \}\);/.exec(appJs);
+  assert.ok(actionHandlerMatch, 'Expected actionConfirmBtn click handler in app.js');
+  const actionHandlerBody = actionHandlerMatch[1];
+  const nonOkBranch = /if\(!res\.ok\)\{([\s\S]*?)return;/.exec(actionHandlerBody);
+  const catchBranch = /catch\s*\{([\s\S]*?)$/.exec(actionHandlerBody);
+  assert.ok(nonOkBranch && nonOkBranch[1].includes('actionConfirmBtn.disabled = false;'), 'Expected actionConfirmBtn re-enabled in !res.ok branch');
+  assert.ok(catchBranch && catchBranch[1].includes('actionConfirmBtn.disabled = false;'), 'Expected actionConfirmBtn re-enabled in catch branch');
+
+  const { env, sentEmails } = makeEnv();
+  try {
+    // 2. Seed a waitlist entry via POST /api/waitlist and an unknown-slug entry directly
+    const wlCreate = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.70' },
+        body: JSON.stringify({
+          sessionId: 'ongoing',
+          mode: 'online',
+          clientName: 'Sora Chen',
+          clientEmail: 'sora.waitlist@example.com',
+          preferredDays: ['Tue', 'Thu'],
+          preferredTime: 'afternoon',
+          notes: 'Looking for an afternoon opening.'
+        })
+      }),
+      env
+    );
+    assert.equal(wlCreate.status, 201);
+    const wlCreated = await wlCreate.json();
+
+    await env.DB.prepare(
+      `INSERT INTO waitlist_entries (id, session_id, mode, client_name, client_email, status, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, 'open', ?6)`
+    ).bind('wl_unknown_slug', 'custom-legacy-slug', 'in_person', 'Legacy Guest', 'legacy@example.com', new Date().toISOString()).run();
+
+    // 3. POST /api/practitioner/waitlist/status auth, validation, 404, and lifecycle transitions
+    const unauthRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/waitlist/status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.71' },
+        body: JSON.stringify({ id: wlCreated.id, status: 'contacted' })
+      }),
+      env
+    );
+    assert.equal(unauthRes.status, 401);
+
+    const badStatusRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/waitlist/status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`,
+          'CF-Connecting-IP': '198.51.100.71'
+        },
+        body: JSON.stringify({ id: wlCreated.id, status: 'archived' })
+      }),
+      env
+    );
+    assert.equal(badStatusRes.status, 400);
+
+    const missingIdRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/waitlist/status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`,
+          'CF-Connecting-IP': '198.51.100.71'
+        },
+        body: JSON.stringify({ status: 'contacted' })
+      }),
+      env
+    );
+    assert.equal(missingIdRes.status, 400);
+
+    const unknownIdRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/waitlist/status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`,
+          'CF-Connecting-IP': '198.51.100.71'
+        },
+        body: JSON.stringify({ id: 'wl_does_not_exist', status: 'contacted' })
+      }),
+      env
+    );
+    assert.equal(unknownIdRes.status, 404);
+
+    for (const nextStatus of ['contacted', 'booked', 'closed', 'open']) {
+      const updateRes = await handleApiRequest(
+        new Request('https://air.meniscus.space/api/practitioner/waitlist/status', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${env.PRACTITIONER_SECRET}`,
+            'CF-Connecting-IP': '198.51.100.71'
+          },
+          body: JSON.stringify({ id: wlCreated.id, status: nextStatus })
+        }),
+        env
+      );
+      assert.equal(updateRes.status, 200);
+      const updated = await updateRes.json();
+      assert.equal(updated.ok, true);
+      assert.equal(updated.entry.id, wlCreated.id);
+      assert.equal(updated.entry.status, nextStatus);
+      assert.equal(updated.entry.session_title, 'Breath & Movement');
+
+      const dbRow = await env.DB.prepare(`SELECT status FROM waitlist_entries WHERE id = ?1`).bind(wlCreated.id).first();
+      assert.equal(dbRow.status, nextStatus);
+    }
+
+    // 4. Confirmed booking cancellation flow
+    const { hold } = await createPendingApprovalBooking(env, {
+      sessionId: 'immersion',
+      mode: 'in_person',
+      clientEmail: 'nadia@example.com',
+      ip: '198.51.100.72'
+    });
+    const approveRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/bookings/approve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`,
+          'CF-Connecting-IP': '198.51.100.73'
+        },
+        body: JSON.stringify({ bookingId: hold.bookingId })
+      }),
+      env
+    );
+    assert.equal(approveRes.status, 200);
+    const approvedData = await approveRes.json();
+    assert.equal(approvedData.booking.status, 'confirmed');
+
+    const cancelReason = 'Practitioner travel conflict — please rebook any open slot next week.';
+    const cancelRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/bookings/cancel', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.PRACTITIONER_SECRET}`,
+          'CF-Connecting-IP': '198.51.100.73'
+        },
+        body: JSON.stringify({ bookingId: hold.bookingId, reason: cancelReason })
+      }),
+      env
+    );
+    assert.equal(cancelRes.status, 200);
+    const cancelledData = await cancelRes.json();
+    assert.equal(cancelledData.status, 'cancelled');
+
+    const cancelMail = sentEmails.find(m => m.to === 'nadia@example.com' && m.subject.includes('Session cancelled'));
+    assert.ok(cancelMail, 'Expected cancellation email to be dispatched for confirmed booking');
+    assert.ok(cancelMail.text.includes(cancelReason));
+
+    // 5. Submit an inquiry and verify GET /api/practitioner/bookings returns inquiries, friendly waitlist titles, and cancelled booking
+    const inquiryRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/inquiries', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '198.51.100.74' },
+        body: JSON.stringify({
+          name: 'Julian Park',
+          email: 'julian@example.com',
+          message: 'Do you offer weekend breathwork sessions for beginners?'
+        })
+      }),
+      env
+    );
+    assert.equal(inquiryRes.status, 201);
+
+    const queueRes = await handleApiRequest(
+      new Request('https://air.meniscus.space/api/practitioner/bookings?status=all', {
+        headers: { Authorization: `Bearer ${env.PRACTITIONER_SECRET}` }
+      }),
+      env
+    );
+    assert.equal(queueRes.status, 200);
+    const queueData = await queueRes.json();
+
+    const wlKnown = queueData.waitlist.find(w => w.id === wlCreated.id);
+    const wlUnknown = queueData.waitlist.find(w => w.id === 'wl_unknown_slug');
+    assert.equal(wlKnown?.session_title, 'Breath & Movement');
+    assert.equal(wlUnknown?.session_title, 'custom-legacy-slug');
+
+    const cancelledRow = queueData.bookings.find(b => b.id === hold.bookingId);
+    assert.equal(cancelledRow?.status, 'cancelled');
+
+    const inquiryRow = queueData.inquiries.find(i => i.sender_email === 'julian@example.com');
+    assert.ok(inquiryRow, 'Expected submitted inquiry in GET /api/practitioner/bookings');
+    assert.equal(inquiryRow.sender_name, 'Julian Park');
+    assert.match(inquiryRow.message, /weekend breathwork sessions/);
+  } finally {
+    env.DB.close();
+  }
+});

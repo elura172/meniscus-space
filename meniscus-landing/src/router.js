@@ -1757,12 +1757,65 @@ export async function handleApiRequest(request, env, ctx = null) {
       const waitlist = await db
         .prepare(`SELECT * FROM waitlist_entries ORDER BY created_at DESC LIMIT 30`)
         .all();
+      const waitlistRows = (waitlist?.results || []).map(w => ({
+        ...w,
+        session_title: getSessionById(w.session_id)?.title || w.session_id
+      }));
 
       return jsonResponse({
         practiceTimezone: PRACTICE_CONFIG.timezone,
         bookings: rows?.results || [],
         inquiries: inquiries?.results || [],
-        waitlist: waitlist?.results || []
+        waitlist: waitlistRows
+      });
+    }
+
+    if (pathname === '/api/practitioner/waitlist/status' && method === 'POST') {
+      const limited = await enforceRateLimit(db, request, env, 'practitioner_ops', 30, 10 * 60_000);
+      if (limited) return limited;
+
+      const auth = await authenticatePractitioner(request, env);
+      if (!auth.ok) return jsonResponse({ error: auth.error }, auth.status);
+
+      const body = await readJsonBody(request);
+      const id = String(body.id || '').trim();
+      const status = String(body.status || '').trim();
+      const allowedWaitlistStatuses = new Set(['open', 'contacted', 'booked', 'closed']);
+      if (!id) {
+        return jsonResponse({ error: 'Provide waitlist entry id.' }, 400);
+      }
+      if (!allowedWaitlistStatuses.has(status)) {
+        return jsonResponse(
+          { error: 'Invalid waitlist status. Must be one of: open, contacted, booked, closed.' },
+          400
+        );
+      }
+
+      await ensureWaitlistTable(db);
+      const existing = await db
+        .prepare(`SELECT * FROM waitlist_entries WHERE id = ?1`)
+        .bind(id)
+        .first();
+      if (!existing) {
+        return jsonResponse({ error: 'Waitlist entry not found.' }, 404);
+      }
+
+      await db
+        .prepare(`UPDATE waitlist_entries SET status = ?1 WHERE id = ?2`)
+        .bind(status, id)
+        .run();
+
+      const updated = await db
+        .prepare(`SELECT * FROM waitlist_entries WHERE id = ?1`)
+        .bind(id)
+        .first();
+
+      return jsonResponse({
+        ok: true,
+        entry: {
+          ...updated,
+          session_title: getSessionById(updated.session_id)?.title || updated.session_id
+        }
       });
     }
 

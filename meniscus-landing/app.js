@@ -4943,15 +4943,36 @@ function initPractitionerQueue(){
   const queueStatus = document.querySelector('#prac-queue-status');
   const queueList = document.querySelector('#prac-queue-list');
   const waitlistList = document.querySelector('#prac-waitlist-list');
+  const inquiriesList = document.querySelector('#prac-inquiries-list');
   const refreshBtn = document.querySelector('#prac-refresh-btn');
   const lockBtn = document.querySelector('#prac-lock-btn');
+
+  const WAITLIST_STATUSES = [
+    { id: 'open', label: 'Open' },
+    { id: 'contacted', label: 'Contacted' },
+    { id: 'booked', label: 'Booked' },
+    { id: 'closed', label: 'Closed' }
+  ];
 
   let activeActionToken = '';
   let activeActionKind = '';
   let activeTab = 'pending_approval';
   let cachedBookings = [];
   let cachedWaitlist = [];
+  let cachedInquiries = [];
   let countdownTimer = 0;
+
+  const WAITLIST_SESSION_TITLES = {
+    ongoing: 'Breath & Movement',
+    initial: 'Vocal Resonance & Settling',
+    immersion: 'Warm Compress & Deep Restoration'
+  };
+
+  function getWaitlistSessionTitle(entry){
+    if(entry?.session_title) return entry.session_title;
+    const sid = entry?.session_id || '';
+    return WAITLIST_SESSION_TITLES[sid] || sid;
+  }
 
   function getStoredSecret(){
     try { return sessionStorage.getItem(SESSION_KEY) || ''; } catch { return ''; }
@@ -5074,6 +5095,7 @@ function initPractitionerQueue(){
           actionStatus.classList.add('is-error');
           actionStatus.textContent = data.error || 'Could not process action.';
         }
+        actionConfirmBtn.disabled = false;
         return;
       }
       activeActionToken = '';
@@ -5094,28 +5116,70 @@ function initPractitionerQueue(){
         actionStatus.classList.add('is-error');
         actionStatus.textContent = 'Network error while executing action.';
       }
+      actionConfirmBtn.disabled = false;
     }
   });
 
   function renderQueueList(){
     if(!queueList || !waitlistList) return;
     const showWaitlist = activeTab === 'waitlist';
-    queueList.hidden = showWaitlist;
+    const showInquiries = activeTab === 'inquiries';
+    queueList.hidden = showWaitlist || showInquiries;
     waitlistList.hidden = !showWaitlist;
+    if(inquiriesList) inquiriesList.hidden = !showInquiries;
 
     if(showWaitlist){
       if(!cachedWaitlist.length){
         waitlistList.innerHTML = `<p class="ledger-desc">No 1:1 waitlist entries yet.</p>`;
         return;
       }
-      waitlistList.innerHTML = cachedWaitlist.map(w => `
-        <article class="prac-booking-item">
+      waitlistList.innerHTML = cachedWaitlist.map(w => {
+        const sessionTitle = getWaitlistSessionTitle(w);
+        const currentStatus = w.status || 'open';
+        const statusButtons = WAITLIST_STATUSES.map(st => {
+          const isCurrent = st.id === currentStatus;
+          return `<button type="button" class="nejang-pill${isCurrent ? ' is-selected' : ''}" data-prac-waitlist-status="${escapeHtmlText(st.id)}" aria-pressed="${isCurrent ? 'true' : 'false'}"${isCurrent ? ' disabled' : ''}>${escapeHtmlText(st.label)}</button>`;
+        }).join('');
+        return `
+        <article class="prac-booking-item" data-prac-waitlist-id="${escapeHtmlText(w.id)}" data-prac-waitlist-current="${escapeHtmlText(currentStatus)}">
           <div class="prac-booking-head">
-            <span class="prac-booking-title">${escapeHtmlText(w.client_name)} · ${escapeHtmlText(w.session_id)} (${w.mode === 'in_person' ? 'In-person' : 'Online'})</span>
-            <span class="prac-booking-meta">${escapeHtmlText(w.status)} · ${escapeHtmlText(formatUtcReadable(w.created_at))}</span>
+            <span class="prac-booking-title">${escapeHtmlText(w.client_name)} · ${escapeHtmlText(sessionTitle)} (${w.mode === 'in_person' ? 'In-person' : 'Online'})</span>
+            <span class="prac-booking-meta">${escapeHtmlText(currentStatus)} · ${escapeHtmlText(formatUtcReadable(w.created_at))}</span>
           </div>
-          <div class="prac-booking-meta">${escapeHtmlText(w.client_email)}${w.client_phone ? ` · ${escapeHtmlText(w.client_phone)}` : ''} · Days: ${escapeHtmlText(w.preferred_days || 'Any')} · Time: ${escapeHtmlText(w.preferred_time || 'flexible')}</div>
+          <div class="prac-booking-meta">${escapeHtmlText(w.client_email)}${w.client_phone ? ` · ${escapeHtmlText(w.client_phone)}` : ''} · Days: ${escapeHtmlText(w.preferred_days || 'Any')} · Time: ${escapeHtmlText(w.preferred_time || 'flexible')}${w.date_window ? ` · Window: ${escapeHtmlText(w.date_window)}` : ''}</div>
           ${w.notes ? `<div class="prac-intake-box">${escapeHtmlText(w.notes)}</div>` : ''}
+          <div class="prac-waitlist-actions" role="group" aria-label="Update waitlist status">
+            ${statusButtons}
+          </div>
+        </article>
+      `;
+      }).join('');
+
+      waitlistList.querySelectorAll('[data-prac-waitlist-status]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const card = btn.closest('[data-prac-waitlist-id]');
+          const id = card?.dataset.pracWaitlistId || '';
+          const nextStatus = btn.dataset.pracWaitlistStatus || '';
+          if(id && nextStatus) handleWaitlistStatusUpdate(id, nextStatus, card);
+        });
+      });
+      return;
+    }
+
+    if(showInquiries){
+      if(!inquiriesList) return;
+      if(!cachedInquiries.length){
+        inquiriesList.innerHTML = `<p class="ledger-desc">No client inquiries yet.</p>`;
+        return;
+      }
+      inquiriesList.innerHTML = cachedInquiries.map(inq => `
+        <article class="prac-booking-item" data-prac-inquiry-id="${escapeHtmlText(inq.id)}">
+          <div class="prac-booking-head">
+            <span class="prac-booking-title">${escapeHtmlText(inq.sender_name || 'Anonymous')}</span>
+            <span class="prac-booking-meta">${escapeHtmlText(formatUtcReadable(inq.created_at))}</span>
+          </div>
+          ${inq.sender_email ? `<div class="prac-booking-meta">${escapeHtmlText(inq.sender_email)}</div>` : ''}
+          <div class="prac-intake-box">${escapeHtmlText(inq.message || '')}</div>
         </article>
       `).join('');
       return;
@@ -5129,6 +5193,7 @@ function initPractitionerQueue(){
 
     queueList.innerHTML = filtered.map(b => {
       const isPending = b.status === 'pending_approval';
+      const isConfirmed = b.status === 'confirmed';
       const expiryHtml = isPending && b.hold_expires_at
         ? `<span class="prac-expiry-badge" data-prac-expiry="${escapeHtmlText(b.hold_expires_at)}">${escapeHtmlText(formatHoldCountdown(b.hold_expires_at))}</span>`
         : '';
@@ -5155,6 +5220,18 @@ function initPractitionerQueue(){
               </div>
             </div>
           ` : ''}
+          ${isConfirmed ? `
+            <div class="brief-actions">
+              <button type="button" class="note-action" data-prac-toggle-cancel="${escapeHtmlText(b.id)}">Cancel…</button>
+            </div>
+            <div class="prac-decline-box" data-prac-cancel-box="${escapeHtmlText(b.id)}" hidden>
+              <textarea rows="2" class="matrix-compose-input" data-prac-cancel-reason="${escapeHtmlText(b.id)}" placeholder="Optional note for cancellation email..."></textarea>
+              <div class="brief-actions">
+                <button type="button" class="note-action note-release" data-prac-confirm-cancel="${escapeHtmlText(b.id)}">Confirm cancellation</button>
+                ${b.payment_provider === 'stripe' ? '<span class="prac-stripe-note">Stripe payment — issue refunds directly in Stripe Dashboard.</span>' : ''}
+              </div>
+            </div>
+          ` : ''}
         </article>
       `;
     }).join('');
@@ -5164,17 +5241,68 @@ function initPractitionerQueue(){
     });
     queueList.querySelectorAll('[data-prac-toggle-decline]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const box = queueList.querySelector(`[data-prac-decline-box="${btn.dataset.pracToggleDecline}"]`);
+        const box = btn.closest('.prac-booking-item')?.querySelector('[data-prac-decline-box]');
         if(box) box.hidden = !box.hidden;
       });
     });
     queueList.querySelectorAll('[data-prac-confirm-decline]').forEach(btn => {
       btn.addEventListener('click', () => {
         const id = btn.dataset.pracConfirmDecline;
-        const reasonEl = queueList.querySelector(`[data-prac-decline-reason="${id}"]`);
+        const reasonEl = btn.closest('.prac-booking-item')?.querySelector('[data-prac-decline-reason]');
         handleQueueDecline(id, reasonEl?.value.trim() || '', btn);
       });
     });
+    queueList.querySelectorAll('[data-prac-toggle-cancel]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const box = btn.closest('.prac-booking-item')?.querySelector('[data-prac-cancel-box]');
+        if(box) box.hidden = !box.hidden;
+      });
+    });
+    queueList.querySelectorAll('[data-prac-confirm-cancel]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.pracConfirmCancel;
+        const reasonEl = btn.closest('.prac-booking-item')?.querySelector('[data-prac-cancel-reason]');
+        handleQueueCancel(id, reasonEl?.value.trim() || '', btn);
+      });
+    });
+  }
+
+  async function handleWaitlistStatusUpdate(id, status, cardEl){
+    const secret = getStoredSecret();
+    if(!secret) return;
+    const buttons = cardEl ? [...cardEl.querySelectorAll('[data-prac-waitlist-status]')] : [];
+    const currentStatus = cardEl?.dataset.pracWaitlistCurrent || '';
+    buttons.forEach(b => { b.disabled = true; });
+    if(queueStatus){
+      queueStatus.classList.remove('is-error');
+      queueStatus.textContent = `Updating waitlist status to ${status}...`;
+    }
+    try {
+      const res = await fetch('/api/practitioner/waitlist/status', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${secret}`
+        },
+        body: JSON.stringify({ id, status })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(queueStatus){
+          queueStatus.classList.add('is-error');
+          queueStatus.textContent = data.error || 'Could not update waitlist status.';
+        }
+        buttons.forEach(b => { b.disabled = b.dataset.pracWaitlistStatus === currentStatus; });
+        return;
+      }
+      await loadPractitionerQueue(null, `Waitlist marked ${data.entry?.status || status}`);
+    } catch {
+      if(queueStatus){
+        queueStatus.classList.add('is-error');
+        queueStatus.textContent = 'Could not reach server.';
+      }
+      buttons.forEach(b => { b.disabled = b.dataset.pracWaitlistStatus === currentStatus; });
+    }
   }
 
   async function handleQueueApprove(bookingId, btn){
@@ -5251,6 +5379,42 @@ function initPractitionerQueue(){
     }
   }
 
+  async function handleQueueCancel(bookingId, reason, btn){
+    const secret = getStoredSecret();
+    if(!secret) return;
+    if(btn) btn.disabled = true;
+    if(queueStatus){
+      queueStatus.classList.remove('is-error');
+      queueStatus.textContent = 'Cancelling booking...';
+    }
+    try {
+      const res = await fetch('/api/practitioner/bookings/cancel', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${secret}`
+        },
+        body: JSON.stringify({ bookingId, reason })
+      });
+      const data = await res.json().catch(() => ({}));
+      if(!res.ok){
+        if(queueStatus){
+          queueStatus.classList.add('is-error');
+          queueStatus.textContent = data.error || 'Could not cancel booking.';
+        }
+        if(btn) btn.disabled = false;
+        return;
+      }
+      await loadPractitionerQueue(null, `Cancelled ${data.referenceCode || bookingId}`);
+    } catch {
+      if(queueStatus){
+        queueStatus.classList.add('is-error');
+        queueStatus.textContent = 'Could not reach server.';
+      }
+      if(btn) btn.disabled = false;
+    }
+  }
+
   function startCountdownRefresh(){
     clearInterval(countdownTimer);
     countdownTimer = setInterval(() => {
@@ -5264,6 +5428,7 @@ function initPractitionerQueue(){
     setStoredSecret('');
     cachedBookings = [];
     cachedWaitlist = [];
+    cachedInquiries = [];
     clearInterval(countdownTimer);
     countdownTimer = 0;
     if(secretInput) secretInput.value = '';
@@ -5271,13 +5436,14 @@ function initPractitionerQueue(){
     if(authBox) authBox.hidden = false;
     if(queueList) queueList.innerHTML = '';
     if(waitlistList) waitlistList.innerHTML = '';
+    if(inquiriesList) inquiriesList.innerHTML = '';
     if(authStatus){
       authStatus.classList.remove('is-error');
       authStatus.textContent = 'Queue locked and cleared from this tab.';
     }
   }
 
-  async function loadPractitionerQueue(candidateSecret = null){
+  async function loadPractitionerQueue(candidateSecret = null, statusNote = ''){
     const secret = candidateSecret || getStoredSecret();
     if(!secret){
       if(authBox) authBox.hidden = false;
@@ -5308,11 +5474,14 @@ function initPractitionerQueue(){
       setStoredSecret(secret);
       cachedBookings = data.bookings || [];
       cachedWaitlist = data.waitlist || [];
+      cachedInquiries = data.inquiries || [];
       if(authBox) authBox.hidden = true;
       if(queueWrap) queueWrap.hidden = false;
       if(authStatus) authStatus.textContent = '';
       const pendingCount = cachedBookings.filter(b => b.status === 'pending_approval').length;
-      if(queueStatus) queueStatus.textContent = `${pendingCount} pending hold${pendingCount === 1 ? '' : 's'} · ${cachedWaitlist.length} waitlist`;
+      const inquiryLabel = cachedInquiries.length === 1 ? 'inquiry' : 'inquiries';
+      const summary = `${pendingCount} pending hold${pendingCount === 1 ? '' : 's'} · ${cachedWaitlist.length} waitlist · ${cachedInquiries.length} ${inquiryLabel}`;
+      if(queueStatus) queueStatus.textContent = statusNote ? `${statusNote} · ${summary}` : summary;
       renderQueueList();
       startCountdownRefresh();
       return true;
